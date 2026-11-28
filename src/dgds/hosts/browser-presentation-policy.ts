@@ -41,11 +41,19 @@ export interface BrowserPresentationPolicy {
 
 /** Browser-only settings, wall-time, and enhancement randomness. */
 export const createBrowserPresentationPolicy = ({
-    storage = globalThis.localStorage,
+    storage,
     now = () => Date.now(),
     currentHour = () => new Date().getHours(),
     random = Math.random,
 }: BrowserPresentationPolicyOptions = {}): BrowserPresentationPolicy => {
+    let resolvedStorage: StorageReader | null | undefined = storage;
+    if (resolvedStorage === undefined) {
+        try {
+            resolvedStorage = globalThis.localStorage;
+        } catch {
+            resolvedStorage = null;
+        }
+    }
     const backgroundStates = new WeakMap<object, BackgroundAnimationState>();
 
     return {
@@ -72,7 +80,7 @@ export const createBrowserPresentationPolicy = ({
 
         setting(key: string, fallback: string | null = null): string | null {
             try {
-                return storage?.getItem(key) ?? fallback;
+                return resolvedStorage?.getItem(key) ?? fallback;
             } catch {
                 return fallback;
             }

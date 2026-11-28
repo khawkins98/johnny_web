@@ -13,6 +13,9 @@
  *
  * See docs/screensaver-mode.md.
  */
+import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
+import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
+
 export const SAVER_PARAM = 'saver';
 export const POINTER_IDLE_MS = 3000;
 const OFF_VALUES = new Set(['0', 'off', 'false']);
@@ -41,13 +44,17 @@ export function setupSaverMode({
     win = window,
     doc = document,
     idleMs = POINTER_IDLE_MS,
+    uiState = createJohnnyUIState(),
+    urlSync = createUrlSyncService({ win: win as unknown as UrlSyncWindowLike }),
 }: {
     win?: Window;
     doc?: Document;
     idleMs?: number;
+    uiState?: JohnnyUIState;
+    urlSync?: UrlSyncService;
 } = {}): SaverModeHandle {
     const body = doc.body;
-    let armed = isSaverRequest(win.location.search);
+    let armed = urlSync.isSaverRequested();
     let engaged = false;
     let sentinel: WakeLockSentinel | null = null;
     let idleTimer: number | null = null;
@@ -109,35 +116,23 @@ export function setupSaverMode({
         body.classList.remove('jc-saver', 'jc-saver-idle');
         letSleep();
     };
-    const forgetFlag = (): void => {
-        try {
-            const url = new URL(win.location.href);
-            url.searchParams.delete(SAVER_PARAM);
-            win.history.replaceState(win.history.state, '', `${url.pathname}${url.search}${url.hash}`);
-        } catch {
-            // An address that cannot be rewritten only means a reload starts the saver again.
-        }
-    };
-
-    const follow = (): void => {
-        const fullView = body.classList.contains('jc-full-view');
+    const follow = (fullView: boolean): void => {
         if (armed && !engaged && fullView) engage();
         else if (engaged && !fullView) {
             disengage();
             armed = false;
-            forgetFlag();
+            urlSync.setSaverParam(false);
         }
     };
-    const observer = armed && typeof MutationObserver === 'function' ? new MutationObserver(follow) : null;
-    observer?.observe(body, { attributes: true, attributeFilter: ['class'] });
-    follow();
+    const unsubscribe = uiState.on('fullView', follow);
+    follow(uiState.getState().fullView);
 
     return {
         get armed() {
             return armed;
         },
         destroy() {
-            observer?.disconnect();
+            unsubscribe();
             if (engaged) disengage();
         },
     };

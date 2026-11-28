@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runLoadingScreen, PLAYING_EVENT } from '../loading-screen.ts';
+import { createJohnnyUIState } from '../../state/ui-events.ts';
+import { runLoadingScreen } from '../loading-screen.ts';
 
 const page = () => {
     document.body.innerHTML = `
@@ -19,12 +20,13 @@ describe('loading screen', () => {
 
     it('stays up until the title screen is shown, then fades and removes itself', async () => {
         const cover = page();
-        const gone = runLoadingScreen({ art: [] });
+        const uiState = createJohnnyUIState();
+        const gone = runLoadingScreen({ art: [], uiState });
         await vi.advanceTimersByTimeAsync(500);
         expect(cover.isConnected).toBe(true);
         expect(cover.classList.contains('is-done')).toBe(false);
 
-        document.getElementById('start-overlay')!.classList.add('visible');
+        uiState.setOverlay('title');
         await vi.advanceTimersByTimeAsync(100);
         expect(cover.classList.contains('is-done')).toBe(true);
         expect(cover.querySelector('.jc-loading-bar')!.getAttribute('aria-valuenow')).toBe('100');
@@ -35,18 +37,28 @@ describe('loading screen', () => {
 
     it('lifts for the missing-data card too', async () => {
         const cover = page();
+        const uiState = createJohnnyUIState();
+        runLoadingScreen({ art: [], uiState });
+        uiState.setOverlay('data-error');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(cover.classList.contains('is-done')).toBe(true);
+    });
+
+    it('lifts immediately when an overlay is already visible in the DOM at init', async () => {
+        const cover = page();
+        document.getElementById('start-overlay')!.classList.add('visible');
         runLoadingScreen({ art: [] });
-        document.getElementById('data-error')!.classList.add('visible');
         await vi.advanceTimersByTimeAsync(100);
         expect(cover.classList.contains('is-done')).toBe(true);
     });
 
     it('lifts when playback begins with no title screen, as a screensaver link does', async () => {
         const cover = page();
-        runLoadingScreen({ art: [] });
+        const uiState = createJohnnyUIState();
+        runLoadingScreen({ art: [], uiState });
         await vi.advanceTimersByTimeAsync(500);
         expect(cover.classList.contains('is-done')).toBe(false);
-        window.dispatchEvent(new Event(PLAYING_EVENT));
+        uiState.setPlaying(true);
         await vi.advanceTimersByTimeAsync(100);
         expect(cover.classList.contains('is-done')).toBe(true);
     });

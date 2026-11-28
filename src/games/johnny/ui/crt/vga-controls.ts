@@ -1,5 +1,10 @@
+import {
+    createPreferencesStore,
+    getSharedPreferencesStore,
+    type PreferencesStore,
+} from '../../state/preferences-store.ts';
 import { vgaDefaults, sanitizeVga, vgaRanges, type VgaNumericKey, type VgaSettings } from './vga-model.ts';
-import { readStored, writeStored, type StorageLike } from './presets.ts';
+import { readStored, type StorageLike } from './presets.ts';
 import type { LottesSettings } from './lottes.ts';
 
 const definitions: ReadonlyArray<readonly [VgaNumericKey, string, number, string]> = [
@@ -21,24 +26,33 @@ export interface LottesControlsHandle {
     getSettings: () => Required<LottesSettings>;
 }
 
+export type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
+
 export function setupVgaControls(
     container: HTMLElement,
     onChange: () => void,
     {
         storageKey = 'jc-lab-vga-v1',
         initial = null,
+        preferences,
+        storage,
     }: {
-        storageKey?: string;
+        storageKey?: VgaStorageKey | string;
         initial?: Partial<Record<keyof VgaSettings, unknown>> | null;
+        preferences?: PreferencesStore;
+        storage?: StorageLike | null;
     } = {},
 ): VgaControlsHandle {
-    let storage: StorageLike | undefined;
-    try {
-        storage = localStorage;
-    } catch {
-        /* Session-only controls. */
-    }
-    let state = sanitizeVga(initial ?? readStored(storage, storageKey, vgaDefaults));
+    const prefs =
+        preferences ??
+        (storage !== undefined
+            ? createPreferencesStore({ storage, migrateOnInit: false })
+            : getSharedPreferencesStore());
+    const isKnownKey = storageKey === 'jc-game-vga-v1' || storageKey === 'jc-lab-vga-v1';
+    const adapter = prefs.asStorageAdapter();
+    let state = sanitizeVga(
+        initial ?? (isKnownKey ? prefs.get(storageKey) : readStored(adapter, storageKey, vgaDefaults)),
+    );
     const tools = document.createElement('div');
     tools.className = 'crt-tools';
     const bypassLabel = document.createElement('label');
@@ -66,7 +80,8 @@ export function setupVgaControls(
             bypass: bypass.checked,
         });
         sync();
-        status.textContent = writeStored(storage, storageKey, state)
+        const persisted = isKnownKey ? prefs.set(storageKey, state) : prefs.setRaw(storageKey, JSON.stringify(state));
+        status.textContent = persisted
             ? 'Tuning kept in this browser.'
             : 'Tuning is session-only; browser storage is unavailable.';
         onChange();

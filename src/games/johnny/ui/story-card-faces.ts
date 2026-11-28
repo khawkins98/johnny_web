@@ -9,7 +9,7 @@
  * pixel icon for its gag family.
  */
 import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
-import type { DgdsRuntime } from '../../../dgds/scripting/runtime.ts';
+import type { DgdsRuntime, DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
 import type { BrowserFramePresenter } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import { createJohnnyPreviewRuntime, createPreviewCanvas } from './preview-runtime.ts';
 import type { GagRef } from '../story-steps.ts';
@@ -161,8 +161,8 @@ export interface PreviewSequenceTools {
     preview?: (
         script: string,
         tagId: number,
-        options: { storyDay?: number },
-    ) => { titleState?: Record<string, unknown> | null } | null;
+        options?: { storyDay?: number },
+    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
 }
 
 /**

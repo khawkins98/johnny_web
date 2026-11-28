@@ -1,3 +1,4 @@
+import { getSharedPreferencesStore, type PreferencesStore } from '../../state/preferences-store.ts';
 import { setupCrtControls } from './controls.ts';
 import { setupVgaControls, setupLottesControls } from './vga-controls.ts';
 import {
@@ -6,25 +7,7 @@ import {
     type CrtPresentationController,
     type CrtPresentationSettings,
 } from './presentation.ts';
-import {
-    presets,
-    sanitizeSettings,
-    readStored,
-    writeStored,
-    readPresets,
-    type CrtSettings,
-    type StorageLike,
-} from './presets.ts';
-import type { VgaSettings } from './vga-model.ts';
-import type { LottesSettings } from './lottes.ts';
-
-interface StoredCrtState {
-    enabled?: boolean;
-    model?: CrtModelName;
-    settings?: Partial<Record<keyof CrtSettings, unknown>> | null;
-    vga?: Partial<Record<keyof VgaSettings, unknown>> | null;
-    lottes?: LottesSettings | null;
-}
+import { presets, sanitizeSettings, type CrtSettings } from './presets.ts';
 
 interface PictureChoice {
     id: string;
@@ -42,16 +25,13 @@ const HELP_TEXT: Readonly<Record<CrtModelName, string>> = {
 
 export function setupCrtSettings(
     container: HTMLElement,
-    { onActiveChange }: { onActiveChange?: (active: boolean) => void } = {},
+    {
+        onActiveChange,
+        preferences,
+    }: { onActiveChange?: (active: boolean) => void; preferences?: PreferencesStore } = {},
 ): CrtPresentationController {
-    let storage: StorageLike | undefined;
-    try {
-        storage = window.localStorage;
-    } catch {
-        /* Session-only controls. */
-    }
-    const key = 'jc-crt-v1';
-    const saved = readStored<StoredCrtState>(storage, key, {});
+    const prefs = preferences ?? getSharedPreferencesStore();
+    const saved = prefs.get('jc-crt-v1');
     const picture = document.createElement('section');
     picture.className = 'johnny-picture';
     const lookRow = document.createElement('div');
@@ -136,7 +116,7 @@ export function setupCrtSettings(
         syncLook();
         show();
         presentation.update(enabled.checked, settings());
-        const savedOk = writeStored(storage, key, {
+        const savedOk = prefs.set('jc-crt-v1', {
             enabled: enabled.checked,
             model: currentModel(),
             settings: creative.getSettings(),
@@ -147,10 +127,14 @@ export function setupCrtSettings(
         saveStatus.textContent = savedOk ? '' : 'Changes could not be saved in this browser.';
     };
     const creative = setupCrtControls(creativePanel, update, {
-        storage,
+        preferences: prefs,
         initial: sanitizeSettings(saved?.settings ?? presets.balanced),
     });
-    const vga = setupVgaControls(vgaPanel, update, { storageKey: 'jc-game-vga-v1', initial: saved?.vga });
+    const vga = setupVgaControls(vgaPanel, update, {
+        preferences: prefs,
+        storageKey: 'jc-game-vga-v1',
+        initial: saved?.vga,
+    });
     const lottes = setupLottesControls(lottesPanel, update, { initial: saved?.lottes ?? {} });
     picture.append(status, saveStatus);
     enabled.addEventListener('change', update);
@@ -163,7 +147,7 @@ export function setupCrtSettings(
             { id: 'soft', name: 'Soft CRT', settings: presets.soft },
             { id: 'vga', name: 'VGA beam', model: 'vga' },
             { id: 'lottes', name: 'CRT-Lottes', model: 'lottes' },
-            ...readPresets(storage).map((p, i) => ({ id: `saved-${i}`, name: p.name, settings: p.settings })),
+            ...prefs.get('jc-crt-presets-v1').map((p, i) => ({ id: `saved-${i}`, name: p.name, settings: p.settings })),
         ];
     }
     function currentChoice(options: readonly PictureChoice[]): PictureChoice | undefined {

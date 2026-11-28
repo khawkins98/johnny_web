@@ -24,7 +24,7 @@ import {
 } from '../../../dgds/scripting/scene-flow.ts';
 import type { AdsScene, LoadedAdsResource } from '../../../dgds/resources/ads.ts';
 import type { TtmTag } from '../../../dgds/resources/ttm.ts';
-import type { PreviewRouteStep } from '../../../dgds/scripting/runtime.ts';
+import type { DgdsTitleState, PreviewRouteStep } from '../../../dgds/scripting/runtime.ts';
 import {
     bandById,
     bandForGag,
@@ -43,6 +43,7 @@ interface DebugSequenceStatus {
     readonly lowTide?: boolean;
     readonly night?: boolean;
     readonly preview?: boolean;
+    readonly island?: boolean;
     readonly forceNight?: boolean;
     readonly forceHighTide?: boolean;
     readonly tidePhase?: number;
@@ -50,7 +51,6 @@ interface DebugSequenceStatus {
     readonly active?: { readonly script: string; readonly tagId: number } | null;
     readonly current?: number;
     readonly total?: number;
-    readonly [key: string]: unknown;
 }
 
 interface DebugRunRequest {
@@ -65,6 +65,7 @@ interface DebugRunRequest {
 }
 import { placeForGag } from '../island-places.ts';
 import { DEFAULT_START_TIME } from '../start-time.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 import { STEPPER_STYLE, renderStoryStepper, type StepperState } from './story-stepper.ts';
 import { playStepEntrance, stepDirection } from './story-step-motion.ts';
 import { createCardFaceQueue, type CardFaceQueue } from './story-card-faces.ts';
@@ -87,9 +88,9 @@ export interface SceneFlowSequenceTools {
     preview?: (
         script: string,
         tagId: number,
-        options: { storyDay?: number; band?: string | null },
-    ) => { titleState?: Record<string, unknown> | null } | null;
-    keepVisit?: (visit?: { storyDay: number; band: string; preview: boolean }) => void;
+        options?: { storyDay?: number; band?: string | null },
+    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
+    keepVisit?: (visit?: { storyDay?: number; band?: string | null; preview?: boolean }) => void;
     getStoryDay?: () => number;
     getStartTime?: () => number | null;
     snapshot?: () => readonly VisitGagInput[];
@@ -115,9 +116,11 @@ interface MapResumeState {
 export function setupSceneFlowPanel({
     resolveEntry = () => null,
     sequenceTools = null,
+    preferences = getSharedPreferencesStore(),
 }: {
     resolveEntry?: (name: string) => unknown;
     sequenceTools?: SceneFlowSequenceTools | null;
+    preferences?: PreferencesStore;
 } = {}): SceneFlowPanelHandle {
     const style = document.createElement('style');
     style.innerHTML = `
@@ -473,13 +476,13 @@ export function setupSceneFlowPanel({
     saveClock.onclick = () => {
         if (!bandById(temporaryStatus?.band)) return;
         // The story clock now stands at this time of day, so the sky follows it.
-        localStorage.setItem('jc-time', 'original');
+        preferences.set('jc-time', 'original');
         sequenceTools?.keepVisit?.();
     };
     clockNotice.append(clockMessage, returnLive, saveClock);
     document.body.appendChild(clockNotice);
     const clockDescription = (status: DebugSequenceStatus): string => {
-        const local = localStorage.getItem('jc-time') === 'local';
+        const local = preferences.get('jc-time') === 'local';
         const night =
             status?.forceNight || status?.band
                 ? Boolean(status?.night)

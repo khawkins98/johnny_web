@@ -11,6 +11,7 @@
  * visit); this module also follows a hash edited or pasted into an open page.
  */
 import { formatDebugStageHash, parseDebugStageHash } from '../../../bottle/debug-stage-link.ts';
+import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
 
 interface DebugSequenceStatus {
@@ -19,7 +20,6 @@ interface DebugSequenceStatus {
     readonly preview?: boolean;
     readonly active?: { readonly script: string; readonly tagId: number } | null;
     readonly tidePhase?: number;
-    readonly [key: string]: unknown;
 }
 
 interface DebugRunRequest {
@@ -64,39 +64,29 @@ export const shareHashFor = (status: ShareLinkStatus | null | undefined): string
 export function setupShareLink({
     sequenceTools = null,
     win = window,
+    urlSync = createUrlSyncService({ win: win as unknown as UrlSyncWindowLike }),
 }: {
     sequenceTools?: ShareLinkSequenceTools | null;
     win?: Window;
+    urlSync?: UrlSyncService;
 } = {}): { destroy: () => void } {
-    let written: string | null = null;
     const unsubscribe = sequenceTools?.subscribeStatus?.((status) => {
         const hash = shareHashFor(status);
-        if (!hash || hash === written || hash === win.location.hash) {
-            if (hash) written = hash;
-            return;
-        }
-        written = hash;
-        try {
-            win.history.replaceState(win.history.state, '', hash);
-        } catch {
-            /* A sandboxed page may refuse; the link just stays as it was. */
-        }
+        if (hash) urlSync.setStageHash(hash);
     });
-    // replaceState never fires this, so it is only a hash someone typed or pasted.
-    const onHashChange = (): void => {
-        const stage = parseDebugStageHash(win.location.hash);
-        if (!stage || win.location.hash === written || !findRecord(stage)) return;
+    const unsubscribeHash = urlSync.subscribeStageHashChange((hash) => {
+        const stage = parseDebugStageHash(hash, { dayCount: 11, extensions: ['.ADS'] });
+        if (!stage || !findRecord(stage)) return;
         try {
             sequenceTools?.startRun?.(stage);
         } catch {
             /* Not a gag the game can start; leave playback alone. */
         }
-    };
-    win.addEventListener('hashchange', onHashChange);
+    });
     return {
         destroy() {
             if (typeof unsubscribe === 'function') unsubscribe();
-            win.removeEventListener('hashchange', onHashChange);
+            unsubscribeHash();
         },
     };
 }

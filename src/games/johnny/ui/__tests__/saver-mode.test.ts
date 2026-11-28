@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createJohnnyUIState } from '../../state/ui-events.ts';
 import { isSaverRequest, saverLinkFor, setupSaverMode, POINTER_IDLE_MS } from '../saver-mode.ts';
 
 const visit = (address: string) => window.history.replaceState(null, '', address);
@@ -61,9 +62,10 @@ describe('saver mode', () => {
 
     it('does nothing on an ordinary visit, even in Full view', async () => {
         const lock = wakeLock();
-        const saver = setupSaverMode();
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
         expect(saver.armed).toBe(false);
-        document.body.classList.add('jc-full-view');
+        uiState.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(false);
         expect(lock.request).not.toHaveBeenCalled();
@@ -73,7 +75,8 @@ describe('saver mode', () => {
     it('waits for the picture: no wake lock or hidden pointer over the title or import card', async () => {
         visit('/?saver');
         const lock = wakeLock();
-        const saver = setupSaverMode();
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
         expect(saver.armed).toBe(true);
         await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS * 2);
         expect(document.body.classList.contains('jc-saver')).toBe(false);
@@ -85,8 +88,9 @@ describe('saver mode', () => {
     it('keeps the screen awake and hides a still pointer once Full view starts', async () => {
         visit('/?saver');
         const lock = wakeLock();
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
+        uiState.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
         expect(lock.request).toHaveBeenCalledWith('screen');
@@ -103,8 +107,9 @@ describe('saver mode', () => {
     it('takes the wake lock again when the tab comes back into view', async () => {
         visit('/?saver');
         const lock = wakeLock();
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
+        uiState.setFullView(true);
         await settle();
         expect(lock.request).toHaveBeenCalledTimes(1);
         // The browser drops the lock while the tab is hidden; returning asks again.
@@ -117,12 +122,13 @@ describe('saver mode', () => {
     it('ends for good when Full view is left: lock released, pointer back, flag off the address', async () => {
         visit('/?faithfulRng=on&saver#stage=FISHING.ADS:3');
         const lock = wakeLock();
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
+        uiState.setFullView(true);
         await settle();
         await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
 
-        document.body.classList.remove('jc-full-view');
+        uiState.setFullView(false);
         await settle();
         expect(saver.armed).toBe(false);
         expect(document.body.classList.contains('jc-saver')).toBe(false);
@@ -132,7 +138,7 @@ describe('saver mode', () => {
         expect(window.location.hash).toBe('#stage=FISHING.ADS:3');
 
         // Full view by hand afterwards is ordinary Full view.
-        document.body.classList.add('jc-full-view');
+        uiState.setFullView(true);
         await settle();
         await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
         expect(document.body.classList.contains('jc-saver')).toBe(false);
@@ -142,8 +148,9 @@ describe('saver mode', () => {
 
     it('runs without a wake lock where the browser has none or refuses it', async () => {
         visit('/?saver');
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState1 = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState: uiState1 });
+        uiState1.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
         saver.destroy();
@@ -158,8 +165,9 @@ describe('saver mode', () => {
             },
         });
         visit('/?saver');
-        const refused = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState2 = createJohnnyUIState();
+        const refused = setupSaverMode({ uiState: uiState2 });
+        uiState2.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
         refused.destroy();
@@ -180,10 +188,11 @@ describe('saver mode', () => {
                 ),
             },
         });
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
+        uiState.setFullView(true);
         await settle();
-        document.body.classList.remove('jc-full-view');
+        uiState.setFullView(false);
         await settle();
         grant();
         await settle();
@@ -194,8 +203,9 @@ describe('saver mode', () => {
     it('cleans up after itself', async () => {
         visit('/?saver');
         const lock = wakeLock();
-        const saver = setupSaverMode();
-        document.body.classList.add('jc-full-view');
+        const uiState = createJohnnyUIState();
+        const saver = setupSaverMode({ uiState });
+        uiState.setFullView(true);
         await settle();
         saver.destroy();
         expect(document.body.classList.contains('jc-saver')).toBe(false);

@@ -11,8 +11,8 @@ describe('debug run coordinator', () => {
             next: { script: 'ACTIVITY.ADS', tagId: 2 },
         }));
         const clearRun = vi.fn(() => status.mockReturnValue(null));
-        let publishStatus!: () => void;
-        const subscribeStatus = vi.fn((listener: () => void) => {
+        let publishStatus!: (status: DebugSequenceStatus | null) => void;
+        const subscribeStatus = vi.fn((listener: (status: DebugSequenceStatus | null) => void) => {
             publishStatus = listener;
             return vi.fn();
         });
@@ -37,12 +37,14 @@ describe('debug run coordinator', () => {
     };
 
     it('holds the interrupted place for previews, and keeps a visit or preview without interrupting it', () => {
-        const preview = vi.fn((script: string, tagId: number, options: { storyDay?: number; band?: string }) => ({
-            script,
-            tagId,
-            preview: true,
-            titleState: { storyDay: options.storyDay, band: options.band },
-        }));
+        const preview = vi.fn(
+            (script: string, tagId: number, options?: { storyDay?: number; band?: string | null }) => ({
+                script,
+                tagId,
+                preview: true,
+                titleState: { storyDay: options?.storyDay, band: options?.band },
+            }),
+        );
         const holdPlace = vi.fn(),
             keepVisit = vi.fn(),
             planFrom = vi.fn(),
@@ -181,7 +183,7 @@ describe('debug run coordinator', () => {
         });
         expect(listener).toHaveBeenCalledOnce();
 
-        publishStatus();
+        publishStatus(null);
         expect(listener).toHaveBeenCalledTimes(2);
 
         coordinator.activate({ script: 'FISHING.ADS', tagId: 4 });
@@ -218,5 +220,88 @@ describe('debug run coordinator', () => {
         expect(attempt.signal.reason).toBe('script_override');
         expect(coordinator.interruptionReason(attempt)).toBe('restart');
         expect(coordinator.takeOverride()).toBeNull();
+    });
+
+    it('forwards generic non-Johnny titleState fields and custom canKeep predicates', () => {
+        const keepVisit = vi.fn();
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview: (script, tagId, options) => ({
+                    script,
+                    tagId,
+                    preview: true,
+                    titleState: { storyDay: options?.storyDay ?? 2, weather: 'storm', chapter: 'bridge' },
+                }),
+                planFrom: vi.fn(),
+                keepVisit,
+                canKeep: (current) => (current as { weather?: string }).weather === 'storm',
+                status: () => ({ storyDay: 1 }),
+            },
+            stopRuntime: vi.fn(),
+        })!;
+
+        coordinator.request({ mode: 'preview', script: 'SPACE.SCN', tagId: 9, storyDay: 2 });
+        coordinator.activate(coordinator.takeOverride()!);
+
+        const status = coordinator.status()!;
+        expect(status).toMatchObject({
+            storyDay: 2,
+            weather: 'storm',
+            chapter: 'bridge',
+            preview: true,
+            active: { script: 'SPACE.SCN', tagId: 9 },
+        });
+        expect('lowTide' in status).toBe(false);
+        expect('band' in status).toBe(false);
+
+        expect(coordinator.keep()).toBe(true);
+        expect(keepVisit).toHaveBeenCalledWith({ storyDay: 2, band: null, preview: true });
+        expect(coordinator.status()).toMatchObject({ preview: false, weather: 'storm' });
+    });
+
+    it('updates keptSelection before synchronous keepVisit status cascades and clears it on request()', () => {
+        let publishToCoordinator: (status: DebugSequenceStatus | null) => void = () => {};
+        let liveStatus: DebugSequenceStatus = { storyDay: 1 };
+        const previewSelection = {
+            script: 'VISITOR.ADS',
+            tagId: 2,
+            preview: true,
+            titleState: { storyDay: 4, band: 'night' },
+        };
+        const keepVisit = vi.fn(() => {
+            liveStatus = { storyDay: 4, band: 'night' };
+            publishToCoordinator(liveStatus);
+        });
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview: () => previewSelection,
+                planFrom: vi.fn(),
+                returnToLive: vi.fn(),
+                keepVisit,
+                status: () => liveStatus,
+                subscribeStatus: (listener) => {
+                    publishToCoordinator = listener;
+                    return () => {};
+                },
+            },
+            stopRuntime: vi.fn(),
+        })!;
+
+        coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
+        coordinator.activate(coordinator.takeOverride()!);
+
+        const emitted: Array<DebugSequenceStatus | null> = [];
+        coordinator.subscribeStatus((status) => emitted.push(status));
+        emitted.length = 0;
+
+        expect(coordinator.keep()).toBe(true);
+        expect(emitted.length).toBeGreaterThan(0);
+        expect(emitted.every((entry) => entry?.preview === false && entry?.band === null)).toBe(true);
+
+        // Returning to live clears keptSelection even if the same selection reference is reused.
+        coordinator.request({ mode: 'live' });
+        coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
+        coordinator.activate(coordinator.takeOverride()!);
+        expect(coordinator.status()).toMatchObject({ preview: true, band: 'night' });
     });
 });

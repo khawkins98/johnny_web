@@ -1,4 +1,9 @@
-import { DgdsRuntime, type DgdsGameConfig, type DgdsRuntimeState } from '../../../dgds/scripting/runtime.ts';
+import {
+    DgdsRuntime,
+    type DgdsGameConfig,
+    type DgdsRuntimeState,
+    type DgdsTitleState,
+} from '../../../dgds/scripting/runtime.ts';
 import { createSoftwareSurface } from '../../../dgds/scripting/surface.ts';
 import { createTimingCompatibility } from '../../../dgds/scripting/timing-compatibility.ts';
 import {
@@ -17,6 +22,7 @@ import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import { withHostBackground } from '../../../bottle/host-background.ts';
 import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.ts';
 import { johnnyCastaway } from '../manifest.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 
 export interface PreviewCanvasOptions {
     width?: number;
@@ -53,10 +59,11 @@ export interface CreateJohnnyPreviewRuntimeOptions {
     resolveEntry: (name: string) => unknown;
     script: string;
     adsSceneTag: number;
-    titleState?: Record<string, unknown> | null;
+    titleState?: DgdsTitleState | Record<string, unknown> | null;
     backgroundContext: CanvasRenderingContext2D;
     foregroundContext: CanvasRenderingContext2D;
     previewRoute?: ChildScenePreviewRoute | null;
+    preferences?: PreferencesStore;
 }
 
 export interface JohnnyPreviewRuntimeHandle {
@@ -74,6 +81,7 @@ export const createJohnnyPreviewRuntime = ({
     backgroundContext,
     foregroundContext,
     previewRoute = null,
+    preferences = getSharedPreferencesStore(),
 }: CreateJohnnyPreviewRuntimeOptions): JohnnyPreviewRuntimeHandle => {
     const data = resolveEntry(script);
     if (!data) throw new Error(`Missing ADS resource ${script}`);
@@ -81,11 +89,11 @@ export const createJohnnyPreviewRuntime = ({
     const resourceProvider: ResourceProvider = {
         resolve: (name) => resolveEntry(name) as LoadedResource | undefined,
     };
-    const policy = createBrowserPresentationPolicy();
+    const policy = createBrowserPresentationPolicy({ storage: preferences.asStorageAdapter() });
     const island = createJohnnyIslandPresentationState({
         game: johnnyCastaway,
         resourceProvider,
-    }) as { titleState: Record<string, unknown> | null };
+    }) as { titleState: DgdsTitleState | Record<string, unknown> | null };
     island.titleState = titleState;
 
     const paintHost = createPreviewHostPainter({

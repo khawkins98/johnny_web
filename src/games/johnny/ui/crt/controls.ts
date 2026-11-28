@@ -1,13 +1,9 @@
 import {
-    presets,
-    sanitizeSettings,
-    readPresets,
-    writeStored,
-    PRESET_KEY,
-    type CrtNumericKey,
-    type CrtSettings,
-    type StorageLike,
-} from './presets.ts';
+    createPreferencesStore,
+    getSharedPreferencesStore,
+    type PreferencesStore,
+} from '../../state/preferences-store.ts';
+import { presets, sanitizeSettings, type CrtNumericKey, type CrtSettings, type StorageLike } from './presets.ts';
 
 interface ControlDefinition {
     key: CrtNumericKey;
@@ -96,20 +92,19 @@ export function setupCrtControls(
     onChange: () => void,
     {
         initial = null,
-        storage = null,
+        storage,
+        preferences,
     }: {
         initial?: Partial<Record<keyof CrtSettings, unknown>> | null;
         storage?: StorageLike | null;
+        preferences?: PreferencesStore;
     } = {},
 ): CrtControlsHandle {
-    let resolvedStorage = storage;
-    if (!resolvedStorage) {
-        try {
-            resolvedStorage = globalThis.localStorage;
-        } catch {
-            /* Session-only controls. */
-        }
-    }
+    const prefs =
+        preferences ??
+        (storage !== undefined
+            ? createPreferencesStore({ storage, migrateOnInit: false })
+            : getSharedPreferencesStore());
     const rows = new Map<
         CrtNumericKey,
         { toggle: HTMLInputElement; slider: HTMLInputElement; value: HTMLOutputElement; definition: ControlDefinition }
@@ -209,7 +204,7 @@ export function setupCrtControls(
     name.setAttribute('aria-label', 'CRT preset name');
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
-    let custom = readPresets(resolvedStorage);
+    let custom = prefs.get('jc-crt-presets-v1');
     function refresh(selected = ''): void {
         select.replaceChildren(new Option('Choose saved preset…', ''));
         custom.forEach((p, i) => select.append(new Option(p.name, String(i))));
@@ -246,7 +241,7 @@ export function setupCrtControls(
         const next = [...custom];
         if (index < 0) next.push(entry);
         else next[index] = entry;
-        if (!writeStored(resolvedStorage, PRESET_KEY, next)) {
+        if (!prefs.set('jc-crt-presets-v1', next)) {
             status.textContent = 'Browser storage is unavailable; preset was not saved.';
             return;
         }
@@ -260,7 +255,7 @@ export function setupCrtControls(
     remove.onclick = () => {
         if (select.value === '') return;
         const next = custom.filter((_, i) => i !== Number(select.value));
-        if (!writeStored(resolvedStorage, PRESET_KEY, next)) {
+        if (!prefs.set('jc-crt-presets-v1', next)) {
             status.textContent = 'Browser storage is unavailable.';
             return;
         }
