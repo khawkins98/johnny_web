@@ -1,4 +1,5 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
+import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import type { GamePackageDefinition } from './game-package.ts';
 import { saveFile } from './idb.ts';
 
@@ -45,7 +46,9 @@ export const extractArchiveToIndexedDB = async ({
             if (stage !== 'Done!') onProgress?.(stage);
         },
         onHashWarning: (expected, actual) => {
-            console.warn(`Unverified ZIP hash: got ${actual}, expected ${expected}. Attempting extraction anyway.`);
+            browserLogger.warn(
+                `Unverified ZIP hash: got ${actual}, expected ${expected}. Attempting extraction anyway.`,
+            );
         },
     });
 

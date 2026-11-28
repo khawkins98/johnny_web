@@ -1,6 +1,7 @@
 /**
  * Web Audio API manager for DGDS game audio.
  */
+import { browserLogger } from './browser-logger.ts';
 
 export interface AudioSampleCatalog {
     readonly archive: string;
@@ -107,7 +108,7 @@ const getSoundFxSource = (
                     source.bufferSource.stop();
                 }
             } catch (error) {
-                console.debug(error);
+                browserLogger.debug(error);
             }
             source.isPlaying = false;
         },
@@ -159,7 +160,7 @@ const getSoundFxSource = (
                             }
                         },
                         (err) => {
-                            console.error(err);
+                            browserLogger.error(err);
                         },
                     );
                 };
@@ -170,7 +171,7 @@ const getSoundFxSource = (
                     fetch(`${normalizeBaseUrl(baseUrl)}data/${archive}`)
                         .then((response) => response.arrayBuffer())
                         .then(loadFromBuffer)
-                        .catch((err) => console.error(err));
+                        .catch((err) => browserLogger.error(err));
                 }
             }
         },

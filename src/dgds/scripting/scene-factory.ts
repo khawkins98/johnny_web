@@ -3,6 +3,7 @@
  */
 import { pendingExecution } from './execution-outcome.ts';
 import type { ExecutionOutcome } from './execution-outcome.ts';
+import { debugLog } from './log.ts';
 import { TtmRunMode, TtmRunState } from './ttm-run-state.ts';
 import type { TtmRunModeValue, TtmRunStateValue } from './ttm-run-state.ts';
 import { sequenceKey } from './ttm-sequence-order.ts';
@@ -237,19 +238,19 @@ export const getSceneState = (
 ): DgdsSceneNode | undefined => {
     const ttm = state.scenesRes[sceneIdx];
     if (ttm === undefined || ttm.scenes === undefined) {
-        console.log('add failed ttm', sceneIdx, tagId);
+        debugLog('add failed ttm', sceneIdx, tagId);
         return undefined;
     }
     const sequenceOrder = ttm.scenes.findIndex((s) => s.tagId === tagId);
     const scene = ttm.scenes[sequenceOrder];
     if (!scene || scene.script === undefined) {
-        console.log('add failed script', sceneIdx, tagId, scene, ttm);
+        debugLog('add failed script', sceneIdx, tagId, scene, ttm);
         return undefined;
     }
 
     const threadScript = getTtmThreadScript(ttm, tagId);
     if (!threadScript) {
-        console.log('add failed script', sceneIdx, tagId, scene, ttm);
+        debugLog('add failed script', sceneIdx, tagId, scene, ttm);
         return undefined;
     }
 

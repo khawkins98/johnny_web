@@ -67,5 +67,3 @@ export const drawScreen = (data: { images: readonly SpriteImageLike[] }, context
     const first = data.images[0];
     if (first) drawImage(first, context, 0, 0);
 };
-
-export const getPaletteColor = (c: Pick<PaletteColor, 'r' | 'g' | 'b'>): string => `rgb(${c.r},${c.g},${c.b})`;

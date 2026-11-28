@@ -1,6 +1,10 @@
+import './debug-ui.css';
 import { __DEBUG__, stopProcess } from '../dgds/hosts/browser-process.ts';
 import { diagnostics, type DiagnosticsMode } from '../dgds/hosts/browser-diagnostics.ts';
+import { browserLogger, type BrowserLogEntry, type BrowserLogSource } from '../dgds/hosts/browser-logger.ts';
 import { applicationInfo } from '../dgds/hosts/browser-session-info.ts';
+import { isTextInput } from '../dgds/hosts/dom-input.ts';
+import { formatLogArg } from '../dgds/scripting/log.ts';
 import { formatDebugStageHash, parseDebugStageHash } from './debug-stage-link.ts';
 import type { DebugSequenceSelection, DebugSequenceStatus, DebugSequenceTools } from './debug-run-coordinator.ts';
 import type { LoadedAdsResource } from '../dgds/resources/ads.ts';
@@ -18,6 +22,13 @@ export interface DebugThemeConfig {
     options: readonly DebugThemeOption[];
 }
 
+export interface DebugUIHandle {
+    open: () => void;
+    close: () => void;
+    toggle: () => void;
+    destroy: () => void;
+}
+
 export interface SetupDebugUIOptions {
     themes?: DebugThemeConfig | null;
     sequenceTools?: DebugSequenceTools | null;
@@ -30,7 +41,10 @@ export interface SetupDebugUIOptions {
     debugStoryDayKey?: string;
     session?: BottleSessionController<DebugSequenceSelection> | null;
     onDebugAdapterReady?: ((adapter: typeof __DEBUG__) => void) | null;
+    logSource?: BrowserLogSource | null;
 }
+
+const MAX_RENDERED_LOGS = 500;
 
 const createMemoryStorage = (): BottleStorageAdapter => {
     const entries = new Map<string, string>();
@@ -57,9 +71,11 @@ export function setupDebugUI({
     debugStoryDayKey = 'bottle-debug-story-day',
     session = null,
     onDebugAdapterReady = null,
-}: SetupDebugUIOptions = {}): void {
+    logSource,
+}: SetupDebugUIOptions = {}): DebugUIHandle {
     onDebugAdapterReady?.(__DEBUG__);
     const resolvedStorage = storage ?? createMemoryStorage();
+    const resolvedLogSource = logSource === undefined ? browserLogger : logSource;
     const resolvedExtensions = (scriptExtensions?.length ? scriptExtensions : ['.ADS']).map((ext) =>
         (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase(),
     );
@@ -67,35 +83,15 @@ export function setupDebugUI({
     const linkedStage = sequenceTools
         ? parseDebugStageHash(stageHash, { dayCount, extensions: resolvedExtensions })
         : null;
+
     const container = document.createElement('div');
     container.id = 'debug-menu';
-    container.style.position = 'fixed';
-    container.style.top = '10px';
-    container.style.right = '10px';
-    container.style.zIndex = '1000';
-    container.style.background = '#d4c4a8';
-    container.style.backgroundImage =
-        'url(\'data:image/svg+xml;utf8,<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23noise)" opacity="0.1"/></svg>\')';
-    container.style.color = '#4a3520';
-    container.style.padding = '15px';
-    container.style.borderRadius = '8px';
-    container.style.border = '4px solid #8b5a2b';
-    container.style.boxShadow = '0 5px 15px rgba(0,0,0,0.5), inset 0 0 10px rgba(139, 90, 43, 0.3)';
-    container.style.fontFamily = "'VT323', monospace";
-    container.style.fontSize = '16px';
-    container.style.display = 'none'; // Hidden by default
-    container.style.flexDirection = 'column';
-    container.style.gap = '10px';
-    container.style.width = '400px';
-    container.style.minWidth = '320px';
-    container.style.minHeight = '240px';
-    container.style.maxHeight = '80vh';
-    container.style.resize = 'both';
-    container.style.overflow = 'auto';
-    container.style.scrollbarGutter = 'stable';
-    container.style.overscrollBehavior = 'contain';
+    container.classList.toggle('has-sequence-tools', Boolean(sequenceTools));
+    container.setAttribute('aria-hidden', 'true');
 
     // Drag capability
+    let isOpen = false;
+    let destroyed = false;
     let isDragging = false;
     let dragStartX = 0,
         dragStartY = 0,
@@ -103,21 +99,7 @@ export function setupDebugUI({
         initialY = 0;
 
     const title = document.createElement('div');
-    title.style.display = 'flex';
-    title.style.alignItems = 'baseline';
-    title.style.justifyContent = 'space-between';
-    title.style.gap = '12px';
-    title.style.fontFamily = "'Caveat', cursive";
-    title.style.fontSize = '24px';
-    title.style.fontWeight = 'bold';
-    title.style.marginBottom = '4px';
-    title.style.color = '#4a3520';
-    title.style.borderBottom = '2px dashed #8b5a2b';
-    title.style.paddingBottom = '5px';
-    title.style.cursor = 'move';
-    title.style.userSelect = 'none';
-    title.style.textWrap = 'balance';
-    title.style.flexShrink = '0';
+    title.className = 'debug-menu-title';
 
     const titleText = document.createElement('span');
     titleText.innerText = '⎈ Developer Tools';
@@ -125,11 +107,6 @@ export function setupDebugUI({
     buildBadge.dataset.debugStatus = 'build';
     buildBadge.innerText = `Build ${applicationInfo.build}`;
     buildBadge.title = `Bottle DGDS ${applicationInfo.version}, build ${applicationInfo.build}`;
-    buildBadge.style.fontFamily = "'VT323', monospace";
-    buildBadge.style.fontSize = '14px';
-    buildBadge.style.fontWeight = 'normal';
-    buildBadge.style.whiteSpace = 'nowrap';
-    buildBadge.style.opacity = '0.72';
     title.appendChild(titleText);
     title.appendChild(buildBadge);
 
@@ -141,6 +118,7 @@ export function setupDebugUI({
     };
 
     title.addEventListener('mousedown', (e) => {
+        if (destroyed) return;
         isDragging = true;
         dragStartX = e.clientX;
         dragStartY = e.clientY;
@@ -157,63 +135,30 @@ export function setupDebugUI({
         container.style.top = initialY + 'px';
     });
 
-    window.addEventListener('mousemove', (e) => {
-        if (!isDragging) return;
+    const onMouseMove = (e: MouseEvent): void => {
+        if (destroyed || !isDragging) return;
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         container.style.left = initialX + dx + 'px';
         container.style.top = initialY + dy + 'px';
-    });
+    };
 
-    window.addEventListener('mouseup', () => {
+    const onMouseUp = (): void => {
         isDragging = false;
-    });
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
 
     container.appendChild(title);
 
-    // Toggle on "D" keypress
-    window.addEventListener('keydown', (e) => {
-        if (e.key === 'd' || e.key === 'D') {
-            if (!diagnostics.enabled) diagnostics.setMode('on');
-            if (container.style.display === 'none') {
-                container.style.display = 'flex';
-                // Native CSS resize grows from the bottom-right. Convert the
-                // initial right anchor to a stable left coordinate so dragging
-                // horizontally follows the pointer instead of moving opposite it.
-                anchorPanelToLeft();
-                originalPopulateSelect(); // Load actual scenes from engine
-            } else {
-                container.style.display = 'none';
-            }
-        }
-    });
-
-    const controlStyle = `
-        background: #f4e4c8;
-        border: 2px solid #8b5a2b;
-        color: #4a3520;
-        font-family: 'VT323', monospace;
-        font-size: 16px;
-        padding: 4px 8px;
-        border-radius: 4px;
-        cursor: pointer;
-    `;
-
     const scriptsRow = document.createElement('div');
-    scriptsRow.style.display = 'flex';
-    scriptsRow.style.flexDirection = 'column';
-    scriptsRow.style.gap = '3px';
-    scriptsRow.style.alignItems = 'stretch';
+    scriptsRow.className = 'debug-field-row';
 
     const makeSectionLabel = (text: string) => {
         const label = document.createElement('div');
+        label.className = 'debug-section-label';
         label.innerText = text;
-        label.style.fontSize = '14px';
-        label.style.fontWeight = 'bold';
-        label.style.letterSpacing = '0.04em';
-        label.style.textTransform = 'uppercase';
-        label.style.opacity = '0.78';
-        label.style.textWrap = 'balance';
         return label;
     };
 
@@ -221,17 +166,11 @@ export function setupDebugUI({
     targetLabel.dataset.debugSection = 'debug-run';
 
     const targetHelp = document.createElement('div');
+    targetHelp.className = 'debug-help';
     targetHelp.innerText = 'Following the host event now playing. Change a selector to choose a different target.';
-    targetHelp.style.fontSize = '14px';
-    targetHelp.style.opacity = '0.78';
-    targetHelp.style.textWrap = 'pretty';
 
     const followPlaybackRow = document.createElement('label');
-    followPlaybackRow.style.display = sequenceTools ? 'flex' : 'none';
-    followPlaybackRow.style.alignItems = 'center';
-    followPlaybackRow.style.gap = '8px';
-    followPlaybackRow.style.minHeight = '40px';
-    followPlaybackRow.style.cursor = 'pointer';
+    followPlaybackRow.className = 'debug-checkbox-row debug-sequence-only';
     followPlaybackRow.title = 'Keep the debug target synchronized with the event currently playing.';
     const followPlaybackCheckbox = document.createElement('input');
     followPlaybackCheckbox.type = 'checkbox';
@@ -243,45 +182,28 @@ export function setupDebugUI({
     followPlaybackRow.appendChild(followPlaybackText);
 
     const sceneRow = document.createElement('div');
-    sceneRow.style.display = 'flex';
-    sceneRow.style.flexDirection = 'column';
-    sceneRow.style.gap = '3px';
-    sceneRow.style.alignItems = 'stretch';
+    sceneRow.className = 'debug-field-row';
 
     const storyRow = document.createElement('label');
     storyRow.dataset.debugRow = 'story-day';
-    storyRow.style.display = sequenceTools ? 'flex' : 'none';
-    storyRow.style.flexDirection = 'column';
-    storyRow.style.gap = '3px';
-    storyRow.style.alignItems = 'stretch';
+    storyRow.className = 'debug-field-row debug-sequence-only';
     const storyDayLabel = document.createElement('span');
     storyDayLabel.innerText = 'Simulated day for this run';
     storyDayLabel.title = 'The story day counter used for this debug run.';
     storyRow.appendChild(storyDayLabel);
     const storyDayHelp = document.createElement('span');
     storyDayHelp.dataset.debugStatus = 'fixed-chapter';
-    storyDayHelp.style.display = 'none';
-    storyDayHelp.style.fontSize = '13px';
-    storyDayHelp.style.opacity = '0.72';
     storyDayHelp.innerText = 'Fixed by this scene.';
 
     const sceneContext = document.createElement('div');
     sceneContext.dataset.debugStatus = 'scene-context';
-    sceneContext.style.display = sequenceTools ? 'block' : 'none';
-    sceneContext.style.padding = '7px 9px';
-    sceneContext.style.borderRadius = '6px';
-    sceneContext.style.background = 'rgba(244, 228, 200, 0.5)';
-    sceneContext.style.boxShadow = 'inset 0 0 0 1px rgba(74, 53, 32, 0.12)';
-    sceneContext.style.textWrap = 'pretty';
+    sceneContext.className = 'debug-context-box debug-sequence-only';
 
     const actionRow = document.createElement('div');
-    actionRow.style.display = 'grid';
-    actionRow.style.gridTemplateColumns = '1fr';
-    actionRow.style.gap = '8px';
+    actionRow.className = 'debug-action-row';
 
     const scriptSelect = document.createElement('select');
-    scriptSelect.style.cssText = controlStyle;
-    scriptSelect.style.flex = '1';
+    scriptSelect.className = 'debug-control debug-control--grow';
     const scriptLabel = document.createElement('span');
     scriptLabel.innerText = 'Script';
 
@@ -338,8 +260,7 @@ export function setupDebugUI({
     populateScripts();
 
     const sceneSelect = document.createElement('select');
-    sceneSelect.style.cssText = controlStyle;
-    sceneSelect.style.flex = '1';
+    sceneSelect.className = 'debug-control debug-control--grow';
     const sceneLabel = document.createElement('span');
     sceneLabel.innerText = 'Scene';
 
@@ -395,8 +316,7 @@ export function setupDebugUI({
 
     const storyDaySelect = document.createElement('select');
     storyDaySelect.dataset.debugControl = 'story-day';
-    storyDaySelect.style.cssText = controlStyle;
-    storyDaySelect.style.flex = '1';
+    storyDaySelect.className = 'debug-control debug-control--grow';
     const maxDay = typeof dayCount === 'number' && Number.isInteger(dayCount) && dayCount >= 1 ? dayCount : undefined;
     const ensureStoryDayOption = (day: number): void => {
         if (!Number.isInteger(day) || day < 1 || (maxDay !== undefined && day > maxDay)) return;
@@ -450,14 +370,12 @@ export function setupDebugUI({
     storyRow.appendChild(storyDayHelp);
 
     const playbackModeRow = document.createElement('label');
-    playbackModeRow.style.display = sequenceTools ? 'flex' : 'none';
-    playbackModeRow.style.flexDirection = 'column';
-    playbackModeRow.style.gap = '3px';
+    playbackModeRow.className = 'debug-field-row debug-sequence-only';
     const playbackModeLabel = document.createElement('span');
     playbackModeLabel.innerText = 'Playback mode';
     const playbackModeSelect = document.createElement('select');
     playbackModeSelect.dataset.debugControl = 'playback-mode';
-    playbackModeSelect.style.cssText = controlStyle;
+    playbackModeSelect.className = 'debug-control';
     for (const [value, label] of [
         ['sequence', 'Complete chapter sequence'],
         ['preview', 'Selected scene only'],
@@ -479,10 +397,9 @@ export function setupDebugUI({
         if (!sequenceTools) return;
         const metadata = sequenceTools.describe?.(scriptSelect.value, Number(sceneSelect.value));
         if (!metadata) {
-            storyRow.style.display = 'flex';
+            storyRow.classList.remove('is-hidden');
             storyDaySelect.disabled = false;
             storyDaySelect.value = preferredStoryDay;
-            storyDayHelp.style.display = 'none';
             sceneContext.innerText = `Run plan: Play ${selectedSceneName()} using decoded resource data; host-catalogue metadata is unavailable.`;
             return;
         }
@@ -491,14 +408,12 @@ export function setupDebugUI({
             ensureStoryDayOption(metadata.fixedDay);
             storyDaySelect.value = String(metadata.fixedDay);
             storyDaySelect.disabled = true;
-            storyRow.style.display = 'none';
-            storyDayHelp.style.display = 'none';
+            storyRow.classList.add('is-hidden');
         } else {
-            storyRow.style.display = 'flex';
+            storyRow.classList.remove('is-hidden');
             storyDaySelect.disabled = false;
             ensureStoryDayOption(Number(preferredStoryDay));
             storyDaySelect.value = preferredStoryDay;
-            storyDayHelp.style.display = 'none';
         }
 
         const chapter = Number(storyDaySelect.value);
@@ -583,24 +498,7 @@ export function setupDebugUI({
     const makeActionButton = (label: string, action: () => void) => {
         const button = document.createElement('button');
         button.innerText = label;
-        button.style.cssText = `${controlStyle}
-            min-height: 40px;
-            box-shadow: 0 2px 0 rgba(74, 53, 32, 0.28);
-            transition-property: transform, box-shadow;
-            transition-duration: 120ms;
-            transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-        `;
-        button.addEventListener('pointerdown', () => {
-            button.style.transform = 'scale(0.96)';
-            button.style.boxShadow = '0 1px 0 rgba(74, 53, 32, 0.22)';
-        });
-        const release = () => {
-            button.style.transform = 'scale(1)';
-            button.style.boxShadow = '0 2px 0 rgba(74, 53, 32, 0.28)';
-        };
-        button.addEventListener('pointerup', release);
-        button.addEventListener('pointercancel', release);
-        button.addEventListener('pointerleave', release);
+        button.className = 'debug-control debug-action-btn';
         button.addEventListener('click', () => {
             diagnostics.record('user-control', { control: 'debug-action', action: label });
             action();
@@ -624,15 +522,12 @@ export function setupDebugUI({
     const actionFeedback = document.createElement('div');
     actionFeedback.dataset.debugStatus = 'action-feedback';
     actionFeedback.setAttribute('aria-live', 'polite');
-    actionFeedback.style.position = 'absolute';
-    actionFeedback.style.width = '1px';
-    actionFeedback.style.height = '1px';
-    actionFeedback.style.overflow = 'hidden';
-    actionFeedback.style.clipPath = 'inset(50%)';
 
     const showActionFeedback = (message: string) => {
         actionFeedback.innerText = message;
     };
+
+    let renderSequenceStatus: (nextStatus?: DebugSequenceStatus | null) => void = () => {};
 
     const startBtn = makeActionButton(sequenceTools ? 'Start Debug Run' : 'Jump to Script/Gag', () => {
         if (!sequenceTools) return legacyJump();
@@ -650,6 +545,7 @@ export function setupDebugUI({
                     ? 'Selected-scene run started; the current chapter will resume afterward.'
                     : 'Complete-chapter run started.',
             );
+            renderSequenceStatus();
             return;
         }
         if (playbackModeSelect.value === 'preview') {
@@ -662,6 +558,7 @@ export function setupDebugUI({
         }
         if (session) session.stopRuntime('script_override');
         else stopProcess('script_override');
+        renderSequenceStatus();
     });
 
     const copyStageBtn = makeActionButton('Copy Stage Link', async () => {
@@ -697,27 +594,21 @@ export function setupDebugUI({
         try {
             sequenceTools?.startRun?.(linkedStage);
         } catch (error) {
-            console.warn('[stage link] ignored:', (error as Error)?.message ?? error);
+            browserLogger.warn('[stage link] ignored:', (error as Error)?.message ?? error);
         }
     }
 
     const playbackLabel = makeSectionLabel('Now playing — host event');
     playbackLabel.dataset.debugSection = 'playback';
-    playbackLabel.style.display = sequenceTools ? 'block' : 'none';
+    playbackLabel.classList.add('debug-sequence-only');
     container.appendChild(playbackLabel);
 
     const sequenceStatus = document.createElement('div');
     sequenceStatus.dataset.debugStatus = 'sequence';
-    sequenceStatus.style.display = sequenceTools ? 'block' : 'none';
-    sequenceStatus.style.padding = '8px 10px';
-    sequenceStatus.style.borderRadius = '6px';
-    sequenceStatus.style.background = 'rgba(244, 228, 200, 0.72)';
-    sequenceStatus.style.boxShadow = 'inset 0 0 0 1px rgba(74, 53, 32, 0.16)';
-    sequenceStatus.style.fontVariantNumeric = 'tabular-nums';
-    sequenceStatus.style.textWrap = 'pretty';
-    const renderSequenceStatus = () => {
-        if (!sequenceTools) return;
-        const status = sequenceTools.status?.();
+    sequenceStatus.className = 'debug-status-box debug-sequence-only';
+    renderSequenceStatus = (nextStatus?: DebugSequenceStatus | null): void => {
+        if (!sequenceTools || destroyed) return;
+        const status = nextStatus !== undefined ? nextStatus : sequenceTools.status?.();
         if (!status) {
             sequenceStatus.innerText = 'No sequence is queued yet.';
             return;
@@ -749,15 +640,12 @@ export function setupDebugUI({
     // sticks across sequences -- taking effect on the next gag.
     const storyDayControlRow = document.createElement('div');
     storyDayControlRow.dataset.debugRow = 'story-day-control';
-    storyDayControlRow.style.display = sequenceTools ? 'flex' : 'none';
-    storyDayControlRow.style.flexDirection = 'column';
-    storyDayControlRow.style.gap = '3px';
+    storyDayControlRow.className = 'debug-field-row debug-sequence-only';
     const storyDayControlLabel = document.createElement('span');
     storyDayControlLabel.innerText = 'Saved day for normal playback';
     storyDayControlLabel.title = 'Sets the saved story day counter. Takes effect starting the next scene.';
     const storyDayControls = document.createElement('div');
-    storyDayControls.style.display = 'flex';
-    storyDayControls.style.gap = '6px';
+    storyDayControls.className = 'debug-inline-controls';
     const storyDayInput = document.createElement('input');
     storyDayInput.type = 'number';
     storyDayInput.min = '1';
@@ -765,10 +653,8 @@ export function setupDebugUI({
         storyDayInput.max = String(dayCount);
     }
     storyDayInput.dataset.debugControl = 'story-day-value';
-    storyDayInput.style.cssText = controlStyle;
-    storyDayInput.style.width = '64px';
+    storyDayInput.className = 'debug-control debug-day-input';
     storyDayInput.value = String(sequenceTools?.getStoryDay?.() ?? 1);
-    storyDayInput.style.fontVariantNumeric = 'tabular-nums';
     const useSavedDayBtn = makeActionButton('Use saved day', () => {
         ensureStoryDayOption(Number(storyDayInput.value));
         preferredStoryDay = storyDayInput.value;
@@ -812,55 +698,35 @@ export function setupDebugUI({
     storyDayControlRow.appendChild(storyDayControls);
     const savedStorySection = document.createElement('div');
     savedStorySection.dataset.debugSection = 'saved-story-progress';
-    savedStorySection.style.display = sequenceTools ? 'flex' : 'none';
-    savedStorySection.style.flexDirection = 'column';
-    savedStorySection.style.gap = '8px';
-    savedStorySection.style.marginTop = '8px';
-    savedStorySection.style.paddingTop = '12px';
-    savedStorySection.style.boxShadow = 'inset 0 1px 0 rgba(74, 53, 32, 0.16)';
+    savedStorySection.className = 'debug-saved-section debug-sequence-only';
     savedStorySection.appendChild(makeSectionLabel('Saved Story Progress'));
     savedStorySection.appendChild(storyDayControlRow);
     container.appendChild(savedStorySection);
     updateSavedDayAction();
 
-    if (sequenceTools?.subscribeStatus) sequenceTools.subscribeStatus(renderSequenceStatus);
-    // Reconcile as well as subscribe: host playback can cross runtime and
-    // interlude boundaries where a title-specific notification may be missed.
-    if (sequenceTools) window.setInterval(() => renderSequenceStatus(), 250);
-
-    // Patch original populateSelect call
-    const originalPopulateSelect = () => {
-        populateScripts();
-        populateScenes();
-        syncSelectedSceneContext();
-        renderSequenceStatus();
-        syncNightCheckbox();
-    };
+    const unsubscribeStatus = sequenceTools?.subscribeStatus?.(renderSequenceStatus) ?? null;
 
     const traceBtn = document.createElement('button');
     traceBtn.innerText = 'Download JSONL Trace';
-    traceBtn.style.cssText = controlStyle;
+    traceBtn.className = 'debug-control';
     traceBtn.addEventListener('click', async () => {
         try {
             diagnostics.record('user-control', { control: 'download-trace' });
             const result = await __DEBUG__.saveTrace();
-            console.log(`DGDS trace downloaded as ${result.filename}`);
+            browserLogger.log(`DGDS trace downloaded as ${result.filename}`);
         } catch (error) {
-            console.error((error as Error).message);
+            browserLogger.error((error as Error).message);
         }
     });
     container.appendChild(traceBtn);
 
     const diagnosticsModeRow = document.createElement('label');
-    diagnosticsModeRow.style.display = 'flex';
-    diagnosticsModeRow.style.flexDirection = 'column';
-    diagnosticsModeRow.style.gap = '3px';
+    diagnosticsModeRow.className = 'debug-field-row';
     const diagnosticsModeLabel = document.createElement('span');
     diagnosticsModeLabel.innerText = 'Console detail';
     const diagnosticsModeSelect = document.createElement('select');
     diagnosticsModeSelect.dataset.debugControl = 'diagnostics-mode';
-    diagnosticsModeSelect.style.cssText = controlStyle;
-    diagnosticsModeSelect.style.minHeight = '40px';
+    diagnosticsModeSelect.className = 'debug-control debug-diagnostics-select';
     for (const [value, label] of [
         ['on', 'Standard logs'],
         ['verbose', 'Verbose logs'],
@@ -874,30 +740,21 @@ export function setupDebugUI({
     diagnosticsModeSelect.addEventListener('change', () =>
         diagnostics.setMode(diagnosticsModeSelect.value as DiagnosticsMode),
     );
-    diagnostics.subscribe((current) => {
-        diagnosticsModeSelect.value = current.verbose ? 'verbose' : 'on';
-    });
     diagnosticsModeRow.appendChild(diagnosticsModeLabel);
     diagnosticsModeRow.appendChild(diagnosticsModeSelect);
     container.appendChild(diagnosticsModeRow);
 
     // Day/Night Toggle
     const timeRow = document.createElement('div');
-    timeRow.style.display = 'flex';
-    timeRow.style.gap = '8px';
-    timeRow.style.alignItems = 'center';
+    timeRow.className = 'debug-inline-row';
 
     const timeLabel = document.createElement('label');
     timeLabel.innerText = 'Night Mode: ';
-    timeLabel.style.cursor = 'pointer';
-    timeLabel.style.display = 'flex';
-    timeLabel.style.alignItems = 'center';
-    timeLabel.style.gap = '5px';
+    timeLabel.className = 'debug-checkbox-label';
 
     const timeCheckbox = document.createElement('input');
     timeCheckbox.type = 'checkbox';
     timeCheckbox.dataset.debugControl = 'night-mode';
-    timeCheckbox.style.cursor = 'pointer';
     timeCheckbox.addEventListener('change', (e) => {
         __DEBUG__.setNightMode((e.target as HTMLInputElement).checked);
     });
@@ -914,14 +771,11 @@ export function setupDebugUI({
 
     if (themes?.storageKey && Array.isArray(themes.options)) {
         const themeRow = document.createElement('label');
-        themeRow.style.display = 'flex';
-        themeRow.style.gap = '8px';
-        themeRow.style.alignItems = 'center';
+        themeRow.className = 'debug-inline-row';
         themeRow.innerText = `${themes.label || 'Theme'}: `;
 
         const themeSelect = document.createElement('select');
-        themeSelect.style.cssText = controlStyle;
-        themeSelect.style.flex = '1';
+        themeSelect.className = 'debug-control debug-control--grow';
         for (const theme of themes.options) {
             const option = document.createElement('option');
             option.value = theme.value;
@@ -949,52 +803,122 @@ export function setupDebugUI({
 
     // Console Log Area
     const consoleArea = document.createElement('div');
-    consoleArea.style.flex = '1';
-    consoleArea.style.background = '#2b2118';
-    consoleArea.style.color = '#a8ccd4';
-    consoleArea.style.border = '2px solid #8b5a2b';
-    consoleArea.style.padding = '8px';
-    consoleArea.style.borderRadius = '4px';
-    consoleArea.style.overflowY = 'auto';
-    consoleArea.style.minHeight = '150px';
-    consoleArea.style.fontSize = '12px';
-    consoleArea.style.fontFamily = 'monospace';
-    consoleArea.style.userSelect = 'text';
-
+    consoleArea.className = 'debug-console';
     container.appendChild(consoleArea);
 
-    // Hook console
-    const origLog = console.log;
-    const origWarn = console.warn;
-    const origError = console.error;
+    const renderedLogIds = new Set<number>();
+    const renderedIdsQueue: number[] = [];
 
-    function appendLog(color: string, args: unknown[]) {
-        if (!diagnostics.console) return;
+    const appendLog = (entry: BrowserLogEntry): void => {
+        if (destroyed || !diagnostics.console || renderedLogIds.has(entry.id)) return;
+        renderedLogIds.add(entry.id);
+        renderedIdsQueue.push(entry.id);
         const line = document.createElement('div');
-        line.style.color = color;
-        line.style.borderBottom = '1px solid #4a3520';
-        line.style.paddingBottom = '2px';
-        line.style.marginBottom = '2px';
-        line.style.whiteSpace = 'pre-wrap';
-        line.innerText = Array.from(args)
-            .map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a)))
-            .join(' ');
+        line.className = `debug-log-line debug-log-line--${entry.level}`;
+        line.innerText = entry.message || entry.args.map(formatLogArg).join(' ');
         consoleArea.appendChild(line);
+        while (consoleArea.childElementCount > MAX_RENDERED_LOGS) {
+            consoleArea.firstElementChild?.remove();
+            const evictedId = renderedIdsQueue.shift();
+            if (evictedId !== undefined) renderedLogIds.delete(evictedId);
+        }
         consoleArea.scrollTop = consoleArea.scrollHeight;
-    }
-
-    console.log = function (...args) {
-        origLog.apply(console, args);
-        appendLog('#a8ccd4', args);
-    };
-    console.warn = function (...args) {
-        origWarn.apply(console, args);
-        appendLog('#e6d5a7', args);
-    };
-    console.error = function (...args) {
-        origError.apply(console, args);
-        appendLog('#e69a9a', args);
     };
 
+    const syncBufferedLogs = (): void => {
+        if (!diagnostics.console || !resolvedLogSource) return;
+        const entries = MAX_RENDERED_LOGS > 0 ? resolvedLogSource.getEntries().slice(-MAX_RENDERED_LOGS) : [];
+        for (const entry of entries) {
+            appendLog(entry);
+        }
+    };
+
+    const unsubscribeDiagnostics = diagnostics.subscribe((current) => {
+        diagnosticsModeSelect.value = current.verbose ? 'verbose' : 'on';
+        if (current.console) syncBufferedLogs();
+    });
+
+    const unsubscribeLogs = resolvedLogSource?.subscribe(appendLog) ?? null;
+    const unsubscribeLogClear =
+        resolvedLogSource?.subscribeClear?.(() => {
+            consoleArea.innerHTML = '';
+            renderedLogIds.clear();
+            renderedIdsQueue.length = 0;
+        }) ?? null;
+
+    syncBufferedLogs();
+
+    const populatePanel = (): void => {
+        populateScripts();
+        populateScenes();
+        syncSelectedSceneContext();
+        renderSequenceStatus();
+        syncNightCheckbox();
+    };
+
+    const open = (): void => {
+        if (destroyed) return;
+        if (!diagnostics.enabled) diagnostics.setMode('on');
+        if (!isOpen) {
+            isOpen = true;
+            container.classList.add('is-open');
+            container.setAttribute('aria-hidden', 'false');
+            // Native CSS resize grows from the bottom-right. Convert the
+            // initial right anchor to a stable left coordinate so dragging
+            // horizontally follows the pointer instead of moving opposite it.
+            anchorPanelToLeft();
+        }
+        populatePanel();
+        syncBufferedLogs();
+    };
+
+    const close = (): void => {
+        if (destroyed || !isOpen) return;
+        isOpen = false;
+        isDragging = false;
+        container.classList.remove('is-open');
+        container.setAttribute('aria-hidden', 'true');
+    };
+
+    const toggle = (): void => {
+        if (destroyed) return;
+        if (isOpen) close();
+        else open();
+    };
+
+    const onKeydown = (e: KeyboardEvent): void => {
+        if (destroyed) return;
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (isTextInput(e.target)) return;
+        if (e.key === 'd' || e.key === 'D') {
+            toggle();
+        }
+    };
+
+    window.addEventListener('keydown', onKeydown);
     document.body.appendChild(container);
+
+    const destroy = (): void => {
+        if (destroyed) return;
+        destroyed = true;
+        isOpen = false;
+        isDragging = false;
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        window.removeEventListener('keydown', onKeydown);
+        unsubscribeStatus?.();
+        unsubscribeDiagnostics();
+        unsubscribeLogs?.();
+        unsubscribeLogClear?.();
+        renderedLogIds.clear();
+        renderedIdsQueue.length = 0;
+        container.remove();
+    };
+
+    return {
+        open,
+        close,
+        toggle,
+        destroy,
+    };
 }

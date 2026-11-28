@@ -1,0 +1,218 @@
+import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
+import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
+import type { PreferencesStore } from '../../state/preferences-store.ts';
+import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { cabinetArtwork } from '../island-art.ts';
+
+export const PLAYBACK_RATES: readonly number[] = [0.5, 1, 2, 4];
+/** 'hidden' removes the Show TV tab, leaving the bare picture when the Island TV is hidden. */
+export const TV_TAB_SETTING_KEY = 'jc-tv-tab';
+
+export interface TvCabinetOptions {
+    hud: HTMLElement;
+    preferences: PreferencesStore;
+    uiState: JohnnyUIState;
+    onCycleSpeed?: () => void;
+    onCyclePicturePreset?: () => string | undefined;
+    onTvTabChange?: (visible: boolean) => void;
+    onPlaybackChange?: () => void;
+}
+
+export interface TvCabinetHandle {
+    isTvTabVisible: () => boolean;
+    dismissTvTab: () => void;
+    screenMessage: (message: string) => void;
+    positionScreenOverlays: () => void;
+    togglePause: () => void;
+    setCabinetInert: (inert: boolean) => void;
+    render: (state: { playbackRate: number; paused: boolean }) => void;
+    destroy: () => void;
+}
+
+export function createTvCabinet({
+    hud,
+    preferences,
+    uiState,
+    onCycleSpeed,
+    onCyclePicturePreset,
+    onTvTabChange,
+    onPlaybackChange,
+}: TvCabinetOptions): TvCabinetHandle {
+    const cabinetMatte = document.createElement('div');
+    cabinetMatte.id = 'jc-cabinet-matte';
+    cabinetMatte.setAttribute('aria-hidden', 'true');
+    cabinetMatte.innerHTML = '<div></div>';
+
+    const cabinet = document.createElement('div');
+    cabinet.id = 'jc-cabinet';
+    cabinet.setAttribute('role', 'group');
+    cabinet.setAttribute('aria-label', 'TV controls');
+    cabinet.innerHTML = `<div class="island-cabinet-art" aria-hidden="true">${cabinetArtwork}</div><span id="jc-tv-picture-paint" class="jc-tv-knob-paint jc-tv-knob-picture" aria-hidden="true"></span><span id="jc-tv-speed-paint" class="jc-tv-knob-paint jc-tv-knob-speed" aria-hidden="true"></span><button id="jc-tv-picture" class="jc-tv-dial" type="button" aria-label="Next picture preset" title="Next picture preset"><span class="jc-tv-caption">Picture preset</span></button><button id="jc-tv-speed" class="jc-tv-dial" type="button" aria-label="Change playback speed" title="Change playback speed"><span class="jc-tv-caption">Speed</span></button><button id="jc-tv-pause" type="button" aria-label="Pause screensaver" title="Pause screensaver" aria-pressed="false"><span class="jc-tv-caption">Pause</span></button>`;
+
+    hud.append(cabinetMatte, cabinet);
+
+    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => cabinet.querySelector<T>('#' + id)!;
+    const tvPictureBtn = $<HTMLButtonElement>('jc-tv-picture');
+    const tvPicturePaint = $<HTMLElement>('jc-tv-picture-paint');
+    const tvSpeedBtn = $<HTMLButtonElement>('jc-tv-speed');
+    const tvSpeedPaint = $<HTMLElement>('jc-tv-speed-paint');
+    const tvPauseBtn = $<HTMLButtonElement>('jc-tv-pause');
+
+    const pauseOverlay = document.createElement('div');
+    pauseOverlay.id = 'jc-pause-overlay';
+    pauseOverlay.hidden = true;
+    pauseOverlay.innerHTML =
+        '<button type="button" aria-label="Resume screensaver"><strong>Paused</strong><small>Click or Space to resume</small></button>';
+    document.body.append(pauseOverlay);
+
+    const osd = document.createElement('div');
+    osd.id = 'jc-tv-osd';
+    osd.setAttribute('role', 'status');
+    document.body.append(osd);
+
+    let destroyed = false;
+    let osdTimer: ReturnType<typeof setTimeout> | undefined;
+    let pictureTurns = 0;
+    let speedTurns = 0;
+    let lastSpeedIndex: number | null = null;
+    let tvTab = preferences.get(TV_TAB_SETTING_KEY) !== 'hidden';
+    uiState.setTvTab(tvTab ? 'shown' : 'hidden');
+
+    const applyTvTabDetail = (detail: string): void => {
+        tvTab = detail !== 'hidden';
+        onTvTabChange?.(tvTab);
+    };
+    const unsubscribeTvTabUi = uiState.on('tvTab', applyTvTabDetail);
+    const unsubscribeTvTabPref = preferences.subscribe(TV_TAB_SETTING_KEY, (value) => {
+        uiState.setTvTab(value);
+        applyTvTabDetail(value);
+    });
+
+    const positionScreenOverlays = (): void => {
+        if (destroyed) return;
+        const picture = document.getElementById('mainCanvas') || document.getElementById('root');
+        if (!picture) return;
+        const rect = picture.getBoundingClientRect();
+        for (const element of [pauseOverlay, osd]) {
+            Object.assign(element.style, {
+                left: rect.left + 'px',
+                top: rect.top + 'px',
+                width: rect.width + 'px',
+                height: rect.height + 'px',
+            });
+        }
+    };
+
+    const screenMessage = (message: string): void => {
+        if (destroyed) return;
+        osd.textContent = message;
+        osd.classList.add('is-visible');
+        clearTimeout(osdTimer);
+        osdTimer = setTimeout(() => {
+            if (!destroyed) osd.classList.remove('is-visible');
+        }, 2200);
+    };
+
+    const dismissTvTab = (): void => {
+        preferences.set(TV_TAB_SETTING_KEY, 'hidden');
+        uiState.setTvTab('hidden');
+        applyTvTabDetail('hidden');
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        screenMessage('Tab removed · H shows the TV · Options brings the tab back');
+    };
+
+    const render = ({ playbackRate, paused }: { playbackRate: number; paused: boolean }): void => {
+        if (destroyed) return;
+        tvSpeedBtn.setAttribute('aria-label', `Playback speed ${playbackRate} times; next speed`);
+        tvSpeedBtn.title = `Speed · ${playbackRate}×`;
+        const speedIndex = PLAYBACK_RATES.indexOf(playbackRate);
+        if (speedIndex >= 0 && speedIndex !== lastSpeedIndex) {
+            if (lastSpeedIndex === null) speedTurns = speedIndex - 1;
+            else {
+                let step = speedIndex - lastSpeedIndex;
+                if (step === -3) step = 1;
+                if (step === 3) step = -1;
+                speedTurns += step;
+            }
+            tvSpeedPaint.style.setProperty('--dial-angle', `${speedTurns * 90}deg`);
+            lastSpeedIndex = speedIndex;
+        }
+        tvPauseBtn.setAttribute('aria-pressed', String(Boolean(paused)));
+        tvPauseBtn.setAttribute('aria-label', paused ? 'Resume screensaver' : 'Pause screensaver');
+        tvPauseBtn.title = paused ? 'Resume screensaver' : 'Pause screensaver';
+        const pauseCaption = tvPauseBtn.querySelector('.jc-tv-caption');
+        if (pauseCaption) pauseCaption.textContent = paused ? 'Resume' : 'Pause';
+        tvPauseBtn.classList.toggle('is-paused', Boolean(paused));
+        pauseOverlay.hidden = !paused;
+        positionScreenOverlays();
+    };
+
+    const togglePause = (): void => {
+        browserPlayback.setPaused(!browserPlayback.paused);
+        if (onPlaybackChange) {
+            onPlaybackChange();
+        } else {
+            render({ playbackRate: __DEBUG__.getPresentation().playbackRate, paused: browserPlayback.paused });
+        }
+    };
+
+    tvPauseBtn.onclick = togglePause;
+    const pauseBtn = pauseOverlay.querySelector('button');
+    if (pauseBtn) pauseBtn.onclick = togglePause;
+
+    tvSpeedBtn.onclick = () => {
+        onCycleSpeed?.();
+        screenMessage(`Speed · ${browserPlayback.rate}×`);
+    };
+
+    tvPictureBtn.onclick = () => {
+        const name = onCyclePicturePreset?.();
+        if (name) {
+            pictureTurns++;
+            tvPicturePaint.style.setProperty('--dial-angle', `${pictureTurns * 45}deg`);
+            tvPictureBtn.title = `Picture · ${name}`;
+            tvPictureBtn.setAttribute('aria-label', `Picture preset ${name}; next preset`);
+            screenMessage(name);
+        }
+    };
+
+    const unsubscribePlayback = browserPlayback.subscribe(() => {
+        if (destroyed) return;
+        if (onPlaybackChange) {
+            onPlaybackChange();
+        } else {
+            render({ playbackRate: __DEBUG__.getPresentation().playbackRate, paused: browserPlayback.paused });
+        }
+    });
+
+    const destroy = (): void => {
+        if (destroyed) return;
+        destroyed = true;
+        clearTimeout(osdTimer);
+        unsubscribePlayback();
+        unsubscribeTvTabUi();
+        unsubscribeTvTabPref();
+        tvPauseBtn.onclick = null;
+        if (pauseBtn) pauseBtn.onclick = null;
+        tvSpeedBtn.onclick = null;
+        tvPictureBtn.onclick = null;
+        browserPlayback.reset();
+        pauseOverlay.remove();
+        osd.remove();
+        cabinet.remove();
+        cabinetMatte.remove();
+    };
+
+    return {
+        isTvTabVisible: () => tvTab,
+        dismissTvTab,
+        screenMessage,
+        positionScreenOverlays,
+        togglePause,
+        setCabinetInert: (inert: boolean) => {
+            cabinet.inert = inert;
+        },
+        render,
+        destroy,
+    };
+}

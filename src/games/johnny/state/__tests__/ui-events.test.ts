@@ -37,15 +37,17 @@ describe('JohnnyUIState', () => {
             fullView: false,
             tvTab: 'shown',
             overlay: 'none',
+            activeDialog: 'none',
         });
         expect(Object.isFrozen(snapshot)).toBe(true);
 
-        const custom = createJohnnyUIState({ playing: true, overlay: 'title' });
+        const custom = createJohnnyUIState({ playing: true, overlay: 'title', activeDialog: 'settings' });
         expect(custom.getState()).toEqual({
             playing: true,
             fullView: false,
             tvTab: 'shown',
             overlay: 'title',
+            activeDialog: 'settings',
         });
     });
 
@@ -55,12 +57,14 @@ describe('JohnnyUIState', () => {
         const fullViewEvents: boolean[] = [];
         const tvTabEvents: string[] = [];
         const overlayEvents: string[] = [];
+        const dialogEvents: string[] = [];
         const snapshots: Array<[JohnnyUISnapshot, JohnnyUISnapshot]> = [];
 
         const offPlaying = ui.on('playing', (v) => playingEvents.push(v));
         ui.on('fullView', (v) => fullViewEvents.push(v));
         ui.on('tvTab', (v) => tvTabEvents.push(v));
         ui.on('overlay', (v) => overlayEvents.push(v));
+        ui.on('activeDialog', (v) => dialogEvents.push(v));
         const offSub = ui.subscribe((next, prev) => snapshots.push([next, prev]));
 
         ui.setOverlay('title');
@@ -69,6 +73,9 @@ describe('JohnnyUIState', () => {
         ui.setPlaying(true); // Idempotent
         ui.setFullView(true);
         ui.setTvTab('hidden');
+        ui.setActiveDialog('timeline');
+        ui.setActiveDialog('timeline'); // Idempotent
+        ui.setActiveDialog('none');
 
         offPlaying();
         offSub();
@@ -78,14 +85,23 @@ describe('JohnnyUIState', () => {
         expect(fullViewEvents).toEqual([true]);
         expect(tvTabEvents).toEqual(['hidden']);
         expect(overlayEvents).toEqual(['title']);
-        expect(snapshots).toHaveLength(4);
+        expect(dialogEvents).toEqual(['timeline', 'none']);
+        expect(snapshots).toHaveLength(6);
         expect(snapshots[0]![1].overlay).toBe('none');
         expect(snapshots[0]![0].overlay).toBe('title');
-        expect(snapshots[3]![0]).toEqual({
+        expect(snapshots[4]![0]).toEqual({
             playing: true,
             fullView: true,
             tvTab: 'hidden',
             overlay: 'title',
+            activeDialog: 'timeline',
+        });
+        expect(snapshots[5]![0]).toEqual({
+            playing: true,
+            fullView: true,
+            tvTab: 'hidden',
+            overlay: 'title',
+            activeDialog: 'none',
         });
     });
 
@@ -95,7 +111,8 @@ describe('JohnnyUIState', () => {
         ui.subscribe(listener);
         ui.setPlaying(true);
         ui.setFullView(true);
-        expect(listener).toHaveBeenCalledTimes(2);
+        ui.setActiveDialog('settings');
+        expect(listener).toHaveBeenCalledTimes(3);
 
         ui.reset();
         expect(ui.getState()).toEqual({
@@ -103,9 +120,10 @@ describe('JohnnyUIState', () => {
             fullView: false,
             tvTab: 'shown',
             overlay: 'none',
+            activeDialog: 'none',
         });
 
         ui.setOverlay('data-error');
-        expect(listener).toHaveBeenCalledTimes(2);
+        expect(listener).toHaveBeenCalledTimes(3);
     });
 });

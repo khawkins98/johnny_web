@@ -61,6 +61,7 @@ vi.mock('../walking.ts', () => ({
     runJohnnyPose: vi.fn(async () => true),
 }));
 
+import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
 import { runJohnnyCastaway } from '../browser-app.ts';
 import { createMemoryStorage, createPreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState } from '../state/ui-events.ts';
@@ -104,6 +105,7 @@ describe('Johnny Castaway composition root', () => {
     });
 
     afterEach(() => {
+        diagnostics.setMode('off');
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
         document.body.innerHTML = '';
@@ -194,5 +196,213 @@ describe('Johnny Castaway composition root', () => {
         expect(uiState.getState().playing).toBe(true);
         expect(uiState.getState().fullView).toBe(false);
         void appPromise;
+    });
+
+    it('wires Panel (D) in settings through onOpenDebugPanel to open #debug-menu without synthetic KeyboardEvent', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        await vi.waitFor(() => {
+            expect(document.getElementById('settings-overlay')).not.toBeNull();
+            expect(document.getElementById('debug-menu')).not.toBeNull();
+        });
+
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+        const debugBtn = [...document.querySelectorAll<HTMLButtonElement>('#settings-overlay button')].find(
+            (btn) => btn.innerText === 'Panel (D)',
+        );
+        expect(debugBtn).toBeDefined();
+
+        debugBtn!.click();
+
+        const debugMenu = document.getElementById('debug-menu')!;
+        expect(debugMenu.classList.contains('is-open')).toBe(true);
+        expect(debugMenu.getAttribute('aria-hidden')).toBe('false');
+        expect(diagnostics.enabled).toBe(true);
+        expect(dispatchSpy).not.toHaveBeenCalled();
+
+        // Exit runBrowserPresentation cleanly through finally so all UI handles destroy.
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(appPromise).rejects.toThrow('end test run');
+        expect(document.getElementById('settings-overlay')).toBeNull();
+        expect(document.getElementById('debug-menu')).toBeNull();
+        expect(document.getElementById('scene-flow-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-cog')).toBeNull();
+        expect(document.getElementById('timeline-clock-notice')).toBeNull();
+    });
+
+    it('shares uiState between Settings and Timeline for mutual exclusion and destroys timeline DOM on exit', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        await vi.waitFor(() => {
+            expect(document.getElementById('settings-overlay')).not.toBeNull();
+            expect(document.getElementById('scene-flow-overlay')).not.toBeNull();
+            expect(document.getElementById('timeline-clock-notice')).not.toBeNull();
+        });
+
+        const settingsOverlay = document.getElementById('settings-overlay')!;
+        const timelineOverlay = document.getElementById('scene-flow-overlay')!;
+
+        // Open Settings via 'S': blocks Timeline via 'T'
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(uiState.getState().activeDialog).toBe('settings');
+        expect(settingsOverlay.getAttribute('aria-hidden')).toBe('false');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(uiState.getState().activeDialog).toBe('settings');
+        expect(timelineOverlay.getAttribute('aria-hidden')).toBe('true');
+
+        // Close Settings, open Timeline via 'T': blocks Settings via 'S'
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(uiState.getState().activeDialog).toBe('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        expect(timelineOverlay.getAttribute('aria-hidden')).toBe('false');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        expect(settingsOverlay.getAttribute('aria-hidden')).toBe('true');
+
+        // Clean teardown via finally
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(appPromise).rejects.toThrow('end test run');
+        expect(document.getElementById('settings-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-cog')).toBeNull();
+        expect(document.getElementById('timeline-clock-notice')).toBeNull();
+    });
+
+    it('wires setupEnhancedUI with shared uiState and preferences and tears down DOM and body classes on exit', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        let completeRun!: (res: { reason: string }) => void;
+        const runStarted = new Promise<void>((resolve) => {
+            mocks.startProcess.mockImplementationOnce(
+                ({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+                    completeRun = onComplete;
+                    resolve();
+                },
+            );
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        await vi.waitFor(() => {
+            expect(document.getElementById('start-play-btn')).not.toBeNull();
+            expect(document.getElementById('settings-overlay')).not.toBeNull();
+        });
+
+        document.getElementById('start-play-btn')!.click();
+        await runStarted;
+
+        const hud = document.getElementById('enhanced-hud')!;
+        expect(hud).not.toBeNull();
+        expect(document.getElementById('jc-deck-restore-bar')).not.toBeNull();
+        expect(document.getElementById('jc-pause-overlay')).not.toBeNull();
+        expect(document.getElementById('jc-tv-osd')).not.toBeNull();
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+
+        // Settings ('S') blocks enhanced shortcuts (H, B, F, Space)
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(uiState.getState().activeDialog).toBe('settings');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+        expect(hud.classList.contains('is-hidden')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(uiState.getState().fullView).toBe(false);
+
+        // Close Settings via Escape -> Timeline ('T') also blocks enhanced shortcuts
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(uiState.getState().activeDialog).toBe('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+        expect(hud.classList.contains('is-hidden')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+
+        // Close Timeline -> enhanced shortcuts work and #jc-deck-restore-close syncs [data-setting="tv-tab"]
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(uiState.getState().activeDialog).toBe('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        expect(hud.classList.contains('is-hidden')).toBe(true);
+
+        const tvTabSelect = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;
+        expect(tvTabSelect.value).toBe('shown');
+        document.getElementById('jc-deck-restore-close')!.click();
+        expect(tvTabSelect.value).toBe('hidden');
+        expect(uiState.getState().tvTab).toBe('hidden');
+        expect(preferences.get('jc-tv-tab')).toBe('hidden');
+
+        // Return to title cleans up enhanced HUD, restore bar, overlays, and body classes
+        completeRun({ reason: 'stopped' });
+        await vi.waitFor(() => {
+            expect(uiState.getState().overlay).toBe('title');
+            expect(document.getElementById('enhanced-hud')).toBeNull();
+        });
+        expect(document.getElementById('jc-deck-restore-bar')).toBeNull();
+        expect(document.getElementById('jc-pause-overlay')).toBeNull();
+        expect(document.getElementById('jc-tv-osd')).toBeNull();
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+
+        // Exit runJohnnyCastaway cleanly
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(appPromise).rejects.toThrow('end test run');
     });
 });

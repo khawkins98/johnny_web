@@ -1,0 +1,473 @@
+import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
+import type { PreferencesStore } from '../../state/preferences-store.ts';
+import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { islandTitle, paintedControl, type PaintedControlName } from '../island-art.ts';
+import { PLAYBACK_RATES } from './tv-cabinet.ts';
+
+/** 'receded' tucks the shelf below the page edge so the cabinet can use its height. */
+export const SHELF_SETTING_KEY = 'jc-shelf';
+export const PEEK_LINGER_MS = 600;
+
+export interface PlaybackShelfOptions {
+    hud: HTMLElement;
+    preferences: PreferencesStore;
+    uiState: JohnnyUIState;
+    isTvTabVisible: () => boolean;
+    onDismissTvTab: () => void;
+    onToggleLog: () => void;
+    onOpenTimeline?: () => void;
+    onOpenPicture?: () => void;
+    onOpenOptions?: () => void;
+    onRefreshLayout?: () => void;
+    onSyncLogVisibility?: (hudVisible: boolean, railOpen: boolean) => void;
+    getRailOpen?: () => boolean;
+    onSpeedChange?: () => void;
+    onSoundChange?: () => void;
+}
+
+export interface PlaybackShelfHandle {
+    isHudVisible: () => boolean;
+    isShelfReceded: () => boolean;
+    isShelfPeeking: () => boolean;
+    isPeekPinned: () => boolean;
+    isFocusOnShelf: () => boolean;
+    markKeyboardInput: () => void;
+    setHudVisible: (value: boolean) => void;
+    setShelfReceded: (value: boolean, options?: { persist?: boolean }) => void;
+    setShelfPeek: (value: boolean, options?: { moveFocus?: boolean }) => void;
+    toggleShelf: () => void;
+    setFullView: (value: boolean) => void;
+    toggleFullView: () => void;
+    syncRestoreBar: () => void;
+    updateLogButtonState: (expanded: boolean, railOpen: boolean) => void;
+    focusLogButton: () => void;
+    focusShelfHandle: () => void;
+    cycleSpeed: () => void;
+    announce: (message: string) => void;
+    renderStatus: (state: { day: number; bandLabel: string; playbackRate: number; muted: boolean }) => void;
+    destroy: () => void;
+}
+
+export function createPlaybackShelf({
+    hud,
+    preferences,
+    uiState,
+    isTvTabVisible,
+    onDismissTvTab,
+    onToggleLog,
+    onOpenTimeline,
+    onOpenPicture,
+    onOpenOptions,
+    onRefreshLayout,
+    onSyncLogVisibility,
+    getRailOpen = () => false,
+    onSpeedChange,
+    onSoundChange,
+}: PlaybackShelfOptions): PlaybackShelfHandle {
+    const shelfEdge = document.createElement('div');
+    shelfEdge.id = 'jc-shelf-edge';
+    shelfEdge.setAttribute('aria-hidden', 'true');
+    shelfEdge.hidden = true;
+
+    const shelfHandle = document.createElement('button');
+    shelfHandle.id = 'jc-shelf-handle';
+    shelfHandle.type = 'button';
+    shelfHandle.setAttribute('aria-controls', 'jc-deck');
+    shelfHandle.setAttribute('aria-expanded', 'false');
+    shelfHandle.setAttribute('aria-label', 'Show shelf');
+    shelfHandle.title = 'Show shelf';
+    shelfHandle.hidden = true;
+    shelfHandle.innerHTML = '<span>Show shelf</span>';
+
+    const deck = document.createElement('nav');
+    deck.id = 'jc-deck';
+    deck.setAttribute('aria-label', 'Playback toolbar');
+    deck.innerHTML = `<div id="jc-deck-tabs"><button id="jc-deck-recede" type="button" aria-label="Hide shelf" aria-keyshortcuts="B" title="Hide shelf [B]"><span>Hide shelf · B</span></button></div>
+        <div class="jc-deck-brand"><div><strong><img src="${islandTitle}" alt="Johnny Web"></strong><small id="enhanced-hud-status"><span id="enhanced-hud-stage">Day 1</span> · <span id="enhanced-hud-name">On island time</span></small></div></div>
+        <div class="jc-deck-tools"></div><span id="jc-deck-announcement" role="status"></span>`;
+
+    hud.append(shelfEdge, shelfHandle, deck);
+
+    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => deck.querySelector<T>('#' + id)!;
+    const deckTabs = $('jc-deck-tabs');
+    const recede = $<HTMLButtonElement>('jc-deck-recede');
+    const tools = deck.querySelector<HTMLElement>('.jc-deck-tools')!;
+    const stageEl = $('enhanced-hud-stage');
+    const nameEl = $('enhanced-hud-name');
+    const announcementEl = $('jc-deck-announcement');
+
+    const restore = document.createElement('button');
+    restore.id = 'jc-deck-restore';
+    restore.innerHTML =
+        '<span><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 1v3.5H1M7.5 1v3.5H11M11 7.5H7.5V11M1 7.5h3.5V11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Show TV · H</span>';
+    restore.title = 'Show the Island TV and shelf [H]';
+    restore.setAttribute('aria-label', 'Show TV: bring back the Island TV and shelf');
+    restore.setAttribute('aria-keyshortcuts', 'H');
+    restore.hidden = true;
+
+    // The tab can be dismissed for a bare picture; Options brings it back.
+    const restoreBar = document.createElement('div');
+    restoreBar.id = 'jc-deck-restore-bar';
+    restoreBar.hidden = true;
+
+    const restoreClose = document.createElement('button');
+    restoreClose.id = 'jc-deck-restore-close';
+    restoreClose.type = 'button';
+    restoreClose.innerHTML = '<span aria-hidden="true">×</span>';
+    restoreClose.title = 'Remove this tab (Options brings it back; H still shows the TV)';
+    restoreClose.setAttribute('aria-label', 'Remove the Show TV tab');
+    restoreBar.append(restore, restoreClose);
+    document.body.append(restoreBar);
+
+    let destroyed = false;
+    let hudVisible = true;
+    let shelfReceded = preferences.get(SHELF_SETTING_KEY) === 'receded';
+    let shelfPeeking = false;
+    let peekPinned = false;
+    let pointerOnShelf = false;
+    let peekTimer: ReturnType<typeof setTimeout> | undefined;
+    let keyboardInput = false;
+    let lastPointerType = '';
+    let instantFrame1: number | null = null;
+    let instantFrame2: number | null = null;
+
+    // A saved hidden shelf starts hidden: set the mode before the first layout and skip the slide,
+    // so Play does not show the shelf, slide it away and catch the pointer on the way.
+    if (shelfReceded) {
+        document.body.classList.add('jc-shelf-receded');
+        hud.classList.add('is-shelf-instant');
+        instantFrame1 = requestAnimationFrame(() => {
+            instantFrame1 = null;
+            if (destroyed) return;
+            instantFrame2 = requestAnimationFrame(() => {
+                instantFrame2 = null;
+                if (!destroyed) hud.classList.remove('is-shelf-instant');
+            });
+        });
+    }
+
+    const syncRestoreBar = (): void => {
+        restoreBar.hidden = restore.hidden = hudVisible || !isTvTabVisible();
+    };
+
+    restoreClose.onclick = () => onDismissTvTab();
+
+    const deckButtons: HTMLButtonElement[] = [];
+    const button = (
+        id: string,
+        label: string,
+        symbol: PaintedControlName | 'hide',
+        action: () => void,
+    ): HTMLButtonElement => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = id;
+        if (symbol !== 'hide') b.classList.add('island-art-control');
+        b.innerHTML =
+            symbol === 'hide'
+                ? '<span><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Hide TV · H</span>'
+                : paintedControl(symbol, symbol === 'speed' ? '1×' : symbol === 'sound' ? 'ON' : '');
+        b.setAttribute('aria-label', label);
+        b.title = label;
+        b.onclick = action;
+        (symbol === 'hide' ? deckTabs : tools).append(b);
+        deckButtons.push(b);
+        return b;
+    };
+
+    const sound = button('jc-deck-sound', 'Sound', 'sound', () => {
+        const next = preferences.get('jc-sound') === 'off' ? 'on' : 'off';
+        preferences.set('jc-sound', next);
+        onSoundChange?.();
+    });
+
+    const speed = button('jc-deck-speed', '1×', 'speed', () => {
+        const p = __DEBUG__.getPresentation();
+        const nextRate =
+            PLAYBACK_RATES[(Math.max(0, PLAYBACK_RATES.indexOf(p.playbackRate)) + 1) % PLAYBACK_RATES.length] ?? 1;
+        __DEBUG__.setPlaybackRate(nextRate);
+        onSpeedChange?.();
+    });
+
+    button('jc-deck-timeline', 'Timeline', 'book', () => onOpenTimeline?.());
+    button('jc-deck-picture', 'Picture', 'picture', () => onOpenPicture?.());
+    button('jc-deck-options', 'Options', 'options', () => onOpenOptions?.());
+    const toggleFullView = (): void => setFullView(!uiState.getState().fullView);
+    button('jc-deck-fullscreen', 'Full view', 'full', toggleFullView);
+
+    const logButton = button('jc-deck-log', 'Log', 'rail', () => onToggleLog());
+    logButton.setAttribute('aria-controls', 'jc-log');
+    logButton.setAttribute('aria-expanded', 'false');
+
+    const dismiss = button('enhanced-hud-dismiss', 'Hide TV', 'hide', () => setHudVisible(false));
+    dismiss.setAttribute('aria-label', 'Hide TV: hide the Island TV and shelf');
+    dismiss.setAttribute('aria-keyshortcuts', 'H');
+    dismiss.title = 'Hide the Island TV and shelf [H]';
+
+    function applyFullView(value: boolean): void {
+        document.body.classList.toggle('jc-full-view', value);
+        setHudVisible(!value);
+    }
+
+    function setFullView(value: boolean): void {
+        uiState.setFullView(value);
+    }
+
+    // Receding shelf. The mode itself resizes the cabinet; a peek is only an overlay.
+    const shelfZone: readonly HTMLElement[] = [deck, shelfHandle, shelfEdge];
+    const onShelf = (node: EventTarget | null): boolean =>
+        node instanceof Node && shelfZone.some((part) => part.contains(node));
+
+    // Where focus goes when a shelf control would otherwise take it: a tucked control would
+    // pull the shelf back out, so a hidden shelf hands focus to its handle instead.
+    const focusShelf = (control: HTMLElement): void =>
+        (shelfReceded ? shelfHandle : control).focus({ preventScroll: true });
+    const keyboardFocusOnShelf = (): boolean => keyboardInput && onShelf(document.activeElement);
+
+    function setShelfPeek(value: boolean, { moveFocus = true }: { moveFocus?: boolean } = {}): void {
+        clearTimeout(peekTimer);
+        const next = Boolean(value && shelfReceded && hudVisible);
+        if (!next) peekPinned = false;
+        if (next === shelfPeeking) return;
+        shelfPeeking = next;
+        hud.classList.toggle('is-shelf-peeking', next);
+        shelfHandle.setAttribute('aria-expanded', String(next));
+        // A tucked control must not keep focus where it cannot be seen.
+        if (!next && moveFocus && shelfReceded && deck.contains(document.activeElement)) {
+            shelfHandle.focus({ preventScroll: true });
+        }
+    }
+
+    const settleShelfPeek = (): void => {
+        clearTimeout(peekTimer);
+        if (!shelfPeeking) return;
+        peekTimer = setTimeout(() => {
+            if (!destroyed && !peekPinned && !pointerOnShelf && !keyboardFocusOnShelf()) setShelfPeek(false);
+        }, PEEK_LINGER_MS);
+    };
+
+    function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
+        const hadFocus = onShelf(document.activeElement);
+        shelfReceded = Boolean(value);
+        if (persist) preferences.set(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
+        setShelfPeek(false, { moveFocus: false });
+        pointerOnShelf = false;
+        document.body.classList.toggle('jc-shelf-receded', shelfReceded);
+        // While tucked, the tab is only on screen with a raised shelf, where it offers to keep it there.
+        if (recede.firstElementChild) {
+            recede.firstElementChild.textContent = shelfReceded ? 'Keep shelf · B' : 'Hide shelf · B';
+        }
+        recede.setAttribute('aria-label', shelfReceded ? 'Keep shelf showing' : 'Hide shelf');
+        recede.title = shelfReceded ? 'Keep the shelf showing [B]' : 'Hide shelf [B]';
+        shelfHandle.hidden = shelfEdge.hidden = !shelfReceded;
+        onRefreshLayout?.();
+        if (hadFocus && hudVisible) (shelfReceded ? shelfHandle : recede).focus({ preventScroll: true });
+    }
+
+    const toggleShelf = (): void => {
+        setShelfReceded(!shelfReceded);
+        announcementEl.textContent = shelfReceded
+            ? 'Shelf tucked away. Point at it, or press B, to bring it back.'
+            : 'Shelf shown.';
+    };
+
+    recede.onclick = toggleShelf;
+
+    shelfHandle.onclick = () => {
+        // Hovering already revealed the shelf; a mouse or pen click must not tuck it straight back.
+        // Not every browser gives click a pointer type, so use the press that led to it.
+        const hovering = !keyboardInput && Boolean(lastPointerType) && lastPointerType !== 'touch';
+        if (hovering && shelfPeeking) {
+            peekPinned = true;
+            return;
+        }
+        const next = !shelfPeeking;
+        setShelfPeek(next);
+        peekPinned = next;
+    };
+
+    const hovers = (event: PointerEvent): boolean => event.pointerType !== 'touch';
+    const onShelfEnter = (event: PointerEvent): void => {
+        if (!hovers(event) || !shelfReceded) return;
+        pointerOnShelf = true;
+        setShelfPeek(true);
+    };
+    const onShelfLeave = (event: PointerEvent): void => {
+        if (!hovers(event)) return;
+        pointerOnShelf = false;
+        peekPinned = false;
+        settleShelfPeek();
+    };
+    for (const part of shelfZone) {
+        part.addEventListener('pointerenter', onShelfEnter);
+        part.addEventListener('pointerleave', onShelfLeave);
+    }
+
+    const onDeckFocusIn = (): void => {
+        if (!shelfReceded) return;
+        setShelfPeek(true);
+        settleShelfPeek();
+    };
+    deck.addEventListener('focusin', onDeckFocusIn);
+
+    const onShelfFocusOut = (event: FocusEvent): void => {
+        if (!shelfPeeking || onShelf(event.relatedTarget)) return;
+        peekPinned = false;
+        settleShelfPeek();
+    };
+    deck.addEventListener('focusout', onShelfFocusOut);
+    shelfHandle.addEventListener('focusout', onShelfFocusOut);
+
+    const onOutsidePointerDown = (event: PointerEvent): void => {
+        keyboardInput = false;
+        lastPointerType = event.pointerType || 'mouse';
+        if (shelfPeeking && !onShelf(event.target)) setShelfPeek(false);
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+
+    // Scrolling down is the first thing people try to bring a tucked shelf up, and the page has
+    // nothing to scroll. So the wheel (or a two-finger scroll) raises it and holds it there;
+    // scrolling up, a click elsewhere or Esc tucks it again. Panels that scroll keep the wheel.
+    const onShelfWheel = (event: WheelEvent): void => {
+        if (uiState.getState().activeDialog !== 'none') return;
+        if (!shelfReceded || !hudVisible || event.ctrlKey || Math.abs(event.deltaY) < 4) return;
+        if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+        if (event.target instanceof Element && event.target.closest?.('#jc-log, [role="dialog"]')) {
+            return;
+        }
+        if (event.deltaY > 0) {
+            setShelfPeek(true);
+            peekPinned = shelfPeeking;
+        } else if (shelfPeeking && !pointerOnShelf) setShelfPeek(false, { moveFocus: false });
+    };
+    window.addEventListener('wheel', onShelfWheel, { passive: true });
+
+    const unsubscribeFullView = uiState.on('fullView', applyFullView);
+
+    const updateLogButtonState = (expanded: boolean, railOpen: boolean): void => {
+        logButton.setAttribute('aria-expanded', String(expanded));
+        const stateEl = logButton.querySelector('.jc-control-state');
+        if (stateEl) stateEl.textContent = railOpen ? 'CLOSE' : 'OPEN';
+    };
+
+    function setHudVisible(value: boolean): void {
+        if (value && uiState.getState().fullView) {
+            uiState.setFullView(false);
+            return;
+        }
+        const hadFocus = hud.contains(document.activeElement);
+        const restoreFocus = value && document.activeElement === restore;
+        hudVisible = value;
+        if (!value) setShelfPeek(false, { moveFocus: false });
+        hud.classList.toggle('is-hidden', !value);
+        hud.inert = !value;
+        hud.setAttribute('aria-hidden', String(!value));
+        document.body.classList.toggle('jc-deck-visible', value);
+        syncRestoreBar();
+        const railOpen = getRailOpen();
+        onSyncLogVisibility?.(value, railOpen);
+        updateLogButtonState(value && railOpen, railOpen);
+        onRefreshLayout?.();
+        if (!value && hadFocus) {
+            if (isTvTabVisible()) restore.focus();
+            else (document.activeElement as HTMLElement | null)?.blur?.(); // Nothing visible to hold focus on the bare picture.
+        }
+        if (restoreFocus) focusShelf(logButton);
+    }
+
+    restore.onclick = () => {
+        setHudVisible(true);
+        focusShelf(logButton);
+    };
+
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => onRefreshLayout?.()) : null;
+    observer?.observe(deck);
+
+    setShelfReceded(shelfReceded, { persist: false });
+    if (uiState.getState().fullView) applyFullView(true);
+    else setHudVisible(true);
+
+    const renderStatus = ({
+        day,
+        bandLabel,
+        playbackRate,
+        muted,
+    }: {
+        day: number;
+        bandLabel: string;
+        playbackRate: number;
+        muted: boolean;
+    }): void => {
+        stageEl.textContent = `Day ${day}`;
+        nameEl.textContent = bandLabel || 'On island time';
+        const speedState = speed.querySelector('.jc-control-state');
+        if (speedState) speedState.textContent = `${playbackRate}×`;
+        speed.setAttribute('aria-label', `Playback speed ${playbackRate} times; change speed`);
+        const soundState = sound.querySelector('.jc-control-state');
+        if (soundState) soundState.textContent = muted ? 'OFF' : 'ON';
+        sound.setAttribute('aria-pressed', String(!muted));
+    };
+
+    const destroy = (): void => {
+        if (destroyed) return;
+        destroyed = true;
+        if (instantFrame1 !== null) {
+            cancelAnimationFrame(instantFrame1);
+            instantFrame1 = null;
+        }
+        if (instantFrame2 !== null) {
+            cancelAnimationFrame(instantFrame2);
+            instantFrame2 = null;
+        }
+        observer?.disconnect();
+        unsubscribeFullView();
+        uiState.setFullView(false);
+        clearTimeout(peekTimer);
+        document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+        window.removeEventListener('wheel', onShelfWheel);
+        for (const part of shelfZone) {
+            part.removeEventListener('pointerenter', onShelfEnter);
+            part.removeEventListener('pointerleave', onShelfLeave);
+        }
+        deck.removeEventListener('focusin', onDeckFocusIn);
+        deck.removeEventListener('focusout', onShelfFocusOut);
+        shelfHandle.removeEventListener('focusout', onShelfFocusOut);
+        recede.onclick = null;
+        shelfHandle.onclick = null;
+        restore.onclick = null;
+        restoreClose.onclick = null;
+        for (const b of deckButtons) b.onclick = null;
+        document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
+        restoreBar.remove();
+        deck.remove();
+        shelfHandle.remove();
+        shelfEdge.remove();
+    };
+
+    return {
+        isHudVisible: () => hudVisible,
+        isShelfReceded: () => shelfReceded,
+        isShelfPeeking: () => shelfPeeking,
+        isPeekPinned: () => peekPinned,
+        isFocusOnShelf: () => onShelf(document.activeElement),
+        markKeyboardInput: () => {
+            keyboardInput = true;
+        },
+        setHudVisible,
+        setShelfReceded,
+        setShelfPeek,
+        toggleShelf,
+        setFullView,
+        toggleFullView,
+        syncRestoreBar,
+        updateLogButtonState,
+        focusLogButton: () => focusShelf(logButton),
+        focusShelfHandle: () => shelfHandle.focus({ preventScroll: true }),
+        cycleSpeed: () => speed.click(),
+        announce: (message: string) => {
+            announcementEl.textContent = message;
+        },
+        renderStatus,
+        destroy,
+    };
+}

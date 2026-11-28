@@ -173,15 +173,8 @@ export function setupCrtSettings(
         if (!next.off) {
             model.value = next.model || 'creative';
             if (next.settings) creative.applySettings({ ...next.settings, bypass: false });
-            else {
-                const bypass = details.querySelector<HTMLInputElement>(
-                    next.model === 'vga' ? '#vga-bypass' : '#lottes-bypass',
-                );
-                if (bypass) {
-                    bypass.checked = false;
-                    bypass.dispatchEvent(new Event('change'));
-                }
-            }
+            else if (next.model === 'vga') vga.setBypass(false);
+            else if (next.model === 'lottes') lottes.setBypass(false);
         }
         update();
         return next.name;

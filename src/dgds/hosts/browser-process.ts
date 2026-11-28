@@ -6,6 +6,7 @@ import { createSoftwareSurface } from '../scripting/surface.ts';
 import { createTraceRecorder } from '../scripting/trace.ts';
 import type { TraceRecorder } from '../scripting/trace.ts';
 import { diagnostics } from './browser-diagnostics.ts';
+import { browserLogger } from './browser-logger.ts';
 import { setLogging } from '../scripting/log.ts';
 import { createSessionInfo } from './browser-session-info.ts';
 import { createTimingCompatibility } from '../scripting/timing-compatibility.ts';
@@ -47,10 +48,10 @@ const persistDiagnosticTrace = async () => {
     if (!diagnosticTrace || !import.meta.env?.DEV) return null;
     try {
         const result = await persistTrace(diagnosticTrace, '/__dgds_trace', { traceId: diagnosticTraceId });
-        if (diagnostics.console) console.log(`[DGDS] Flight recorder saved to ${result.path}`);
+        if (diagnostics.console) browserLogger.log(`[DGDS] Flight recorder saved to ${result.path}`);
         return result;
     } catch (error) {
-        console.warn('[DGDS] Flight recorder could not be persisted', error);
+        browserLogger.warn('[DGDS] Flight recorder could not be persisted', error);
         return null;
     }
 };
@@ -92,17 +93,21 @@ diagnostics.subscribe((current, previous) => {
     }
 
     if (current.enabled && !previous.enabled) {
-        console.log('[DGDS] Diagnostics enabled', runtimeSessionInfo());
+        browserLogger.log('[DGDS] Diagnostics enabled', runtimeSessionInfo());
     } else if (!current.enabled && previous.enabled) {
-        console.log('[DGDS] Diagnostics disabled');
+        browserLogger.log('[DGDS] Diagnostics disabled');
     } else if (current.mode !== previous.mode) {
-        console.log(`[DGDS] Diagnostics mode changed: ${previous.mode} → ${current.mode}`);
+        browserLogger.log(`[DGDS] Diagnostics mode changed: ${previous.mode} → ${current.mode}`);
     }
 
     setLogging({ console: diagnostics.console, verbose: diagnostics.verbose });
 });
 
-setLogging({ console: diagnostics.console, verbose: diagnostics.verbose });
+setLogging({
+    console: diagnostics.console,
+    verbose: diagnostics.verbose,
+    sink: (entry) => browserLogger.emitDgds(entry),
+});
 
 export interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
     audioManager?: BrowserAudioManagerLike | null;
@@ -174,7 +179,7 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         });
     }
     if (diagnostics.console) {
-        console.log('[DGDS] Diagnostics session', runtimeSessionInfo());
+        browserLogger.log('[DGDS] Diagnostics session', runtimeSessionInfo());
     }
 
     const scheduler = createBrowserScheduler({ isPaused: () => browserPlayback.paused });
