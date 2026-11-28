@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCrtPresentation } from './presentation.mjs';
 import { trackCanvasWrites, WRITERS } from './canvas-writes.mjs';

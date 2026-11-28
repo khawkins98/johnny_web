@@ -1,0 +1,147 @@
+import tseslint from 'typescript-eslint';
+import importX from 'eslint-plugin-import-x';
+import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
+import eslintConfigPrettier from 'eslint-config-prettier';
+
+const RESTRICTED_BROWSER_GLOBALS = [
+    'window',
+    'document',
+    'localStorage',
+    'sessionStorage',
+    'indexedDB',
+    'AudioContext',
+    'navigator',
+    'location',
+    'history',
+];
+
+export default [
+    {
+        ignores: [
+            'dist/**',
+            'coverage/**',
+            'traces/**',
+            'public/**',
+            'tools/**',
+            'test/faithfulness-refs/**',
+            'scratchpad/**',
+        ],
+    },
+    ...tseslint.configs.recommended,
+    {
+        rules: {
+            '@typescript-eslint/no-unused-vars': [
+                'error',
+                { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+            ],
+        },
+    },
+    {
+        files: ['src/games/johnny/**/*.mjs', 'test/*.mjs'],
+        rules: {
+            // Unmigrated M1b .mjs files retain legacy unused bindings until M1b converts them.
+            '@typescript-eslint/no-unused-vars': 'off',
+        },
+    },
+    {
+        files: ['**/*.ts'],
+        rules: {
+            '@typescript-eslint/consistent-type-imports': [
+                'error',
+                { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+            ],
+        },
+    },
+    {
+        files: ['src/**/*.{mjs,ts}'],
+        ignores: ['src/**/__tests__/**', 'src/**/*.test.{mjs,ts}'],
+        plugins: {
+            'import-x': importX,
+        },
+        settings: {
+            'import-x/resolver-next': [createTypeScriptImportResolver({ alwaysTryTypes: true })],
+        },
+        rules: {
+            'import-x/no-restricted-paths': [
+                'error',
+                {
+                    zones: [
+                        {
+                            target: [
+                                'src/dgds/*.{mjs,ts}',
+                                'src/dgds/archive/**',
+                                'src/dgds/compression/**',
+                                'src/dgds/data/**',
+                                'src/dgds/resources/**',
+                                'src/dgds/utils/**',
+                                'src/dgds/scripting/!(scene-flow|faithful-rng|timing-compatibility|trace|diagnostics|overrides-index).{mjs,ts}',
+                            ],
+                            from: [
+                                'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
+                                'src/dgds/scripting/oracle/**',
+                                'src/dgds/hosts/**',
+                                'src/bottle/**',
+                                'src/games/johnny/**',
+                                'tools/**',
+                                'src/**/__tests__/**',
+                            ],
+                            message:
+                                'dgds Core must remain pure and cannot import scripting tools, hosts, bottle, games, tools, or tests.',
+                        },
+                        {
+                            target: [
+                                'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
+                                'src/dgds/scripting/oracle/**',
+                            ],
+                            from: ['src/dgds/hosts/**', 'src/bottle/**', 'src/games/johnny/**'],
+                            message: 'dgds/scripting tools cannot import dgds/hosts, bottle, or games/johnny.',
+                        },
+                        {
+                            target: 'src/dgds/hosts/**',
+                            from: ['src/bottle/**', 'src/games/johnny/**'],
+                            message: 'dgds/hosts cannot import bottle or games/johnny.',
+                        },
+                        {
+                            target: 'src/bottle/**',
+                            from: 'src/games/johnny/**',
+                            message: 'bottle cannot import games/johnny.',
+                        },
+                        {
+                            target: [
+                                'src/games/johnny/!(browser-app).{mjs,ts}',
+                                'src/games/johnny/story/**',
+                                'src/games/johnny/state/**',
+                            ],
+                            from: [
+                                'src/games/johnny/ui/**',
+                                'src/bottle/host-background.{mjs,ts}',
+                                'src/bottle/browser-presentation.{mjs,ts}',
+                                'src/bottle/debug-ui.{mjs,ts}',
+                            ],
+                            message:
+                                'games/johnny domain and state cannot import UI or bottle host presentation/debug-ui.',
+                        },
+                        {
+                            target: 'src/games/johnny/ui/**',
+                            from: ['src/index.{mjs,ts}', 'src/games/johnny/browser-app.{mjs,ts}'],
+                            message: 'games/johnny/ui cannot import the App Composition Root.',
+                        },
+                        {
+                            target: 'src/**',
+                            from: ['tools/**', 'src/**/__tests__/**'],
+                            message: 'Production src/ modules cannot import tools/ or __tests__/.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
+        files: ['src/dgds/**/*.{mjs,ts}'],
+        ignores: ['src/dgds/hosts/**', 'src/dgds/**/__tests__/**', 'src/dgds/**/*.test.{mjs,ts}'],
+        rules: {
+            'no-restricted-globals': ['error', ...RESTRICTED_BROWSER_GLOBALS],
+        },
+    },
+    eslintConfigPrettier,
+];

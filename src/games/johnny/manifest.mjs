@@ -4,7 +4,7 @@
  * This module contains title/version knowledge. Generic DGDS parsers, runtime,
  * and host adapters must receive these values rather than importing them.
  */
-import { defineGamePackage } from '../../bottle/game-package.mjs';
+import { defineGamePackage } from '../../bottle/game-package.ts';
 
 export const johnnyCastaway = defineGamePackage({
     id: 'johnny-castaway',

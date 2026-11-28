@@ -38,9 +38,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '../..');
 
 const { driveGag, hasData, loadAds, seededRandom } = await import(
-    path.join(repoRoot, 'src/dgds/scripting/__tests__/support/drive-gag.mjs')
+    path.join(repoRoot, 'src/dgds/scripting/__tests__/support/drive-gag.ts')
 );
-const { DGDS_TICK_MS } = await import(path.join(repoRoot, 'src/dgds/scripting/timing.mjs'));
+const { DGDS_TICK_MS } = await import(path.join(repoRoot, 'src/dgds/scripting/timing.ts'));
 const { createLiveRecorder } = await import(path.join(here, 'fingerprint.mjs'));
 
 // -- CLI parsing --------------------------------------------------------------
@@ -94,13 +94,13 @@ const runFreeRunPath = async () => {
         return;
     }
     const { johnnyCastaway } = await import(path.join(repoRoot, 'src/games/johnny/manifest.mjs'));
-    const { createEntryResourceProvider } = await import(path.join(repoRoot, 'src/dgds/resource-provider.mjs'));
-    const { DgdsRuntime } = await import(path.join(repoRoot, 'src/dgds/scripting/runtime.mjs'));
-    const { createSoftwareSurface } = await import(path.join(repoRoot, 'src/dgds/scripting/surface.mjs'));
+    const { createEntryResourceProvider } = await import(path.join(repoRoot, 'src/dgds/resource-provider.ts'));
+    const { DgdsRuntime } = await import(path.join(repoRoot, 'src/dgds/scripting/runtime.ts'));
+    const { createSoftwareSurface } = await import(path.join(repoRoot, 'src/dgds/scripting/surface.ts'));
     const { createTimingCompatibility } = await import(
-        path.join(repoRoot, 'src/dgds/scripting/timing-compatibility.mjs')
+        path.join(repoRoot, 'src/dgds/scripting/timing-compatibility.ts')
     );
-    const { loadResources } = await import(path.join(repoRoot, 'src/dgds/resource.mjs'));
+    const { loadResources } = await import(path.join(repoRoot, 'src/dgds/resource.ts'));
     const { readFileSync } = await import('node:fs');
 
     // Mirrors test/render-goldens.mjs's setup (same archive-loading recipe as

@@ -1,4 +1,4 @@
-import { describeSceneFlowGuard } from '../../../dgds/scripting/scene-flow.mjs';
+import { describeSceneFlowGuard } from '../../../dgds/scripting/scene-flow.ts';
 
 const START = '__gag__';
 

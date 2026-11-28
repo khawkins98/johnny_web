@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { driveGag, resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { driveGag, resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { johnnyCastaway } from '../../../src/games/johnny/manifest.mjs';
 import { alignSpans, pickKeyframes, searchWindows, toSpans } from './align.mjs';
 import { readFrame, sideBySide, writePng } from './images.mjs';

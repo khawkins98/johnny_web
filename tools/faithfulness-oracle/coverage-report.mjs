@@ -19,7 +19,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasData } from '../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { hasData } from '../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { compareLifespans } from './compare-lifespans.mjs';
 import { fingerprintOursUnion } from './fingerprint.mjs';
 import { withPixelSection } from './pixel-oracle/report.mjs';

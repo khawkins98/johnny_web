@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadResources } from '../../../../src/dgds/resource.mjs';
+import { loadResources } from '../../../../src/dgds/resource.ts';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url));
 const out = path.resolve(process.argv[2] || path.join(repo, 'scratchpad/maintainer/waves/frames'));

@@ -1,4 +1,4 @@
-import { buildSpriteCanvas } from '../../../dgds/graphics.mjs';
+import { buildSpriteCanvas } from '../../../dgds/hosts/canvas-graphics.ts';
 
 export const HOLIDAY_SETTING_KEY = 'jc-holiday-theme';
 

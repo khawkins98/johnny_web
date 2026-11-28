@@ -37,7 +37,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasData } from '../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { hasData } from '../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { compareLifespans } from '../tools/faithfulness-oracle/compare-lifespans.mjs';
 import { fingerprintOursUnion } from '../tools/faithfulness-oracle/fingerprint.mjs';
 import { establishingShotSeeds } from './faithfulness-refs/establishing-shot-seeds.mjs';

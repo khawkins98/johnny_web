@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../../dgds/scripting/process.mjs', () => ({
+vi.mock('../../../../dgds/hosts/browser-process.ts', () => ({
     __DEBUG__: {
         getPresentation: vi.fn(() => ({ scene: 11, name: 'GULL 2 BATHING', playbackRate: 1 })),
         stepScene: vi.fn(),
@@ -9,8 +10,8 @@ vi.mock('../../../../dgds/scripting/process.mjs', () => ({
 }));
 
 import { setupEnhancedUI, SHELF_SETTING_KEY, TV_TAB_SETTING_KEY, TV_TAB_EVENT } from '../enhanced.mjs';
-import { browserPlayback } from '../../../../dgds/hosts/browser-playback.mjs';
-import { __DEBUG__ } from '../../../../dgds/scripting/process.mjs';
+import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
+import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 
 describe('enhanced playback HUD', () => {
     beforeEach(() => {

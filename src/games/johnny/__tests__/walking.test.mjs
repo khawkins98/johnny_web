@@ -12,6 +12,7 @@ import {
     runJohnnyPose,
     runJohnnyWalk,
 } from '../walking.mjs';
+import { cacheSpriteCanvas } from '../../../dgds/hosts/canvas-graphics.ts';
 
 // The real walk-frame table lives in the proprietary, gitignored SCRANTIC.SCR
 // (absent in CI). Tests that need it are guarded and skip when it is unavailable,
@@ -174,16 +175,15 @@ describe('Johnny host walking', () => {
             resourceProvider: {
                 resolve: (name) =>
                     name === 'JOHNWALK.BMP'
-                        ? {
-                              images: [
-                                  {
-                                      width: 1,
-                                      height: 1,
-                                      pixels: [{ r: 0, g: 0, b: 0, a: 255 }],
-                                      _canvas: {},
-                                  },
-                              ],
-                          }
+                        ? (() => {
+                              const image = {
+                                  width: 1,
+                                  height: 1,
+                                  pixels: [{ r: 0, g: 0, b: 0, a: 255 }],
+                              };
+                              cacheSpriteCanvas(image, {});
+                              return { images: [image] };
+                          })()
                         : { images: [] },
             },
             context,

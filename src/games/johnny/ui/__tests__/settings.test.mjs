@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupSettingsUI, SOUND_SETTING_KEY } from '../settings.mjs';
 

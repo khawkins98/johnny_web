@@ -5,7 +5,7 @@ import './island-objects.css';
 import './splash.css';
 import { islandLayout, shelfTopFor, titleScale, halfStepScale, deviceStepScale, isDeviceSharp, deviceSnapOffset, prefersDeviceStep, RESAMPLE_MIN_DEVICE_PIXELS } from './island-layout.mjs';
 import { setupCrtSettings } from './crt/settings.mjs';
-import { diagnostics } from '../../../dgds/scripting/diagnostics.mjs';
+import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
 import { iconTooltipCss, labelIconShortcut } from './icon-tooltip.mjs';
 import { saverLinkFor } from './saver-mode.mjs';
 import {

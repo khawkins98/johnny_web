@@ -20,7 +20,7 @@ import {
     buildSceneFlowLabelResolver,
     describeSceneFlowGuard,
     extractSceneFlow,
-} from '../../../dgds/scripting/scene-flow.mjs';
+} from '../../../dgds/scripting/scene-flow.ts';
 import { bandById, bandForGag, bandForPhase, gagFacts, visitSequence } from '../story-steps.mjs';
 import { placeForGag } from '../island-places.mjs';
 import { DEFAULT_START_TIME } from '../start-time.mjs';

@@ -1,0 +1,268 @@
+import { browserPlayback } from './browser-playback.ts';
+/**
+ * Browser host for an instance-owned DGDS runtime.
+ */
+import { createSoftwareSurface } from '../scripting/surface.ts';
+import { createTraceRecorder } from '../scripting/trace.ts';
+import type { TraceRecorder } from '../scripting/trace.ts';
+import { diagnostics } from './browser-diagnostics.ts';
+import { setLogging } from '../scripting/log.ts';
+import { createSessionInfo } from './browser-session-info.ts';
+import { createTimingCompatibility } from '../scripting/timing-compatibility.ts';
+import { DGDS_TICK_MS } from '../scripting/timing.ts';
+import { DgdsRuntime } from '../scripting/runtime.ts';
+import type { DgdsRuntimeInitialState, DgdsRuntimeState } from '../scripting/runtime.ts';
+import { createBrowserScheduler } from './browser-scheduler.ts';
+import type { BrowserScheduler } from './browser-scheduler.ts';
+import { consumeBrowserAudio } from './browser-audio.ts';
+import type { BrowserAudioManagerLike } from './browser-audio.ts';
+import { createBrowserFramePresenter } from './browser-frame-presenter.ts';
+import type { BackgroundDecorator, BrowserFramePresenter } from './browser-frame-presenter.ts';
+import { createEntryResourceProvider } from '../resource-provider.ts';
+import type { ResourceProvider } from '../resource-provider.ts';
+import type { ResourceEntry } from '../resource.ts';
+import { createBrowserPresentationPolicy } from './browser-presentation-policy.ts';
+import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
+import { downloadJSONLines, persistTrace } from './browser-trace-export.ts';
+import { createPreviewRouteStepper } from './preview-route-stepper.ts';
+import type { ChildScenePreviewRoute } from './preview-route-stepper.ts';
+
+let activeRuntime: DgdsRuntime | null = null;
+let activeScheduler: BrowserScheduler | null = null;
+let activeFramePresenter: BrowserFramePresenter | null = null;
+let activeStop: ((reason?: string) => boolean) | null = null;
+let diagnosticTrace: TraceRecorder | null = null;
+let diagnosticSession = 0;
+let diagnosticTraceId: string | null = null;
+
+const runtimeSessionInfo = () => ({
+    ...createSessionInfo({
+        mode: diagnostics.mode,
+        tick: activeRuntime?.state.tick ?? null,
+    }),
+    engine: activeRuntime?.describe() ?? null,
+});
+
+const persistDiagnosticTrace = async () => {
+    if (!diagnosticTrace || !import.meta.env?.DEV) return null;
+    try {
+        const result = await persistTrace(diagnosticTrace, '/__dgds_trace', { traceId: diagnosticTraceId });
+        if (diagnostics.console) console.log(`[DGDS] Flight recorder saved to ${result.path}`);
+        return result;
+    } catch (error) {
+        console.warn('[DGDS] Flight recorder could not be persisted', error);
+        return null;
+    }
+};
+
+const beginDiagnosticTrace = (): TraceRecorder => {
+    diagnosticSession++;
+    diagnosticTraceId = `dgds-${new Date().toISOString().replaceAll(':', '-')}-${diagnosticSession}`;
+    diagnosticTrace = createTraceRecorder({ pixelHashes: true });
+    diagnosticTrace.startSession({
+        ...runtimeSessionInfo(),
+        diagnosticSession,
+        persistence: import.meta.env?.DEV ? 'vite-localhost' : 'manual-download',
+    });
+    if (activeRuntime) activeRuntime.state.trace = diagnosticTrace;
+    return diagnosticTrace;
+};
+
+diagnostics.subscribeEvents((type, data) => {
+    diagnosticTrace?.record(type, { recordedAt: new Date().toISOString(), ...data });
+});
+
+diagnostics.subscribe((current, previous) => {
+    const state = activeRuntime?.state;
+    if (current.trace && !previous.trace) {
+        beginDiagnosticTrace();
+    } else if (!current.trace && previous.trace) {
+        diagnosticTrace?.stopSession({
+            disabledAt: new Date().toISOString(),
+            tick: state?.tick ?? null,
+            droppedEvents: diagnosticTrace?.dropped ?? 0,
+        });
+        void persistDiagnosticTrace();
+    } else if (current.trace && previous.trace && current.mode !== previous.mode) {
+        diagnosticTrace?.record('diagnostics-mode', {
+            tick: state?.tick ?? null,
+            previousMode: previous.mode,
+            mode: current.mode,
+        });
+    }
+
+    if (current.enabled && !previous.enabled) {
+        console.log('[DGDS] Diagnostics enabled', runtimeSessionInfo());
+    } else if (!current.enabled && previous.enabled) {
+        console.log('[DGDS] Diagnostics disabled');
+    } else if (current.mode !== previous.mode) {
+        console.log(`[DGDS] Diagnostics mode changed: ${previous.mode} → ${current.mode}`);
+    }
+
+    setLogging({ console: diagnostics.console, verbose: diagnostics.verbose });
+});
+
+setLogging({ console: diagnostics.console, verbose: diagnostics.verbose });
+
+export interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
+    audioManager?: BrowserAudioManagerLike | null;
+    onComplete?: (result: { reason: string }) => void;
+    context: CanvasRenderingContext2D;
+    mainContext: CanvasRenderingContext2D;
+    entries?: readonly ResourceEntry[];
+    resourceProvider?: ResourceProvider;
+    presentationPolicy?: BrowserPresentationPolicy;
+    backgroundDecorator?: BackgroundDecorator | null;
+    previewRoute?: ChildScenePreviewRoute | null;
+}
+
+export const stopProcess = (reason = 'stopped'): boolean => activeStop?.(reason) ?? false;
+
+export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeState => {
+    activeStop?.('replaced');
+
+    const {
+        audioManager = null,
+        onComplete,
+        context,
+        mainContext,
+        entries,
+        resourceProvider: suppliedResourceProvider,
+        presentationPolicy: suppliedPresentationPolicy,
+        backgroundDecorator = null,
+        previewRoute = null,
+        ...runtimeInitialState
+    } = initialState;
+
+    const random = runtimeInitialState.random || Math.random;
+    const timingCompatibility = runtimeInitialState.timingCompatibility || createTimingCompatibility();
+    const surfaceFactory = runtimeInitialState.surfaceFactory || createSoftwareSurface;
+    const resourceProvider = suppliedResourceProvider || createEntryResourceProvider(entries ?? []);
+    const presentationPolicy = suppliedPresentationPolicy || createBrowserPresentationPolicy({ random });
+
+    const stepperController = previewRoute ? createPreviewRouteStepper(previewRoute) : null;
+    const runtime = new DgdsRuntime({
+        ...runtimeInitialState,
+        ...(stepperController ? { previewRouteStepper: stepperController.step } : {}),
+        random,
+        timingCompatibility,
+        surfaceFactory,
+        resourceProvider,
+    });
+    if (stepperController && stepperController.routeLength > 1) {
+        for (let ticks = 0; stepperController.index() < stepperController.routeLength - 1 && ticks < 12000; ticks++) {
+            if (runtime.tick(DGDS_TICK_MS).completed) break;
+        }
+    }
+    runtime.setPlaybackRate(browserPlayback.rate);
+    activeRuntime = runtime;
+    const framePresenter = createBrowserFramePresenter({
+        context,
+        mainContext,
+        presentationPolicy,
+        backgroundDecorator,
+        preserveInitialForeground: Boolean(runtimeInitialState.hostManagedTransitions),
+    });
+    activeFramePresenter = framePresenter;
+
+    if (!runtimeInitialState.trace && diagnostics.trace) {
+        const activeTrace = diagnosticTrace?.active ? diagnosticTrace : beginDiagnosticTrace();
+        runtime.state.trace = activeTrace;
+        activeTrace.record('runtime-start', {
+            recordedAt: new Date().toISOString(),
+            engine: runtime.describe(),
+        });
+    }
+    if (diagnostics.console) {
+        console.log('[DGDS] Diagnostics session', runtimeSessionInfo());
+    }
+
+    const scheduler = createBrowserScheduler({ isPaused: () => browserPlayback.paused });
+    activeScheduler = scheduler;
+    let finished = false;
+    const finish = (reason = 'stopped'): boolean => {
+        if (finished) return false;
+        finished = true;
+        scheduler.stop();
+        if (diagnosticTrace && runtime.state.trace === diagnosticTrace) {
+            diagnosticTrace.record('runtime-stop', {
+                recordedAt: new Date().toISOString(),
+                reason,
+                tick: runtime.state.tick,
+                droppedEvents: diagnosticTrace.dropped,
+            });
+            void persistDiagnosticTrace();
+        }
+        if (activeScheduler === scheduler) {
+            activeScheduler = null;
+            activeStop = null;
+        }
+        if (reason !== 'completed' && activeRuntime === runtime) {
+            framePresenter.clear();
+            activeRuntime = null;
+            activeFramePresenter = null;
+        }
+        onComplete?.({ reason });
+        return true;
+    };
+    activeStop = finish;
+    scheduler.start((baseTicks) => {
+        const state = runtime.state;
+        state.speedRemainder += baseTicks * state.playbackRate;
+        const ticks = Math.floor(state.speedRemainder);
+        state.speedRemainder -= ticks;
+
+        for (let tick = 0; tick < ticks; tick++) {
+            const result = runtime.tick(DGDS_TICK_MS);
+            framePresenter.present(state, result.presentation);
+            consumeBrowserAudio(result.audioOperations, {
+                audioManager,
+                trace: state.trace,
+            });
+            if (result.completed) {
+                finish('completed');
+                break;
+            }
+        }
+    });
+
+    return runtime.state;
+};
+
+export const __DEBUG__ = {
+    jumpToScene: (tagId: number) => {
+        const jumped = activeRuntime?.jumpToScene(tagId, { single: false });
+        if (jumped) activeFramePresenter?.clear();
+        return jumped;
+    },
+    setNightMode: (isNight: boolean) => {
+        activeRuntime?.setNightMode(isNight);
+        if (activeRuntime) activeFramePresenter?.presentBackground(activeRuntime.state);
+    },
+    refreshBackground: () => {
+        if (activeRuntime) activeFramePresenter?.presentBackground(activeRuntime.state);
+    },
+    stepScene: (direction: number) => activeRuntime?.stepScene(direction),
+    setPlaybackRate: (rate: number) => {
+        browserPlayback.setRate(rate);
+        activeRuntime?.setPlaybackRate(browserPlayback.rate);
+    },
+    setPaused: (paused: boolean) => browserPlayback.setPaused(paused),
+    getPresentation: () => ({
+        ...(activeRuntime?.getPresentation() ?? { scene: null, name: '' }),
+        playbackRate: browserPlayback.rate,
+        paused: browserPlayback.paused,
+    }),
+    getState: () => activeRuntime?.state ?? null,
+    getTrace: () => diagnosticTrace?.snapshot() || [],
+    saveTrace: () => {
+        const trace = diagnosticTrace;
+        if (!trace) throw new Error('Diagnostics are disabled; enable them in Settings first');
+        return downloadJSONLines(trace.toJSONLines());
+    },
+    persistTrace: () => {
+        const trace = diagnosticTrace;
+        if (!trace) throw new Error('Diagnostics are disabled; enable them in Settings first');
+        return persistTrace(trace);
+    },
+};

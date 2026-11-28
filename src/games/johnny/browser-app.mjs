@@ -1,5 +1,5 @@
-import { runBrowserPresentation } from '../../bottle/browser-presentation.mjs';
-import { setupDebugUI } from '../../bottle/debug-ui.mjs';
+import { runBrowserPresentation } from '../../bottle/browser-presentation.ts';
+import { setupDebugUI } from '../../bottle/debug-ui.ts';
 import { johnnyCastaway } from './manifest.mjs';
 import { setupEnhancedUI } from './ui/enhanced.mjs';
 import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.mjs';

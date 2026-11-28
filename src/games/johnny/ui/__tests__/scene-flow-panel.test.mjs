@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupSceneFlowPanel } from '../scene-flow-panel.mjs';
 import { placeForGag } from '../../island-places.mjs';

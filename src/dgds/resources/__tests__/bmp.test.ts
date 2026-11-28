@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest';
+import { loadBMPResourceEntry } from '../bmp.ts';
+import { PALETTE } from '../../palette.ts';
+import type { ResourceEntry } from '../../resource.ts';
+
+function ws(arr: Uint8Array, off: number, str: string) {
+    for (let i = 0; i < str.length; i++) arr[off + i] = str.charCodeAt(i);
+}
+function u16(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+}
+function u32(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+    arr[off + 2] = (val >> 16) & 0xff;
+    arr[off + 3] = (val >> 24) & 0xff;
+}
+
+function makeBMPEntry(): ResourceEntry {
+    const arr = new Uint8Array(38);
+    ws(arr, 0, 'BMP');
+    arr[3] = 0x00;
+    u16(arr, 4, 0);
+    u16(arr, 6, 0);
+    ws(arr, 8, 'INF');
+    arr[11] = 0x00;
+    u32(arr, 12, 0);
+    u16(arr, 16, 1);
+    u16(arr, 18, 2);
+    u16(arr, 20, 2);
+    ws(arr, 22, 'BIN');
+    arr[25] = 0x00;
+    u32(arr, 26, 8);
+    arr[30] = 1;
+    u32(arr, 31, 2);
+    arr[35] = 0x02;
+    arr[36] = 0xab;
+    arr[37] = 0xcd;
+    return {
+        name: 'TEST.BMP',
+        type: 'BMP',
+        size: arr.byteLength,
+        offset: 0,
+        compressedSize: arr.byteLength,
+        data: new DataView(arr.buffer),
+        buffer: arr.buffer,
+    };
+}
+
+describe('loadBMPResourceEntry', () => {
+    it('returns the correct numImages count', () => {
+        const result = loadBMPResourceEntry(makeBMPEntry());
+        expect(result.numImages).toBe(1);
+    });
+
+    it('images array has the expected length', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        expect(images).toHaveLength(1);
+    });
+
+    it('image 0 has the correct width and height', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        expect(images[0]!.width).toBe(2);
+        expect(images[0]!.height).toBe(2);
+    });
+
+    it('image 0 buffer has width×height entries', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        expect(images[0]!.buffer).toHaveLength(4);
+    });
+
+    it('first pixel index is the high nibble of the first data byte (0xA = 10)', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        expect(images[0]!.buffer[0]).toBe(0xa);
+    });
+
+    it('all four pixel indices are decoded correctly from 4-bit packed bytes', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        expect(images[0]!.buffer).toEqual([0xa, 0xb, 0xc, 0xd]);
+    });
+
+    it('pixel objects have index, a, r, g, b from PALETTE', () => {
+        const { images } = loadBMPResourceEntry(makeBMPEntry());
+        const p0 = images[0]!.pixels[0]!;
+        expect(p0.index).toBe(0xa);
+        expect(p0.a).toBe(PALETTE[0xa]!.a);
+        expect(p0.r).toBe(PALETTE[0xa]!.r);
+        expect(p0.g).toBe(PALETTE[0xa]!.g);
+        expect(p0.b).toBe(PALETTE[0xa]!.b);
+    });
+
+    it('returns name and type from the entry', () => {
+        const result = loadBMPResourceEntry(makeBMPEntry());
+        expect(result.name).toBe('TEST.BMP');
+        expect(result.type).toBe('BMP');
+    });
+
+    it('throws when the BMP header is wrong', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 0, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow();
+    });
+});

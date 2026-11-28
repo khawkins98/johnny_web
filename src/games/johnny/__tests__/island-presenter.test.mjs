@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { johnnyCastaway } from '../manifest.mjs';
 import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.mjs';
 import { createJohnnyStoryController } from '../story-controller.mjs';
-import { createBrowserPresentationPolicy } from '../../../dgds/hosts/browser-presentation-policy.mjs';
+import { createBrowserPresentationPolicy } from '../../../dgds/hosts/browser-presentation-policy.ts';
 
 describe('persistent Johnny island presentation', () => {
     it('loads one host-owned background state for reuse across ADS events', () => {

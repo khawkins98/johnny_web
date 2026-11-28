@@ -10,7 +10,7 @@
  * where it always was (the host reads it at startup and plays that gag as a temporary
  * visit); this module also follows a hash edited or pasted into an open page.
  */
-import { formatDebugStageHash, parseDebugStageHash } from '../../../bottle/debug-stage-link.mjs';
+import { formatDebugStageHash, parseDebugStageHash } from '../../../bottle/debug-stage-link.ts';
 import { bandForPhase, findRecord } from '../story-steps.mjs';
 
 // Idle fillers between gags are not worth linking to: the link keeps the last real gag.

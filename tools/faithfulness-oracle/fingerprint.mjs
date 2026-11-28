@@ -35,8 +35,8 @@
 // `drawnOnly` is kept as an opt-in diagnostic (our-thread-timeline.mjs --drawn-only).
 // Pure observation either way: no engine state is written.
 
-import { driveGag } from '../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
-import { isTtmFinished } from '../../src/dgds/scripting/ttm-run-state.mjs';
+import { driveGag } from '../../src/dgds/scripting/__tests__/support/drive-gag.ts';
+import { isTtmFinished } from '../../src/dgds/scripting/ttm-run-state.ts';
 
 // The per-tick "live actor" predicate: live until its thread finishes (runstate 4).
 export const isDrawing = (scene) => !isTtmFinished(scene);

@@ -1,0 +1,257 @@
+/**
+ * ADS (Animation Director Script) resource parser.
+ *
+ * ADS files are the top-level animation sequencers. They contain:
+ *  - RES block: list of TTM resources (by name) used by this script
+ *  - SCR block: the compressed main script (opcode stream)
+ *  - TAG block: named labels that divide the script into scenes
+ *
+ * Parsed output includes `scripts` (all commands in order) and `scenes` (commands grouped by tag).
+ * browser-process.ts iterates `scenes[]` by index, running each scene's script in turn.
+ */
+import { getString } from '../utils/string.ts';
+import { decompress } from '../compression.ts';
+import { ADSCommandType } from '../data/scripting.ts';
+import type { ResourceEntry } from '../resource.ts';
+
+export interface AdsResourceRef {
+    id: number;
+    name: string;
+}
+
+export interface AdsTag {
+    id: number;
+    description: string;
+}
+
+export interface AdsCommand {
+    opcode: number;
+    lineNumber: number;
+    line: string;
+    indent: number;
+    tag: AdsTag | null;
+    params: number[];
+}
+
+export interface AdsScene {
+    tagId: AdsTag;
+    script: AdsCommand[];
+}
+
+export interface LoadedAdsResource {
+    name: string;
+    type: string;
+    adsUnknown01: number;
+    adsUnknown02: number;
+    resources: AdsResourceRef[];
+    tags: AdsTag[];
+    buffer: DataView;
+    scripts: AdsCommand[];
+    scenes: AdsScene[];
+}
+
+export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource => {
+    let offset = 0;
+    const type = getString(entry.data, offset, 3);
+    if (type !== 'VER') {
+        throw `Invalid Type ${type}: expecting header type VER`;
+    }
+    const versionSize = entry.data.getUint32(offset + 4, true);
+    /* const version = */ getString(entry.data, offset + 8, versionSize); // 4.09
+    offset += 8;
+    offset += versionSize;
+
+    let block = getString(entry.data, offset, 3);
+    if (block !== 'ADS') {
+        throw `Invalid Type ${block}: expecting block type ADS`;
+    }
+    offset += 4;
+    const adsUnknown01 = entry.data.getUint16(offset, true);
+    const adsUnknown02 = entry.data.getUint16(offset + 2, true);
+    offset += 4;
+
+    block = getString(entry.data, offset, 3);
+    if (block !== 'RES') {
+        throw `Invalid Type ${block}: expecting block type RES`;
+    }
+    offset += 4;
+    /* const resSize = */ entry.data.getUint32(offset, true);
+    const numResources = entry.data.getUint16(offset + 4, true);
+    offset += 6;
+
+    const resources: AdsResourceRef[] = [];
+    for (let r = 0; r < numResources; r += 1) {
+        const id = entry.data.getUint16(offset, true);
+        const name = getString(entry.data, offset + 2);
+        resources.push({
+            id,
+            name,
+        });
+        offset += 2;
+        offset += name.length + 1;
+    }
+
+    block = getString(entry.data, offset, 3);
+    if (block !== 'SCR') {
+        throw `Invalid Type ${block}: expecting block type SCR`;
+    }
+    let blockSize = entry.data.getUint32(offset + 4, true);
+    const compressionType = entry.data.getUint8(offset + 8);
+    const uncompressedSize = entry.data.getUint32(offset + 9, true);
+    offset += 13;
+    blockSize -= 5; // take type and size out of the block
+    const compressedData = new DataView(entry.buffer.slice(offset, offset + blockSize));
+    offset += blockSize;
+    const decompressed = decompress(compressionType, compressedData, 0, compressedData.byteLength);
+    const data = new DataView(new Int8Array(decompressed).buffer);
+
+    block = getString(entry.data, offset, 3);
+    if (block !== 'TAG') {
+        throw `Invalid Type ${block}: expecting block type TAG`;
+    }
+    offset += 4;
+    /* const tagSize = */ entry.data.getUint32(offset, true);
+    const numTags = entry.data.getUint16(offset + 4, true);
+    offset += 6;
+
+    const tags: AdsTag[] = [];
+    for (let t = 0; t < numTags; t += 1) {
+        const id = entry.data.getUint16(offset, true);
+        const description = getString(entry.data, offset + 2);
+        tags.push({
+            id,
+            description,
+        });
+        offset += 2;
+        offset += description.length + 1;
+    }
+
+    let lineNumber = 1;
+    let indent = 0;
+    let innerOffset = 0;
+    let prevTagId: AdsTag | null = null;
+    const scripts: AdsCommand[] = [];
+    const scenes: AdsScene[] = [];
+    let sceneScripts: AdsCommand[] = [];
+    while (innerOffset < uncompressedSize) {
+        const opcode = data.getUint16(innerOffset, true);
+        innerOffset += 2;
+        const command: AdsCommand = {
+            opcode,
+            lineNumber,
+            line: '',
+            indent: 0,
+            tag: null,
+            params: [],
+        };
+        const c = ADSCommandType.find((ct) => ct.opcode === opcode);
+        if (c !== undefined && opcode > 0x100) {
+            const size = c.paramSize;
+            command.line += `${c.command} `;
+
+            for (let b = 0; b < size; b += 1) {
+                const param = data.getInt16(innerOffset, true);
+                command.params.push(param);
+                innerOffset += 2;
+
+                command.line += `${param} `;
+            }
+
+            command.indent = indent;
+            if (c.indent !== undefined && c.indent !== null) {
+                indent += c.indent;
+                if (c.indent < 0) {
+                    command.indent = indent;
+                }
+            }
+            if (c.indent === 0) {
+                command.indent = 0;
+                while (indent) {
+                    indent -= 1;
+                    const endIfCmd: AdsCommand = {
+                        opcode: 0xfff0,
+                        lineNumber,
+                        line: 'END_IF',
+                        indent,
+                        tag: null,
+                        params: [],
+                    };
+                    scripts.push(endIfCmd);
+                    sceneScripts.push(endIfCmd);
+                    lineNumber += 1;
+                }
+                indent = 0;
+                command.lineNumber = lineNumber;
+            }
+            sceneScripts.push(command);
+        } else {
+            command.tag = tags.find((t) => t.id === command.opcode) ?? null;
+            command.line += `${command.tag?.description ?? ''}`;
+
+            while (indent) {
+                indent -= 1;
+                const endIfCmd: AdsCommand = {
+                    opcode: 0xfff0,
+                    lineNumber,
+                    line: 'END_IF',
+                    indent,
+                    tag: null,
+                    params: [],
+                };
+                scripts.push(endIfCmd);
+                sceneScripts.push(endIfCmd);
+                lineNumber += 1;
+            }
+            command.lineNumber = lineNumber;
+
+            command.indent = 0;
+            indent = 0;
+            if (prevTagId) {
+                scenes.push({
+                    tagId: prevTagId,
+                    script: sceneScripts,
+                });
+            }
+            sceneScripts = []; // reset scene script
+            prevTagId = command.tag;
+        }
+
+        lineNumber += 1;
+        scripts.push(command);
+    }
+
+    while (indent) {
+        indent -= 1;
+        const endIfCmd: AdsCommand = {
+            opcode: 0xfff0,
+            lineNumber,
+            line: 'END_IF',
+            indent,
+            tag: null,
+            params: [],
+        };
+        scripts.push(endIfCmd);
+        sceneScripts.push(endIfCmd);
+        lineNumber += 1;
+    }
+
+    // Push the final scene (mirrors what ttm.ts does after its loop).
+    if (prevTagId && sceneScripts.length > 0) {
+        scenes.push({
+            tagId: prevTagId,
+            script: sceneScripts,
+        });
+    }
+
+    return {
+        name: entry.name,
+        type: entry.type,
+        adsUnknown01,
+        adsUnknown02,
+        resources,
+        tags,
+        buffer: data,
+        scripts,
+        scenes,
+    };
+};

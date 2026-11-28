@@ -1,7 +1,7 @@
-import { browserPlayback } from '../../dgds/hosts/browser-playback.mjs';
-import { buildSpriteCanvas } from '../../dgds/graphics.mjs';
-import { DGDS_TICK_MS } from '../../dgds/scripting/timing.mjs';
-import { verboseLog } from '../../dgds/scripting/log.mjs';
+import { browserPlayback } from '../../dgds/hosts/browser-playback.ts';
+import { buildSpriteCanvas } from '../../dgds/hosts/canvas-graphics.ts';
+import { DGDS_TICK_MS } from '../../dgds/scripting/timing.ts';
+import { verboseLog } from '../../dgds/scripting/log.ts';
 
 const DATA_OFFSET = 0x188ea;
 // 488 rows: the walk table runs through spot G's standing poses at rows 480..487

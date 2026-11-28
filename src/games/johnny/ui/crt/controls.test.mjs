@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupCrtControls } from './controls.mjs';
 import { presets, PRESET_KEY } from './presets.mjs';

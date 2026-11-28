@@ -31,9 +31,11 @@ const jsonOut = arg('json', null);
 const { createJohnnyStoryController, JOHNNY_SCENES, accumulateIslandLayout } = await import(
     pathToFileURL(controllerPath).href
 );
-const { faithfulRandomFromArchive } = await import(
-    pathToFileURL(path.resolve(path.dirname(controllerPath), '../../dgds/scripting/faithful-rng.mjs')).href
-);
+const rngDir = path.resolve(path.dirname(controllerPath), '../../dgds/scripting');
+const rngPath = existsSync(path.join(rngDir, 'faithful-rng.ts'))
+    ? path.join(rngDir, 'faithful-rng.ts')
+    : path.join(rngDir, 'faithful-rng.mjs');
+const { faithfulRandomFromArchive } = await import(pathToFileURL(rngPath).href);
 
 // Seeded PRNG (mulberry32) so Math.random-path runs are reproducible.
 const mulberry32 = (seed) => () => {

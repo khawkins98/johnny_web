@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createAdsProgram, resetAdsProgram, stepAdsProgram } from '../../../dgds/scripting/ads-walker.mjs';
-import { createFaithfulRng } from '../../../dgds/scripting/faithful-rng.mjs';
-import { SET_TIMER } from '../../../dgds/scripting/ttm-opcodes.mjs';
+import { createAdsProgram, resetAdsProgram, stepAdsProgram } from '../../../dgds/scripting/ads-walker.ts';
+import { createFaithfulRng } from '../../../dgds/scripting/faithful-rng.ts';
+import { SET_TIMER } from '../../../dgds/scripting/ttm-opcodes.ts';
 import { createJohnnyStoryController } from '../story-controller.mjs';
 import { pickWalkSegment } from '../walking.mjs';
 

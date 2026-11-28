@@ -1,5 +1,5 @@
-import { browserPlayback } from '../../../dgds/hosts/browser-playback.mjs';
-import { __DEBUG__ } from '../../../dgds/scripting/process.mjs';
+import { browserPlayback } from '../../../dgds/hosts/browser-playback.ts';
+import { __DEBUG__ } from '../../../dgds/hosts/browser-process.ts';
 import { JOHNNY_SCENES } from '../story-controller.mjs';
 import { TIDE_BANDS, bandForPhase, gagsFor, keySceneFor } from '../story-steps.mjs';
 import deckCss from './playback-deck.css?inline';

@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDebugRunCoordinator, type DebugSequenceStatus } from '../debug-run-coordinator.ts';
+
+describe('debug run coordinator', () => {
+    const create = () => {
+        const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
+        const planFrom = vi.fn();
+        const returnToLive = vi.fn();
+        const status = vi.fn<() => DebugSequenceStatus | null>(() => ({
+            storyDay: 4,
+            next: { script: 'ACTIVITY.ADS', tagId: 2 },
+        }));
+        const clearRun = vi.fn(() => status.mockReturnValue(null));
+        let publishStatus!: () => void;
+        const subscribeStatus = vi.fn((listener: () => void) => {
+            publishStatus = listener;
+            return vi.fn();
+        });
+        const stopRuntime = vi.fn();
+        const stopAudio = vi.fn();
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: { preview, planFrom, returnToLive, clearRun, status, subscribeStatus },
+            stopRuntime,
+            stopAudio,
+        })!;
+        return {
+            coordinator,
+            preview,
+            planFrom,
+            returnToLive,
+            clearRun,
+            status,
+            publishStatus,
+            stopRuntime,
+            stopAudio,
+        };
+    };
+
+    it('holds the interrupted place for previews, and keeps a visit or preview without interrupting it', () => {
+        const preview = vi.fn((script: string, tagId: number, options: { storyDay?: number; band?: string }) => ({
+            script,
+            tagId,
+            preview: true,
+            titleState: { storyDay: options.storyDay, band: options.band },
+        }));
+        const holdPlace = vi.fn(),
+            keepVisit = vi.fn(),
+            planFrom = vi.fn(),
+            returnToLive = vi.fn();
+        let live: { storyDay: number; band: string | null } = { storyDay: 1, band: null };
+        const stopRuntime = vi.fn();
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview,
+                planFrom,
+                returnToLive,
+                holdPlace,
+                keepVisit,
+                status: () => live,
+                subscribeStatus: () => {},
+            },
+            stopRuntime,
+        })!;
+        expect(coordinator.keep()).toBe(false); // Nothing temporary to keep.
+
+        coordinator.request({ mode: 'sequence', script: 'A.ADS', tagId: 1, storyDay: 6, band: 'night' });
+        expect(holdPlace).not.toHaveBeenCalled(); // The story controller holds the place for visits.
+        live = { storyDay: 6, band: 'night' };
+        stopRuntime.mockClear();
+        expect(coordinator.keep()).toBe(true);
+        expect(keepVisit).toHaveBeenLastCalledWith({ storyDay: 6, band: 'night', preview: false });
+        expect(stopRuntime).not.toHaveBeenCalled();
+
+        live = { storyDay: 1, band: null };
+        coordinator.request({ mode: 'preview', script: 'B.ADS', tagId: 2, storyDay: 3, band: 'early' });
+        expect(holdPlace).toHaveBeenCalledWith('preview');
+        coordinator.activate(coordinator.takeOverride()!);
+        expect(coordinator.status()).toMatchObject({ storyDay: 3, band: 'early', preview: true });
+        const statuses: Array<DebugSequenceStatus | null> = [];
+        coordinator.subscribeStatus((status) => statuses.push(status));
+        stopRuntime.mockClear();
+        expect(coordinator.keep()).toBe(true);
+        expect(keepVisit).toHaveBeenLastCalledWith({ storyDay: 3, band: 'early', preview: true });
+        expect(stopRuntime).not.toHaveBeenCalled();
+        // Still the same gag, no longer reported as temporary.
+        expect(statuses.at(-1)).toMatchObject({
+            storyDay: 3,
+            band: null,
+            preview: false,
+            active: { script: 'B.ADS', tagId: 2 },
+        });
+    });
+
+    it('atomically interrupts the complete host attempt and queues a preview', () => {
+        const { coordinator, preview, stopRuntime, stopAudio } = create();
+        const attempt = coordinator.beginAttempt();
+
+        coordinator.request({ mode: 'preview', script: 'BUILDING.ADS', tagId: 5, storyDay: 4 });
+
+        expect(attempt.signal.aborted).toBe(true);
+        expect(coordinator.interrupted(attempt)).toBe(true);
+        expect(stopAudio).toHaveBeenCalledOnce();
+        expect(stopRuntime).toHaveBeenCalledWith('script_override');
+        expect(preview).toHaveBeenCalledWith('BUILDING.ADS', 5, { storyDay: 4 });
+        expect(coordinator.takeOverride()).toEqual({ script: 'BUILDING.ADS', tagId: 5, preview: true });
+        expect(coordinator.takeOverride()).toBeNull();
+    });
+
+    it('lets the latest repeated debug request win', () => {
+        const { coordinator } = create();
+        const firstAttempt = coordinator.beginAttempt();
+        coordinator.request({ mode: 'preview', script: 'ACTIVITY.ADS', tagId: 1, storyDay: 1 });
+        const secondAttempt = coordinator.beginAttempt();
+        coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 6, storyDay: 10 });
+
+        expect(coordinator.interrupted(firstAttempt)).toBe(true);
+        expect(coordinator.interrupted(secondAttempt)).toBe(true);
+        expect(coordinator.takeOverride()).toMatchObject({ script: 'VISITOR.ADS', tagId: 6 });
+    });
+
+    it('replaces the controller plan without retaining an older preview override', () => {
+        const { coordinator, planFrom } = create();
+        coordinator.request({ mode: 'preview', script: 'ACTIVITY.ADS', tagId: 1, storyDay: 1 });
+        coordinator.request({ mode: 'sequence', script: 'FISHING.ADS', tagId: 3, storyDay: 4 });
+
+        expect(planFrom).toHaveBeenCalledWith('FISHING.ADS', 3, { storyDay: 4 });
+        expect(coordinator.takeOverride()).toBeNull();
+    });
+
+    it.each(['preview', 'preview-child', 'sequence'] as const)('forwards selected band for %s', (mode) => {
+        const { coordinator, preview, planFrom } = create();
+        coordinator.request({
+            mode,
+            script: 'MISCGAG.ADS',
+            tagId: 1,
+            storyDay: 3,
+            band: 'night',
+            slot: 1,
+            childTag: 2,
+        });
+        expect(mode === 'sequence' ? planFrom : preview).toHaveBeenCalledWith('MISCGAG.ADS', 1, {
+            storyDay: 3,
+            band: 'night',
+        });
+    });
+
+    it('return to live cancels the complete preview attempt and drops pending overrides', () => {
+        const { coordinator, returnToLive, stopAudio, stopRuntime } = create();
+        coordinator.request({ mode: 'preview', script: 'MISCGAG.ADS', tagId: 1, band: 'night' });
+        coordinator.activate({ preview: true, titleState: { band: 'night', night: true, tidePhase: 12 } });
+        expect(coordinator.status()).toMatchObject({ band: 'night', night: true, tidePhase: 12 });
+        const attempt = coordinator.beginAttempt();
+        coordinator.request({ mode: 'live' });
+        expect(returnToLive).toHaveBeenCalledOnce();
+        expect(attempt.signal.aborted).toBe(true);
+        expect(coordinator.takeOverride()).toBeNull();
+        expect(coordinator.status()!.band).toBeUndefined();
+        expect(stopAudio).toHaveBeenCalledTimes(2);
+        expect(stopRuntime).toHaveBeenLastCalledWith('script_override');
+    });
+
+    it('reports an active preview instead of the paused story queue', () => {
+        const { coordinator, publishStatus } = create();
+        const listener = vi.fn();
+        coordinator.subscribeStatus(listener);
+        listener.mockClear();
+
+        coordinator.activate({
+            script: 'VISITOR.ADS',
+            tagId: 3,
+            preview: true,
+            titleState: { storyDay: 7, lowTide: true },
+        });
+
+        expect(coordinator.status()).toMatchObject({
+            storyDay: 7,
+            active: { script: 'VISITOR.ADS', tagId: 3 },
+            preview: true,
+            lowTide: true,
+            resume: { storyDay: 4, next: { script: 'ACTIVITY.ADS', tagId: 2 } },
+        });
+        expect(listener).toHaveBeenCalledOnce();
+
+        publishStatus();
+        expect(listener).toHaveBeenCalledTimes(2);
+
+        coordinator.activate({ script: 'FISHING.ADS', tagId: 4 });
+        expect(coordinator.status()).toEqual({
+            storyDay: 4,
+            next: { script: 'ACTIVITY.ADS', tagId: 2 },
+        });
+    });
+
+    it('returning to title clears queued previews and visible context without resuming playback', () => {
+        const { coordinator, clearRun, stopRuntime } = create();
+        coordinator.request({ mode: 'preview', script: 'MISCGAG.ADS', tagId: 1, band: 'night' });
+        coordinator.activate({ preview: true, titleState: { band: 'night', night: true } });
+        const listener = vi.fn();
+        coordinator.subscribeStatus(listener);
+        const attempt = coordinator.beginAttempt();
+
+        coordinator.reset();
+
+        expect(clearRun).toHaveBeenCalledOnce();
+        expect(coordinator.status()).toBeNull();
+        expect(listener).toHaveBeenLastCalledWith(null);
+        expect(coordinator.takeOverride()).toBeNull();
+        expect(attempt.signal.aborted).toBe(true);
+        expect(coordinator.interruptionReason(attempt)).toBe('restart');
+        expect(stopRuntime).toHaveBeenLastCalledWith('restart');
+    });
+
+    it('honors return to title when it overtakes an already aborted preview request', () => {
+        const { coordinator } = create();
+        const attempt = coordinator.beginAttempt();
+        coordinator.request({ mode: 'preview', script: 'MISCGAG.ADS', tagId: 1, band: 'night' });
+        coordinator.reset();
+        expect(attempt.signal.reason).toBe('script_override');
+        expect(coordinator.interruptionReason(attempt)).toBe('restart');
+        expect(coordinator.takeOverride()).toBeNull();
+    });
+});

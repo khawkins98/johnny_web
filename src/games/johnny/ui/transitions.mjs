@@ -1,5 +1,5 @@
-import { browserPlayback } from '../../../dgds/hosts/browser-playback.mjs';
-import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.mjs';
+import { browserPlayback } from '../../../dgds/hosts/browser-playback.ts';
+import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
 
 const WIDTH = 640;
 const HEIGHT = 480;

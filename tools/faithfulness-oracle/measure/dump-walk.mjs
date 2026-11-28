@@ -4,7 +4,7 @@
 // usage: node dump-walk.mjs <out.json> [dataDir=public/data]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { loadResources } from '../../../src/dgds/resource.mjs';
+import { loadResources } from '../../../src/dgds/resource.ts';
 import { decodeJohnnyWalkData } from '../../../src/games/johnny/walking.mjs';
 
 const [outPath, dataArg] = process.argv.slice(2);

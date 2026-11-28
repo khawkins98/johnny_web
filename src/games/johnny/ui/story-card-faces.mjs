@@ -8,15 +8,8 @@
  * is committed or shipped. Until a frame exists, a card shows an original
  * pixel icon for its gag family.
  */
-import { DgdsRuntime } from '../../../dgds/scripting/runtime.mjs';
-import { createSoftwareSurface } from '../../../dgds/scripting/surface.mjs';
-import { createTimingCompatibility } from '../../../dgds/scripting/timing-compatibility.mjs';
-import { createBrowserFramePresenter } from '../../../dgds/hosts/browser-frame-presenter.mjs';
-import { createBrowserPresentationPolicy } from '../../../dgds/hosts/browser-presentation-policy.mjs';
-import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.mjs';
-import { withHostBackground } from '../../../bottle/host-background.mjs';
-import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.mjs';
-import { johnnyCastaway } from '../manifest.mjs';
+import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
+import { createJohnnyPreviewRuntime, createPreviewCanvas } from './preview-runtime.ts';
 
 export const CARD_WIDTH = 320;
 export const CARD_HEIGHT = 480;
@@ -54,14 +47,6 @@ const MAX_DARK = 0.5;
 // Ticks run in short slices so the game behind the panel keeps animating.
 const SLICE_BUDGET_MS = 6;
 
-const canvas2d = (width, height, options = undefined) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    return { canvas, context: canvas.getContext('2d', options) };
-};
-
-const CPU = Object.freeze({ willReadFrequently: true });
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const nextSlice = (fn) => (typeof requestIdleCallback === 'function'
     ? requestIdleCallback(fn, { timeout: 250 })
@@ -141,46 +126,27 @@ function captureGagFrame({ resolveEntry, sequenceTools, script, tagId, storyDay,
         let runtime;
         let presenter;
         try {
-            background = canvas2d(640, 480, CPU);
-            foreground = canvas2d(640, 480, CPU);
+            background = createPreviewCanvas({ willReadFrequently: true });
+            foreground = createPreviewCanvas({ willReadFrequently: true });
             if (!background.context || !foreground.context) {
                 resolve(null);
                 return;
             }
-            const data = resolveEntry(script);
-            if (!data) {
-                resolve(null);
-                return;
-            }
-            const resourceProvider = { resolve: resolveEntry };
-            const policy = createBrowserPresentationPolicy();
             const titleState = sequenceTools?.preview?.(script, tagId, { storyDay })?.titleState;
-            const island = createJohnnyIslandPresentationState({ game: johnnyCastaway, resourceProvider });
-            island.titleState = titleState;
-            const paintHost = createPreviewHostPainter({ island, presentationPolicy: policy });
-            paintHost(background.context);
-            presenter = createBrowserFramePresenter({
-                context: foreground.context,
-                mainContext: background.context,
-                presentationPolicy: policy,
-                backgroundDecorator: withHostBackground({
-                    presentHost: paintHost,
-                    backgroundDecorator: null,
-                }),
-            });
-            runtime = new DgdsRuntime({
-                type: 'ADS', data, adsSceneTag: tagId, singleAdsScene: true,
-                resourceProvider, game: johnnyCastaway, titleState,
-                hostManagedTransitions: true, random: Math.random,
-                surfaceFactory: createSoftwareSurface,
-                timingCompatibility: createTimingCompatibility(),
-            });
+            ({ runtime, presenter } = createJohnnyPreviewRuntime({
+                resolveEntry,
+                script,
+                adsSceneTag: tagId,
+                titleState,
+                backgroundContext: background.context,
+                foregroundContext: foreground.context,
+            }));
         } catch {
             resolve(null);
             return;
         }
 
-        const best = canvas2d(640, 480, CPU);
+        const best = createPreviewCanvas({ willReadFrequently: true });
         let bestCount = 0;
         let bestBox = null;
         let bestBounds = null;
@@ -258,7 +224,7 @@ export function cropWindow(box, bounds = null) {
 /** Crop a native-resolution window around the action. No resampling. */
 function crop(source, box, bounds) {
     const { x, y } = cropWindow(box, bounds);
-    const out = canvas2d(IMAGE_WIDTH, IMAGE_HEIGHT);
+    const out = createPreviewCanvas({ width: IMAGE_WIDTH, height: IMAGE_HEIGHT });
     out.context.drawImage(source, x, y, IMAGE_WIDTH, IMAGE_HEIGHT, 0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
     return out.canvas;
 }

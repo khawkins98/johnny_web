@@ -1,4 +1,4 @@
-import { drawBackground } from '../../dgds/scripting/frame-renderer.mjs';
+import { drawBackground } from '../../dgds/hosts/background-renderer.ts';
 
 export const createJohnnyIslandPresentationState = ({ game, resourceProvider }) => ({
     game,

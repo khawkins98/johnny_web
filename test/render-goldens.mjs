@@ -12,15 +12,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { johnnyCastaway } from '../src/games/johnny/manifest.mjs';
-import { loadResources } from '../src/dgds/resource.mjs';
-import { createEntryResourceProvider } from '../src/dgds/resource-provider.mjs';
-import { composeTtmFrame } from '../src/dgds/scripting/composition.mjs';
-import { getCompositionRevision } from '../src/dgds/hosts/composition-signature.mjs';
-import { DgdsRuntime } from '../src/dgds/scripting/runtime.mjs';
-import { DGDS_TICK_MS } from '../src/dgds/scripting/timing.mjs';
-import { createSoftwareSurface } from '../src/dgds/scripting/surface.mjs';
-import { createTimingCompatibility } from '../src/dgds/scripting/timing-compatibility.mjs';
-import { sequencePaintIndex } from '../src/dgds/scripting/ttm-sequence-order.mjs';
+import { loadResources } from '../src/dgds/resource.ts';
+import { createEntryResourceProvider } from '../src/dgds/resource-provider.ts';
+import { composeTtmFrame } from '../src/dgds/scripting/composition.ts';
+import { getCompositionRevision } from '../src/dgds/hosts/composition-signature.ts';
+import { DgdsRuntime } from '../src/dgds/scripting/runtime.ts';
+import { DGDS_TICK_MS } from '../src/dgds/scripting/timing.ts';
+import { createSoftwareSurface } from '../src/dgds/scripting/surface.ts';
+import { createTimingCompatibility } from '../src/dgds/scripting/timing-compatibility.ts';
+import { sequencePaintIndex } from '../src/dgds/scripting/ttm-sequence-order.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDirectory = path.join(root, 'public', 'data');
