@@ -26,15 +26,6 @@ export const START_TIME_KEY = 'jc-start-time-hhmm';
 // deleted, and the setting lives under START_TIME_KEY.
 export const LEGACY_START_TIME_KEY = 'jc-start-time';
 
-/** Delete the legacy date-valued key (idempotent; safe when storage is unavailable). */
-export const dropLegacyStartTime = (storage?: StartTimeStorage | null): void => {
-    try {
-        storage?.removeItem?.(LEGACY_START_TIME_KEY);
-    } catch {
-        // Persistence is optional.
-    }
-};
-
 export const DEFAULT_START_TIME = 900;
 const STEP_MINUTES = 30;
 const DAY_MINUTES = 24 * 60;
@@ -69,33 +60,6 @@ const pad = (value: number): string => String(value).padStart(2, '0');
 
 /** HHMM as "HH:MM". */
 export const formatStartTime = (hhmm: number): string => `${pad(Math.floor(hhmm / 100))}:${pad(hhmm % 100)}`;
-
-/** The stored Start Time, normalized; 09:00 when unset, unreadable or invalid. */
-export const readStartTime = (storage?: StartTimeStorage | null): number => {
-    let stored: string | null = null;
-    try {
-        stored = storage?.getItem?.(START_TIME_KEY) ?? null;
-    } catch {
-        // Storage may be unavailable (privacy mode); use the default.
-    }
-    if (stored == null || stored === '') return DEFAULT_START_TIME;
-    return normalizeStartTime(stored) ?? DEFAULT_START_TIME;
-};
-
-/**
- * Persist a Start Time (normalized). The default removes the key, so "unset" and
- * "09:00" are the same state. Returns the value now in effect.
- */
-export const writeStartTime = (storage: StartTimeStorage | null | undefined, value: unknown): number => {
-    const startTime = normalizeStartTime(value) ?? DEFAULT_START_TIME;
-    try {
-        if (startTime === DEFAULT_START_TIME) storage?.removeItem?.(START_TIME_KEY);
-        else storage?.setItem?.(START_TIME_KEY, String(startTime));
-    } catch {
-        // Persistence is optional.
-    }
-    return startTime;
-};
 
 /**
  * The local clock ranges a band of story-clock phases [min, max) covers, one per

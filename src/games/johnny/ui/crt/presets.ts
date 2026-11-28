@@ -34,29 +34,3 @@ export function readStored<T>(storage: StorageLike | null | undefined, key: stri
         return fallback;
     }
 }
-
-export function writeStored(storage: StorageLike | null | undefined, key: string, value: unknown): boolean {
-    try {
-        if (!storage?.setItem) return false;
-        storage.setItem(key, JSON.stringify(value));
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-export function readPresets(storage: StorageLike | null | undefined): StoredCrtPreset[] {
-    const raw = readStored<unknown>(storage, PRESET_KEY, []);
-    if (!Array.isArray(raw)) return [];
-    return raw
-        .slice(0, 20)
-        .filter((p): p is { name: string; settings?: Partial<Record<keyof CrtSettings, unknown>> | null } =>
-            Boolean(
-                p &&
-                typeof p === 'object' &&
-                typeof (p as { name?: unknown }).name === 'string' &&
-                (p as { name: string }).name.trim(),
-            ),
-        )
-        .map((p) => ({ name: p.name.trim().slice(0, 40), settings: sanitizeCrtSettings(p.settings ?? {}) }));
-}

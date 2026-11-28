@@ -4,14 +4,12 @@ import {
     LEGACY_START_TIME_KEY,
     START_TIME_KEY,
     bandClockRanges,
-    dropLegacyStartTime,
     formatStartTime,
     normalizeStartTime,
-    readStartTime,
     stepStartTime,
     startTimeForPhase,
-    writeStartTime,
 } from '../start-time.ts';
+import { createPreferencesStore } from '../state/preferences-store.ts';
 import { tidePhaseFor, createJohnnyStoryController } from '../story-controller.ts';
 
 const memoryStorage = (initial: Record<string, string> = {}) => {
@@ -65,25 +63,32 @@ describe('Start Time (HHMM, the original settings dialog FUN_1008_12f7)', () => 
         expect(formatStartTime(2330)).toBe('23:30');
     });
 
-    it('persists and reads back, falling back to 09:00 for missing or bad values', () => {
+    it('persists and reads back through PreferencesStore, falling back to 09:00 for missing or bad values', () => {
         const storage = memoryStorage();
-        expect(readStartTime(storage)).toBe(900);
-        writeStartTime(storage, 1530);
+        const store = createPreferencesStore({ storage });
+        expect(store.get(START_TIME_KEY)).toBe(900);
+        store.set(START_TIME_KEY, 1530);
         expect(storage.values.get('jc-start-time-hhmm')).toBe('1530');
-        expect(readStartTime(storage)).toBe(1530);
+        expect(store.get(START_TIME_KEY)).toBe(1530);
         // Writing the default removes the override.
-        writeStartTime(storage, 900);
+        store.set(START_TIME_KEY, 900);
         expect(storage.values.has('jc-start-time-hhmm')).toBe(false);
-        expect(readStartTime(memoryStorage({ 'jc-start-time-hhmm': 'abc' }))).toBe(900);
-        expect(readStartTime(memoryStorage({ 'jc-start-time-hhmm': '9999' }))).toBe(900);
-        expect(readStartTime(memoryStorage({ 'jc-start-time-hhmm': '1045' }))).toBe(1030);
+        expect(
+            createPreferencesStore({ storage: memoryStorage({ 'jc-start-time-hhmm': 'abc' }) }).get(START_TIME_KEY),
+        ).toBe(900);
+        expect(
+            createPreferencesStore({ storage: memoryStorage({ 'jc-start-time-hhmm': '9999' }) }).get(START_TIME_KEY),
+        ).toBe(900);
+        expect(
+            createPreferencesStore({ storage: memoryStorage({ 'jc-start-time-hhmm': '1045' }) }).get(START_TIME_KEY),
+        ).toBe(1030);
         const throwing = {
             getItem: () => {
                 throw new Error('blocked');
             },
         };
-        expect(readStartTime(throwing)).toBe(900);
-        expect(readStartTime(null)).toBe(900);
+        expect(createPreferencesStore({ storage: throwing }).get(START_TIME_KEY)).toBe(900);
+        expect(createPreferencesStore({ storage: null }).get(START_TIME_KEY)).toBe(900);
     });
 
     it('turns a band of phases into local clock ranges, one per 8-hour cycle, in time-of-day order', () => {
@@ -110,13 +115,13 @@ describe('the legacy jc-start-time key (a first-run date before #61)', () => {
         expect(story.status()).toMatchObject({ tidePhase: 12, night: true, startTime: 900 });
     });
 
-    it('is ignored by readStartTime and removed by dropLegacyStartTime', () => {
+    it('is ignored and removed by PreferencesStore initialization', () => {
         const storage = memoryStorage({ 'jc-start-time': '1500' });
         expect(LEGACY_START_TIME_KEY).toBe('jc-start-time');
-        expect(readStartTime(storage)).toBe(900);
-        dropLegacyStartTime(storage);
+        const store = createPreferencesStore({ storage });
+        expect(store.get(START_TIME_KEY)).toBe(900);
         expect(storage.values.has('jc-start-time')).toBe(false);
-        expect(() => dropLegacyStartTime(null)).not.toThrow();
+        expect(() => createPreferencesStore({ storage: null })).not.toThrow();
     });
 });
 
@@ -147,7 +152,7 @@ describe('the story controller uses the stored Start Time', () => {
         const story = createJohnnyStoryController({ random: () => 0, storage, now: at(15) });
         story.next();
         expect(story.status()!.night).toBe(true);
-        writeStartTime(storage, 1200);
+        storage.setItem(START_TIME_KEY, '1200');
         // Drain the current batch: it keeps the sky it was baked with.
         while (story.status()!.remaining > 0) {
             story.next();

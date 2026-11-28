@@ -105,7 +105,7 @@ export const RETIRED_PREFERENCE_KEYS = ['jc-experience', LEGACY_START_TIME_KEY] 
 
 export const PRESET_KEY = 'jc-crt-presets-v1';
 
-export const crtLimits: Readonly<CrtNumericSettings> = {
+const crtLimits: Readonly<CrtNumericSettings> = {
     blur: 2,
     bleed: 4,
     bloom: 1,

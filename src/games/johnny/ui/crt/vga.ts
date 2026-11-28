@@ -2,7 +2,7 @@ import { createShaderRenderer, type ShaderRenderer } from './shader-renderer.ts'
 import { sanitizeVga, type VgaSettings } from './vga-model.ts';
 
 // Original spatial approximation. Methods/limits: docs/optional-crt.md and tools/presentation-lab/VGA.md.
-export const vgaFragment = `precision highp float;
+const vgaFragment = `precision highp float;
 varying vec2 uv;
 uniform sampler2D image;
 uniform vec2 OutputSize;

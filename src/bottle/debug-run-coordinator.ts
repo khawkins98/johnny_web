@@ -1,15 +1,10 @@
 import type {
-    StorySequenceActiveRef,
     StorySequenceApi,
     StorySequenceRunRequest,
     StorySequenceSelection,
     StorySequenceStatus,
-    StorySequenceTitleState,
 } from './game-package.ts';
 
-export type DebugSequenceActiveRef = StorySequenceActiveRef;
-export type RunTitleState = StorySequenceTitleState;
-export type DebugSequenceTitleState = StorySequenceTitleState;
 export type DebugSequenceSelection = StorySequenceSelection;
 export type RunStatus = StorySequenceStatus;
 export type DebugSequenceStatus = StorySequenceStatus;

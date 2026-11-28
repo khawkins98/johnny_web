@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BottleStorageAdapter } from '../../../../bottle/game-package.ts';
-import { readStartTime } from '../../start-time.ts';
 import {
     RETIRED_PREFERENCE_KEYS,
     createMemoryStorage,
@@ -312,7 +311,7 @@ describe('PreferencesStore', () => {
         expect(store.set('jc-start-time-hhmm', 900)).toBe(true);
         expect(backingMap.get('jc-start-time-hhmm')).toBe('');
         expect(store.get('jc-start-time-hhmm')).toBe(900);
-        expect(readStartTime(adapterWithoutRemove)).toBe(900);
+        expect(createPreferencesStore({ storage: adapterWithoutRemove }).get('jc-start-time-hhmm')).toBe(900);
 
         // remove() also clears via empty-string sentinel without failing
         expect(store.set('jc-sound', 'off')).toBe(true);

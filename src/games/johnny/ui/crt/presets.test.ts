@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { presets, sanitizeSettings, readPresets, readStored, writeStored } from './presets.ts';
+import { PRESET_KEY, presets, sanitizeSettings, readStored } from './presets.ts';
+import { createPreferencesStore } from '../../state/preferences-store.ts';
 
 describe('CRT preference boundaries', () => {
     it('bounds untrusted storage values and rejects coerced or nonfinite inputs', () => {
@@ -28,25 +29,23 @@ describe('CRT preference boundaries', () => {
 
     it('recovers from corrupt, unavailable, or incompatible storage', () => {
         expect(readStored({ getItem: () => '{' }, 'key', 'fallback')).toBe('fallback');
-        expect(readPresets({ getItem: () => '{"wrong":true}' })).toEqual([]);
-        expect(readPresets(undefined)).toEqual([]);
+        expect(createPreferencesStore({ storage: { getItem: () => '{"wrong":true}' } }).get(PRESET_KEY)).toEqual([]);
+        expect(createPreferencesStore({ storage: null }).get(PRESET_KEY)).toEqual([]);
         expect(
-            writeStored(
-                {
+            createPreferencesStore({
+                storage: {
                     getItem: () => null,
                     setItem() {
                         throw Error('Quota exceeded');
                     },
                 },
-                'key',
-                {},
-            ),
+            }).set(PRESET_KEY, [{ name: 'test', settings: sanitizeSettings() }]),
         ).toBe(false);
     });
 
     it('bounds preset counts and names and sanitizes each preset', () => {
         const raw = Array.from({ length: 25 }, () => ({ name: ' x'.repeat(30), settings: { blur: 999 } }));
-        const entries = readPresets({ getItem: () => JSON.stringify(raw) });
+        const entries = createPreferencesStore({ storage: { getItem: () => JSON.stringify(raw) } }).get(PRESET_KEY);
         expect(entries).toHaveLength(20);
         expect(entries[0]?.name.length).toBe(40);
         expect(entries[0]?.settings.blur).toBe(2);
