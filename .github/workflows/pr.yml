@@ -2,9 +2,9 @@ name: CI
 
 on:
     pull_request:
-        branches: [main, khawkins98/architecture]
+        branches: [main]
     push:
-        branches: [main, khawkins98/architecture]
+        branches: [main]
 
 jobs:
     test:
