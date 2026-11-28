@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDebugRunCoordinator, type DebugSequenceStatus } from '../debug-run-coordinator.ts';
+import { createDebugRunCoordinator } from '../debug-run-coordinator.ts';
+import type { StorySequenceStatus } from '../game-package.ts';
 
 describe('debug run coordinator', () => {
     const create = () => {
         const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
         const planFrom = vi.fn();
         const returnToLive = vi.fn();
-        const status = vi.fn<() => DebugSequenceStatus | null>(() => ({
+        const status = vi.fn<() => StorySequenceStatus | null>(() => ({
             storyDay: 4,
             next: { script: 'ACTIVITY.ADS', tagId: 2 },
         }));
         const clearRun = vi.fn(() => status.mockReturnValue(null));
-        let publishStatus!: (status: DebugSequenceStatus | null) => void;
-        const subscribeStatus = vi.fn((listener: (status: DebugSequenceStatus | null) => void) => {
+        let publishStatus!: (status: StorySequenceStatus | null) => void;
+        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
             publishStatus = listener;
             return vi.fn();
         });
@@ -78,7 +79,7 @@ describe('debug run coordinator', () => {
         expect(holdPlace).toHaveBeenCalledWith('preview');
         coordinator.activate(coordinator.takeOverride()!);
         expect(coordinator.status()).toMatchObject({ storyDay: 3, band: 'early', preview: true });
-        const statuses: Array<DebugSequenceStatus | null> = [];
+        const statuses: Array<StorySequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => statuses.push(status));
         stopRuntime.mockClear();
         expect(coordinator.keep()).toBe(true);
@@ -260,8 +261,8 @@ describe('debug run coordinator', () => {
     });
 
     it('updates keptSelection before synchronous keepVisit status cascades and clears it on request()', () => {
-        let publishToCoordinator: (status: DebugSequenceStatus | null) => void = () => {};
-        let liveStatus: DebugSequenceStatus = { storyDay: 1 };
+        let publishToCoordinator: (status: StorySequenceStatus | null) => void = () => {};
+        let liveStatus: StorySequenceStatus = { storyDay: 1 };
         const previewSelection = {
             script: 'VISITOR.ADS',
             tagId: 2,
@@ -290,7 +291,7 @@ describe('debug run coordinator', () => {
         coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
         coordinator.activate(coordinator.takeOverride()!);
 
-        const emitted: Array<DebugSequenceStatus | null> = [];
+        const emitted: Array<StorySequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => emitted.push(status));
         emitted.length = 0;
 

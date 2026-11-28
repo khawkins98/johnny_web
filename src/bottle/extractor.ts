@@ -3,7 +3,7 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import type { GamePackageDefinition } from './game-package.ts';
 import { saveFile } from './idb.ts';
 
-export interface ExtractArchiveOptions {
+interface ExtractArchiveOptions {
     buffer: ArrayBuffer | ArrayBufferView;
     filename: string;
     game: GamePackageDefinition;

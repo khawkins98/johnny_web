@@ -132,6 +132,7 @@
     box-shadow: inset 0 0 0 1px rgba(74, 53, 32, 0.16);
     font-variant-numeric: tabular-nums;
     text-wrap: pretty;
+    white-space: pre-line;
 }
 
 #debug-menu .debug-saved-section {

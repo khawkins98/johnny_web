@@ -1,7 +1,8 @@
 import { buildSpriteCanvas } from '../../../dgds/hosts/canvas-graphics.ts';
+import type { BackgroundDecoratorState } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../../dgds/resources/bmp.ts';
-import type { DgdsRuntimeState, TtmRuntimeState } from '../../../dgds/scripting/runtime.ts';
+import type { DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
 import type { StartTimeStorage } from '../start-time.ts';
 import { resolveBrowserStorage, type StorageAdapter } from '../state/preferences-store.ts';
 
@@ -69,7 +70,7 @@ export const createHolidayOverlay = ({
     resourceProvider: ResourceProvider;
     now?: () => Date;
     storage?: StartTimeStorage | StorageAdapter | null;
-}): ((state: DgdsRuntimeState | TtmRuntimeState, mainContext: CanvasRenderingContext2D) => boolean) => {
+}): ((state: BackgroundDecoratorState, mainContext: CanvasRenderingContext2D) => boolean) => {
     if (typeof resourceProvider?.resolve !== 'function') {
         throw new TypeError('Holiday overlay requires a resource provider');
     }
@@ -89,10 +90,9 @@ export const createHolidayOverlay = ({
                 : theme === 'none'
                   ? null
                   : HOLIDAYS.find((candidate) => candidate.name === theme) || null;
-        const layoutId = state.titleState?.islandLayoutId ?? state.backgroundId;
+        const titleState = state.titleState as (DgdsTitleState & { holidayAllowed?: boolean }) | null | undefined;
+        const layoutId = titleState?.islandLayoutId ?? state.backgroundId;
         const layout = layoutId !== undefined ? state.game?.background?.layouts?.[layoutId] : undefined;
-        const titleState = state.titleState as
-            (typeof state.titleState & { holidayAllowed?: boolean }) | null | undefined;
         if (!holiday || !layout || titleState?.island === false || titleState?.holidayAllowed === false) {
             return false;
         }

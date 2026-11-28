@@ -309,7 +309,7 @@ describe('non-Johnny Bottle game package integration', () => {
         expect([...daySelect.options].map((option) => option.value)).toEqual(['1', '2', '3', '4', '5']);
 
         const startDebugBtn = [...document.querySelectorAll('#debug-menu button')].find(
-            (btn) => (btn as HTMLButtonElement).innerText === 'Start Debug Run',
+            (btn) => (btn as HTMLButtonElement).textContent === 'Start Debug Run',
         ) as HTMLButtonElement;
         startDebugBtn.click();
         expect(stageHashes).toEqual(['#stage=BRIDGE.SCN:1&day=2&mode=sequence']);

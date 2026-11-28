@@ -1,6 +1,6 @@
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 
-export interface IdbOptions {
+interface IdbOptions {
     reset?: boolean;
     dbName?: string;
 }

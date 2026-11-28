@@ -5,30 +5,24 @@ import type {
     StorySequenceStatus,
 } from './game-package.ts';
 
-export type DebugSequenceSelection = StorySequenceSelection;
-export type RunStatus = StorySequenceStatus;
-export type DebugSequenceStatus = StorySequenceStatus;
-export type DebugSequenceTools = StorySequenceApi;
-export type DebugRunRequest = StorySequenceRunRequest;
-
 export interface DebugRunAttempt {
     readonly generation: number;
     readonly controller: AbortController;
     readonly signal: AbortSignal;
 }
 
-export interface DebugRunCoordinator {
-    request: (req: DebugRunRequest) => DebugSequenceSelection | null;
+interface DebugRunCoordinator {
+    request: (req: StorySequenceRunRequest) => StorySequenceSelection | null;
     keep: () => boolean;
     reset: () => void;
-    status: () => RunStatus | null;
-    subscribeStatus: (listener: (status: RunStatus | null) => void) => () => void;
-    activate: (selection: DebugSequenceSelection) => void;
+    status: () => StorySequenceStatus | null;
+    subscribeStatus: (listener: (status: StorySequenceStatus | null) => void) => () => void;
+    activate: (selection: StorySequenceSelection) => void;
     beginAttempt: () => DebugRunAttempt;
     endAttempt: (attempt: DebugRunAttempt) => void;
     interrupted: (attempt: DebugRunAttempt) => boolean;
     interruptionReason: (attempt: DebugRunAttempt) => unknown;
-    takeOverride: () => DebugSequenceSelection | null;
+    takeOverride: () => StorySequenceSelection | null;
 }
 
 /**
@@ -40,21 +34,21 @@ export const createDebugRunCoordinator = ({
     stopRuntime,
     stopAudio = () => {},
 }: {
-    sequenceTools: DebugSequenceTools | null | undefined;
+    sequenceTools: StorySequenceApi | null | undefined;
     stopRuntime: (reason: string) => unknown;
     stopAudio?: () => void;
 }): DebugRunCoordinator | null => {
     if (!sequenceTools) return null;
-    let pendingOverride: DebugSequenceSelection | null = null;
+    let pendingOverride: StorySequenceSelection | null = null;
     let activeAttempt: DebugRunAttempt | null = null;
-    let activeSelection: DebugSequenceSelection | null = null;
+    let activeSelection: StorySequenceSelection | null = null;
     // A preview the viewer chose to keep: it plays on, no longer reported as temporary.
-    let keptSelection: DebugSequenceSelection | null = null;
+    let keptSelection: StorySequenceSelection | null = null;
     let generation = 0;
     let interruptionReason = 'script_override';
-    const statusListeners = new Set<(status: RunStatus | null) => void>();
+    const statusListeners = new Set<(status: StorySequenceStatus | null) => void>();
 
-    const status = (): RunStatus | null => {
+    const status = (): StorySequenceStatus | null => {
         const resumedSequence = sequenceTools.status?.() ?? null;
         if (!activeSelection?.preview) return resumedSequence;
 
@@ -101,7 +95,7 @@ export const createDebugRunCoordinator = ({
         slot,
         childTag,
         route,
-    }: DebugRunRequest): DebugSequenceSelection | null => {
+    }: StorySequenceRunRequest): StorySequenceSelection | null => {
         const options = band == null ? { storyDay } : { storyDay, band };
         if (mode === 'live') sequenceTools.returnToLive?.();
         // A preview interrupts the gag in progress; remember it so the viewer can go back.
@@ -168,12 +162,12 @@ export const createDebugRunCoordinator = ({
             publishStatus();
         },
         status,
-        subscribeStatus(listener: (status: RunStatus | null) => void) {
+        subscribeStatus(listener: (status: StorySequenceStatus | null) => void) {
             statusListeners.add(listener);
             listener(status());
             return () => statusListeners.delete(listener);
         },
-        activate(selection: DebugSequenceSelection) {
+        activate(selection: StorySequenceSelection) {
             activeSelection = selection;
             publishStatus();
         },

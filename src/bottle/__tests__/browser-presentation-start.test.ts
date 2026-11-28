@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
+import { showDataError } from '../data-error-overlay.ts';
+import * as extractorModule from '../extractor.ts';
 import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
 
 interface MockAudioManager {
@@ -311,6 +313,140 @@ describe('starting playback', () => {
             );
         } finally {
             globalThis.fetch = origFetch;
+            errSpy.mockRestore();
+        }
+    });
+
+    it('rejects and removes all start-screen listeners when signal aborts while waiting or beforehand', async () => {
+        const { overlay, playButton, mountTargets } = page();
+        const audioManager = manager('running');
+        const settings = { open: vi.fn(), refreshLayout: vi.fn() };
+        const controller = new AbortController();
+
+        const startPromise = waitForStart(
+            options(audioManager, mountTargets, {
+                settings,
+                signal: controller.signal,
+            }),
+        );
+        expect(overlay.classList.contains('visible')).toBe(true);
+
+        controller.abort(new DOMException('Cancelled', 'AbortError'));
+        await expect(startPromise).rejects.toThrow('Cancelled');
+        expect(overlay.classList.contains('visible')).toBe(false);
+
+        // Listeners must be detached after abort so later clicks do nothing.
+        (mountTargets.startSettingsButton as HTMLElement).click();
+        (mountTargets.startHelpButton as HTMLElement).click();
+        playButton.click();
+        expect(settings.open).not.toHaveBeenCalled();
+        expect(mountTargets.startHelp!.classList.contains('visible')).toBe(false);
+
+        const preAborted = new AbortController();
+        preAborted.abort(new Error('Already aborted'));
+        await expect(
+            waitForStart(options(audioManager, mountTargets, { settings, signal: preAborted.signal })),
+        ).rejects.toThrow('Already aborted');
+    });
+
+    it('showDataError renders onProgress safely without innerHTML, deletes data-is-extracting on failures, and resets filePicker', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst"><input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const card = document.getElementById('err-card')!;
+            const inst = document.getElementById('err-inst')!;
+            const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+            const game = defineGamePackage({
+                id: 'data-error-hardening-test',
+                title: 'Data Error Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'TITLE.SCR', activity: 'BRIDGE.SCN' },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            showDataError({
+                game,
+                mountTargets: {
+                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                    canvas: document.getElementById('fg') as HTMLCanvasElement,
+                    dataErrorOverlay: document.getElementById('err-overlay'),
+                    dataErrorCard: card,
+                    dataErrorDetail: document.getElementById('err-detail'),
+                    dataErrorInstruction: inst,
+                    uploadInstruction: inst,
+                    filePicker,
+                },
+                missing: ['WORLD.MAP'],
+            });
+
+            // 1. Unsupported drop clears data-is-extracting attribute completely (not '')
+            const badExtFile = new File([new Uint8Array([1])], 'notes.txt', { type: 'text/plain' });
+            const badDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            badDrop.dataTransfer = { getData: () => '', files: [badExtFile] };
+            window.dispatchEvent(badDrop);
+            await Promise.resolve();
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 2. Rejected file.arrayBuffer() recovers cleanly and clears data-is-extracting
+            const brokenFile = new File([new Uint8Array([1, 2])], 'broken.zip', { type: 'application/zip' });
+            Object.defineProperty(brokenFile, 'arrayBuffer', {
+                value: async () => {
+                    throw new Error('Disk read failed');
+                },
+            });
+            Object.defineProperty(filePicker, 'files', {
+                configurable: true,
+                get: () => [brokenFile],
+            });
+            filePicker.dispatchEvent(new Event('change'));
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Error: Disk read failed');
+            });
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+            expect(inst.style.color).toBe('rgb(224, 112, 112)');
+            expect(inst.contains(filePicker)).toBe(true);
+            expect(filePicker.value).toBe('');
+
+            // 3. HTML-like onProgress string renders as literal text (no <img> injected) and clears error color
+            let observedColorDuringProgress = 'unset';
+            let observedImgCount = -1;
+            let observedTextDuringProgress = '';
+            extractSpy.mockImplementationOnce(async ({ onProgress }) => {
+                onProgress?.('<img src=x onerror=alert(1)>');
+                observedColorDuringProgress = inst.style.color;
+                observedImgCount = inst.querySelectorAll('img').length;
+                observedTextDuringProgress = inst.textContent ?? '';
+                throw new Error('Bad archive');
+            });
+            const xssFile = new File([new Uint8Array([1, 2])], 'payload.zip', { type: 'application/zip' });
+            Object.defineProperty(xssFile, 'arrayBuffer', {
+                value: async () => new Uint8Array([1, 2]).buffer,
+            });
+            Object.defineProperty(filePicker, 'files', {
+                configurable: true,
+                get: () => [xssFile],
+            });
+            filePicker.dispatchEvent(new Event('change'));
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Error: Bad archive');
+            });
+            expect(observedTextDuringProgress).toContain('<img src=x onerror=alert(1)>');
+            expect(observedImgCount).toBe(0);
+            expect(observedColorDuringProgress).toBe('');
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+        } finally {
+            extractSpy.mockRestore();
             errSpy.mockRestore();
         }
     });

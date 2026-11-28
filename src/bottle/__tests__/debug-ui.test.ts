@@ -21,20 +21,8 @@ import { setupDebugUI, type DebugUIHandle, type SetupDebugUIOptions } from '../d
 import { createBottleSessionController, type BottleStorageAdapter } from '../game-package.ts';
 import { diagnostics } from '../../dgds/hosts/browser-diagnostics.ts';
 import { browserLogger, createBrowserLogger } from '../../dgds/hosts/browser-logger.ts';
+import { createMemoryStorage } from '../../dgds/utils/memory-storage.ts';
 import type { ResourceProvider } from '../../dgds/resource-provider.ts';
-
-const makeMemoryStorage = (): BottleStorageAdapter => {
-    const map = new Map<string, string>();
-    return {
-        getItem: (key) => map.get(key) ?? null,
-        setItem: (key, value) => {
-            map.set(key, value);
-        },
-        removeItem: (key) => {
-            map.delete(key);
-        },
-    };
-};
 
 const makeResourceProvider = (
     scriptNames = ['ACTIVITY.ADS', 'FISHING.ADS', 'JOHNNY.ADS', 'MARY.ADS', 'STAND.ADS', 'VISITOR.ADS'],
@@ -56,7 +44,7 @@ describe('developer sequence controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         document.body.innerHTML = '';
-        storage = makeMemoryStorage();
+        storage = createMemoryStorage();
         diagnostics.setMode('off');
         browserLogger.clear();
         processMocks.debug.getState.mockReturnValue({
@@ -109,14 +97,14 @@ describe('developer sequence controls', () => {
         mode.value = 'preview';
         mode.dispatchEvent(new Event('change'));
         const buttons = [...document.querySelectorAll('#debug-menu button')] as HTMLButtonElement[];
-        const start = buttons.find((button) => button.innerText === 'Start Debug Run')!;
+        const start = buttons.find((button) => button.textContent === 'Start Debug Run')!;
         start.click();
 
         expect(sequenceTools.preview).toHaveBeenCalledWith('ACTIVITY.ADS', 1, { storyDay: 4 });
         expect(session.takeNextSelectionOverride()).toBe(preview);
         expect(onStageHashChange).toHaveBeenCalledWith('#stage=ACTIVITY.ADS:1&day=4&mode=preview');
         expect(processMocks.stopProcess).toHaveBeenCalledWith('script_override');
-        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).textContent).toContain(
             'Play Test scene once, then resume the current chapter',
         );
 
@@ -126,13 +114,13 @@ describe('developer sequence controls', () => {
         expect(sequenceTools.planFrom).toHaveBeenCalledWith('ACTIVITY.ADS', 1, { storyDay: 4 });
         expect(session.takeNextSelectionOverride()).toBeNull();
         expect(onStageHashChange).toHaveBeenLastCalledWith('#stage=ACTIVITY.ADS:1&day=4&mode=sequence');
-        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).textContent).toContain(
             'Complete-chapter run started',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Chapter 4 · 7 events queued',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'First: ACTIVITY.ADS #1',
         );
         expect(
@@ -140,7 +128,7 @@ describe('developer sequence controls', () => {
                 'debug-status-box',
             ),
         ).toBe(true);
-        expect(day.parentElement!.querySelector('span')!.innerText).toBe('Simulated day for this run');
+        expect(day.parentElement!.querySelector('span')!.textContent).toBe('Simulated day for this run');
     });
 
     it('separates debug-run context from saved normal-playback progress', () => {
@@ -158,14 +146,16 @@ describe('developer sequence controls', () => {
             dayCount: 11,
         });
 
-        expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).innerText).toBe('Debug Run');
+        expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).textContent).toBe(
+            'Debug Run',
+        );
         expect(
-            (document.querySelector('[data-debug-section="saved-story-progress"] div') as HTMLElement).innerText,
+            (document.querySelector('[data-debug-section="saved-story-progress"] div') as HTMLElement).textContent,
         ).toBe('Saved Story Progress');
-        expect((document.querySelector('[data-debug-row="story-day"] span') as HTMLElement).innerText).toBe(
+        expect((document.querySelector('[data-debug-row="story-day"] span') as HTMLElement).textContent).toBe(
             'Simulated day for this run',
         );
-        expect((document.querySelector('[data-debug-row="story-day-control"] span') as HTMLElement).innerText).toBe(
+        expect((document.querySelector('[data-debug-row="story-day-control"] span') as HTMLElement).textContent).toBe(
             'Saved day for normal playback',
         );
         expect((document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement).value).toBe('6');
@@ -222,7 +212,7 @@ describe('developer sequence controls', () => {
         saved.value = '7';
         (
             [...document.querySelectorAll('#debug-menu button')].find(
-                (button) => (button as HTMLButtonElement).innerText === 'Set',
+                (button) => (button as HTMLButtonElement).textContent === 'Set',
             ) as HTMLButtonElement
         ).click();
 
@@ -252,8 +242,8 @@ describe('developer sequence controls', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         const build = document.querySelector('[data-debug-status="build"]') as HTMLElement;
-        expect(build.innerText).toMatch(/^Build (?!undefined$).+/);
-        expect(build.title).toContain(build.innerText.replace('Build ', ''));
+        expect(build.textContent).toMatch(/^Build (?!undefined$).+/);
+        expect(build.title).toContain(build.textContent.replace('Build ', ''));
         expect(panel.classList.contains('is-open')).toBe(true);
         expect(panel.getAttribute('aria-hidden')).toBe('false');
         expect(panel.style.left).toBe('900px');
@@ -265,7 +255,7 @@ describe('developer sequence controls', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
         const mode = document.querySelector('[data-debug-control="diagnostics-mode"]') as HTMLSelectElement;
 
-        expect([...mode.options].map((option) => [option.value, option.innerText])).toEqual([
+        expect([...mode.options].map((option) => [option.value, option.textContent])).toEqual([
             ['on', 'Standard logs'],
             ['verbose', 'Verbose logs'],
         ]);
@@ -317,7 +307,7 @@ describe('developer sequence controls', () => {
         const day = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         day.value = '3';
         const start = [...document.querySelectorAll('#debug-menu button')].find(
-            (button) => (button as HTMLButtonElement).innerText === 'Start Debug Run',
+            (button) => (button as HTMLButtonElement).textContent === 'Start Debug Run',
         ) as HTMLButtonElement;
         start.click();
 
@@ -352,15 +342,15 @@ describe('developer sequence controls', () => {
         expect(
             (document.querySelector('[data-debug-row="story-day"]') as HTMLElement).classList.contains('is-hidden'),
         ).toBe(true);
-        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).textContent).toContain(
             'Run plan: Chapter 11 — Test scene only',
         );
-        expect((document.querySelector('[data-debug-status="fixed-chapter"]') as HTMLElement).innerText).toBe(
+        expect((document.querySelector('[data-debug-status="fixed-chapter"]') as HTMLElement).textContent).toBe(
             'Fixed by this scene.',
         );
         expect(
             [...document.querySelectorAll('#debug-menu button')].map(
-                (button) => (button as HTMLButtonElement).innerText,
+                (button) => (button as HTMLButtonElement).textContent,
             ),
         ).toContain('Start Debug Run');
     });
@@ -413,20 +403,22 @@ describe('developer sequence controls', () => {
         });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
-        expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).innerText).toBe('Debug Run');
-        expect((document.querySelector('[data-debug-section="playback"]') as HTMLElement).innerText).toBe(
+        expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).textContent).toBe(
+            'Debug Run',
+        );
+        expect((document.querySelector('[data-debug-section="playback"]') as HTMLElement).textContent).toBe(
             'Now playing — host event',
         );
-        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).textContent).toContain(
             'compatible island events → Test scene finale',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Chapter 2 · Event 3 of 8',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Host event: FISHING.ADS #2',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Next: MARY.ADS #1 · 5 remaining',
         );
         expect((document.querySelector('[data-debug-control="follow-playback"]') as HTMLInputElement).checked).toBe(
@@ -447,7 +439,7 @@ describe('developer sequence controls', () => {
             lowTide: true,
         });
         publishStatus();
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Host event: MARY.ADS #1',
         );
         expect((document.querySelectorAll('select')[0] as HTMLSelectElement).value).toBe('MARY.ADS');
@@ -487,7 +479,7 @@ describe('developer sequence controls', () => {
         });
         publishStatus();
         expect((document.querySelectorAll('select')[0] as HTMLSelectElement).value).toBe('STAND.ADS');
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Host event: STAND.ADS #1',
         );
     });
@@ -520,7 +512,7 @@ describe('developer sequence controls', () => {
         });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toBe(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toBe(
             'Selected-scene preview\nHost event: VISITOR.ADS #1\nResume: Chapter 4 · Next COCONUT.ADS #6',
         );
     });
@@ -696,7 +688,7 @@ describe('developer sequence controls', () => {
             lowTide: false,
         });
 
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Chapter 5 · Event 2 of 4',
         );
     });
@@ -723,14 +715,14 @@ describe('developer sequence controls', () => {
         // Buffered entries emitted prior to open() appear once diagnostics enables
         expect(consoleArea.children).toHaveLength(2);
         expect(consoleArea.children[0]!.classList.contains('debug-log-line--log')).toBe(true);
-        expect((consoleArea.children[0] as HTMLElement).innerText).toBe('buffered before open');
+        expect((consoleArea.children[0] as HTMLElement).textContent).toBe('buffered before open');
         expect(consoleArea.children[1]!.classList.contains('debug-log-line--warn')).toBe(true);
-        expect((consoleArea.children[1] as HTMLElement).innerText).toBe('ignored while off');
+        expect((consoleArea.children[1] as HTMLElement).textContent).toBe('ignored while off');
 
         logSource.error('live failure');
         expect(consoleArea.children).toHaveLength(3);
         expect(consoleArea.children[2]!.classList.contains('debug-log-line--error')).toBe(true);
-        expect((consoleArea.children[2] as HTMLElement).innerText).toBe('live failure');
+        expect((consoleArea.children[2] as HTMLElement).textContent).toBe('live failure');
 
         logSource.clear();
         expect(consoleArea.children).toHaveLength(0);
@@ -747,8 +739,8 @@ describe('developer sequence controls', () => {
 
         handle.open();
         expect(consoleArea.children).toHaveLength(500);
-        expect((consoleArea.firstElementChild as HTMLElement).innerText).toBe('entry-6');
-        expect((consoleArea.lastElementChild as HTMLElement).innerText).toBe('entry-505');
+        expect((consoleArea.firstElementChild as HTMLElement).textContent).toBe('entry-6');
+        expect((consoleArea.lastElementChild as HTMLElement).textContent).toBe('entry-505');
 
         const firstNode = consoleArea.firstElementChild;
         const lastNode = consoleArea.lastElementChild;
@@ -901,7 +893,7 @@ describe('developer sequence controls', () => {
 
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
         const startBtn = [...document.querySelectorAll('#debug-menu button')].find(
-            (btn) => (btn as HTMLButtonElement).innerText === 'Start Debug Run',
+            (btn) => (btn as HTMLButtonElement).textContent === 'Start Debug Run',
         ) as HTMLButtonElement;
         const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
 
@@ -909,7 +901,7 @@ describe('developer sequence controls', () => {
         sceneSelect.replaceChildren();
         expect(() => startBtn.click()).not.toThrow();
         expect(startRun).not.toHaveBeenCalled();
-        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).textContent).toContain(
             'valid script and scene',
         );
 
@@ -918,7 +910,7 @@ describe('developer sequence controls', () => {
         sceneSelect.value = '999';
         expect(() => startBtn.click()).not.toThrow();
         expect(startRun).toHaveBeenCalledOnce();
-        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
+        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).textContent).toContain(
             'Unknown scene',
         );
         warnSpy.mockRestore();
@@ -954,7 +946,7 @@ describe('developer sequence controls', () => {
 
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
             const copyBtn = [...document.querySelectorAll('#debug-menu button')].find(
-                (btn) => (btn as HTMLButtonElement).innerText === 'Copy Stage Link',
+                (btn) => (btn as HTMLButtonElement).textContent === 'Copy Stage Link',
             ) as HTMLButtonElement;
             const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
             const feedback = document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement;
@@ -965,14 +957,14 @@ describe('developer sequence controls', () => {
             await Promise.resolve();
             expect(onStageHashChange).not.toHaveBeenCalled();
             expect(writeText).not.toHaveBeenCalled();
-            expect(feedback.innerText).toContain('valid script and scene');
+            expect(feedback.textContent).toContain('valid script and scene');
 
             // 2. Valid scene updates hash and catches rejected clipboard write cleanly
             sceneSelect.replaceChildren(new Option('Scene 4', '4'));
             sceneSelect.value = '4';
             copyBtn.click();
             await vi.waitFor(() => {
-                expect(feedback.innerText).toBe('Could not copy stage link to clipboard.');
+                expect(feedback.textContent).toBe('Could not copy stage link to clipboard.');
             });
             expect(onStageHashChange).toHaveBeenCalledWith('#stage=ACTIVITY.ADS:4&day=1&mode=sequence');
             expect(writeText).toHaveBeenCalledOnce();
