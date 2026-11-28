@@ -1,6 +1,6 @@
 /* The original rendered title in the same island cabinet as live playback. */
 body:has(#start-overlay.visible) {
-    background: #a9d7d9;
+    background: var(--island-aqua);
 }
 body:has(#start-overlay.visible) #root {
     z-index: 1;
@@ -54,7 +54,7 @@ body:has(#start-overlay.visible) #start-matte {
     box-sizing: border-box;
     pointer-events: auto;
     isolation: isolate;
-    color: #234e52;
+    color: var(--island-ink);
 }
 #start-actions::before {
     content: '';
@@ -78,7 +78,7 @@ body:has(#start-overlay.visible) #start-matte {
     min-width: 0;
     min-height: 136px;
     padding: 0 5px;
-    color: #22553b;
+    color: var(--island-green);
     cursor: pointer;
     transition: transform 140ms;
 }
@@ -94,14 +94,14 @@ body:has(#start-overlay.visible) #start-matte {
         12px/1.4 'Trebuchet MS',
         Arial,
         sans-serif;
-    color: #234e52;
+    color: var(--island-ink);
     margin-top: 4px;
 }
 .start-action:active {
     transform: scale(0.96);
 }
 .start-action:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 3px;
 }
 #start-help-btn {
@@ -120,11 +120,11 @@ body:has(#start-overlay.visible) #start-matte {
     overflow: auto;
     padding: 18px 20px;
     box-sizing: border-box;
-    background: #fff9dc;
-    border: 2px solid #22553b;
+    background: var(--island-paper);
+    border: 2px solid var(--island-green);
     border-radius: 7px 14px 9px 6px;
     box-shadow: 4px 6px #234e5244;
-    color: #234e52;
+    color: var(--island-ink);
     font:
         15px/1.45 'Trebuchet MS',
         Arial,
@@ -135,7 +135,7 @@ body:has(#start-overlay.visible) #start-matte {
 }
 #start-help strong {
     font-weight: 700;
-    color: #22553b;
+    color: var(--island-green);
 }
 @media (max-width: 700px) {
     #start-actions {
@@ -159,7 +159,7 @@ body:has(#start-overlay.visible) #start-matte {
         min-height: 170px;
         padding: 0 8px 15px;
         background: #f8e6bd;
-        border: 2px solid #22553b;
+        border: 2px solid var(--island-green);
         border-radius: 12px 7px 24px 15px;
         gap: 0 8px;
     }
@@ -223,7 +223,7 @@ body:has(#start-overlay.visible) #start-matte {
     cursor: pointer;
 }
 #start-picture-btn:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 4px;
 }
 #start-title-picture {
@@ -267,7 +267,7 @@ body:has(#start-overlay.visible) :is(#settings-cog, #scene-flow-cog, #timeline-c
     align-self: center;
     min-height: 64px;
     padding: 4px;
-    color: #234e52;
+    color: var(--island-ink);
     text-decoration: none;
     font:
         14px/1.4 'Trebuchet MS',
@@ -282,7 +282,7 @@ body:has(#start-overlay.visible) :is(#settings-cog, #scene-flow-cog, #timeline-c
     object-fit: contain;
 }
 .start-brand:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 3px;
     border-radius: 5px;
 }

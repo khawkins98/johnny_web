@@ -11,44 +11,16 @@
  * visit); this module also follows a hash edited or pasted into an open page.
  */
 import { formatDebugStageHash, parseDebugStageHash } from '../../../bottle/debug-stage-link.ts';
-import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
+import { createUrlSyncService, type UrlSyncService } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
-
-interface DebugSequenceStatus {
-    readonly storyDay: number;
-    readonly band?: string | null;
-    readonly preview?: boolean;
-    readonly active?: { readonly script: string; readonly tagId: number } | null;
-    readonly tidePhase?: number;
-}
-
-interface DebugRunRequest {
-    mode: 'live' | 'preview' | 'preview-child' | 'sequence';
-    script?: string;
-    tagId?: number;
-    storyDay?: number;
-    band?: string | null;
-}
-
-export interface ShareLinkStatus {
-    readonly active?: GagRef | null;
-    readonly storyDay?: number;
-    readonly band?: string | null;
-    readonly preview?: boolean;
-    readonly tidePhase?: number | null;
-}
-
-export interface ShareLinkSequenceTools {
-    subscribeStatus?: (listener: (status: DebugSequenceStatus | null) => void) => (() => void) | void;
-    startRun?: (request: DebugRunRequest) => unknown;
-}
+import type { SequenceStatus, SequenceTools } from './sequence-tools.ts';
 
 // Idle fillers between gags are not worth linking to: the link keeps the last real gag.
 const isLinkable = (gag: GagRef | null | undefined): gag is GagRef =>
     Boolean(gag && gag.script !== 'STAND.ADS' && /\.ADS$/.test(gag.script) && findRecord(gag));
 
 /** The hash for a playback status, or null when nothing linkable is playing. */
-export const shareHashFor = (status: ShareLinkStatus | null | undefined): string | null => {
+export const shareHashFor = (status: SequenceStatus | null | undefined): string | null => {
     if (!isLinkable(status?.active)) return null;
     return formatDebugStageHash({
         script: status.active.script,
@@ -64,9 +36,9 @@ export const shareHashFor = (status: ShareLinkStatus | null | undefined): string
 export function setupShareLink({
     sequenceTools = null,
     win = window,
-    urlSync = createUrlSyncService({ win: win as unknown as UrlSyncWindowLike }),
+    urlSync = createUrlSyncService({ win }),
 }: {
-    sequenceTools?: ShareLinkSequenceTools | null;
+    sequenceTools?: SequenceTools | null;
     win?: Window;
     urlSync?: UrlSyncService;
 } = {}): { destroy: () => void } {

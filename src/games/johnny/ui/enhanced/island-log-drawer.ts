@@ -1,41 +1,14 @@
 import type { LoadedAdsResource } from '../../../../dgds/resources/ads.ts';
 import { JOHNNY_SCENES } from '../../story-controller.ts';
 import { TIDE_BANDS, bandForPhase, gagsFor, keySceneFor, type DescribedGag, type GagRef } from '../../story-steps.ts';
-
-export interface DebugSequenceStatus {
-    readonly storyDay: number;
-    readonly band?: string | null;
-    readonly lowTide?: boolean;
-    readonly preview?: boolean;
-    readonly active?: { readonly script: string; readonly tagId: number } | null;
-    readonly current?: number;
-    readonly total?: number;
-    readonly tidePhase?: number;
-    readonly startTime?: number;
-}
-
-export interface DebugRunRequest {
-    mode: 'live' | 'preview' | 'preview-child' | 'sequence';
-    script?: string;
-    tagId?: number;
-    storyDay?: number;
-    band?: string | null;
-}
-
-export interface EnhancedSequenceTools {
-    status?: () => DebugSequenceStatus | null;
-    subscribeStatus?: (listener: (status: DebugSequenceStatus | null) => void) => (() => void) | void;
-    startRun?: (request: DebugRunRequest) => unknown;
-    getStoryDay?: () => number;
-    setStoryDay?: (day: number) => number;
-}
+import type { SequenceStatus, SequenceTools } from '../sequence-tools.ts';
 
 const keyOf = (gag: GagRef): string => `${gag.script}:${gag.tagId}`;
 const catalogue = new Set(JOHNNY_SCENES.filter((g) => g.script !== 'POSE' && g.script !== 'STAND.ADS').map(keyOf));
 
-export interface IslandLogDrawerOptions {
+interface IslandLogDrawerOptions {
     hud: HTMLElement;
-    sequenceTools?: EnhancedSequenceTools | null;
+    sequenceTools?: SequenceTools | null;
     resolveEntry?: (name: string) => unknown;
     isHudVisible?: () => boolean;
     onOpenChange?: (open: boolean) => void;
@@ -44,11 +17,11 @@ export interface IslandLogDrawerOptions {
     onStatusChange?: () => void;
 }
 
-export interface IslandLogDrawerHandle {
+interface IslandLogDrawerHandle {
     isOpen: () => boolean;
     setOpen: (value: boolean) => void;
     syncVisibility: (hudVisible: boolean) => void;
-    getStatus: () => DebugSequenceStatus | null;
+    getStatus: () => SequenceStatus | null;
     getSeenCount: () => number;
     render: (state: {
         day: number;
@@ -116,7 +89,7 @@ export function createIslandLogDrawer({
 
     let destroyed = false;
     let railOpen = false;
-    let status: DebugSequenceStatus | null = sequenceTools?.status?.() ?? null;
+    let status: SequenceStatus | null = sequenceTools?.status?.() ?? null;
     let choices: DescribedGag[] = [];
     let picked = false;
     const seen = new Set<string>();
@@ -260,7 +233,7 @@ export function createIslandLogDrawer({
         visitProgressEl.value = current;
     }
 
-    function storyChanged(next: DebugSequenceStatus | null): void {
+    function storyChanged(next: SequenceStatus | null): void {
         if (destroyed) return;
         status = next;
         const day = next?.storyDay ?? sequenceTools?.getStoryDay?.() ?? 1;

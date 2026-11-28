@@ -4,18 +4,17 @@ export { default as islandTitle } from './island-art/title.png';
 export type PaintedControlName = 'sound' | 'speed' | 'picture' | 'options' | 'full' | 'rail' | 'book';
 
 // Label windows in the original sheet. Object crop windows are shared in styles/island-objects.css.
-const words: Readonly<Record<PaintedControlName, readonly [number, number]>> = {
+const words: Partial<Record<PaintedControlName, readonly [number, number]>> = {
     sound: [320, 290],
     speed: [640, 290],
     picture: [950, 300],
     options: [1275, 310],
     full: [1605, 325],
     rail: [1950, 222],
-    book: [1950, 222],
 };
 
 export function paintedControl(name: PaintedControlName, label: string): string {
-    const [lx, lw] = words[name];
+    const [lx, lw] = words[name] ?? [0, 0];
     const picture = `<span class="jc-object-art island-object island-object--${name}" aria-hidden="true"></span>`;
     const word =
         name === 'book'

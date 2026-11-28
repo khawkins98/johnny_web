@@ -144,7 +144,7 @@ describe('createCrt', () => {
         {
             const mock = createMockWebGL({ failCompileAt: 2, compileLog: null });
             const { canvas } = attachMockCanvas(mock.gl);
-            expect(() => createCrt(canvas, vi.fn())).toThrow('Shader compilation failed');
+            expect(() => createCrt(canvas, vi.fn())).toThrow('Shader compile failed');
             expect(mock.deleted.map((d) => (d.item as { index?: number }).index)).toEqual([2, 1]);
             expect(mock.loseContext).toHaveBeenCalledTimes(1);
         }
@@ -172,7 +172,7 @@ describe('createCrt', () => {
         }
     });
 
-    it('computes maxOutputSize with 4096 fallbacks when GL parameters are zero or null', () => {
+    it('computes maxOutputSize with 4096 cap and fallbacks when GL parameters are zero or null', () => {
         const bounded = createMockWebGL({ maxRenderbufferSize: 2048, maxViewportDims: [4096, 1536] });
         const { canvas: c1 } = attachMockCanvas(bounded.gl);
         expect(createCrt(c1, vi.fn()).maxOutputSize).toBe(1536);
@@ -180,14 +180,29 @@ describe('createCrt', () => {
         const fallback = createMockWebGL({ maxRenderbufferSize: 0, maxViewportDims: null });
         const { canvas: c2 } = attachMockCanvas(fallback.gl);
         expect(createCrt(c2, vi.fn()).maxOutputSize).toBe(4096);
+
+        const capped = createMockWebGL({ maxRenderbufferSize: 8192, maxViewportDims: [8192, 8192] });
+        const { canvas: c3 } = attachMockCanvas(capped.gl);
+        expect(createCrt(c3, vi.fn()).maxOutputSize).toBe(4096);
     });
 
-    it('resizes canvas, uploads texture, binds uniforms, draws, and guards lost context', () => {
+    it('configures LINEAR texture sampling, resizes canvas, uploads texture, binds uniforms, draws, and guards lost context', () => {
         const mock = createMockWebGL();
         const { canvas } = attachMockCanvas(mock.gl);
         const renderer = createCrt(canvas, vi.fn());
         const source = {} as TexImageSource;
         const settings = { blur: 0.25, bleed: 0.5, bloom: 0.75, scanlines: 0.4, curvature: 0.1, vignette: 0.2 };
+
+        expect(mock.gl.texParameteri).toHaveBeenCalledWith(
+            mock.gl.TEXTURE_2D,
+            mock.gl.TEXTURE_MIN_FILTER,
+            mock.gl.LINEAR,
+        );
+        expect(mock.gl.texParameteri).toHaveBeenCalledWith(
+            mock.gl.TEXTURE_2D,
+            mock.gl.TEXTURE_MAG_FILTER,
+            mock.gl.LINEAR,
+        );
 
         renderer.draw(source, 1280, 960, settings, 2);
         expect(canvas.width).toBe(1280);
@@ -204,9 +219,9 @@ describe('createCrt', () => {
         );
         expect(mock.gl.uniform1f).toHaveBeenCalledWith({ uniform: 'density' }, 2);
         expect(mock.gl.uniform1f).toHaveBeenCalledWith({ uniform: 'sharpBase' }, 2);
-        expect(mock.gl.uniform2f).toHaveBeenCalledWith({ uniform: 'pixelScale' }, 2, 2);
+        expect(mock.gl.uniform2fv).toHaveBeenCalledWith({ uniform: 'pixelScale' }, [2, 2]);
         expect(mock.gl.uniform4f).toHaveBeenCalledWith({ uniform: 'effectsA' }, 0.25, 0.5, 0.75, 0.4);
-        expect(mock.gl.uniform2f).toHaveBeenCalledWith({ uniform: 'effectsB' }, 0.1, 0.2);
+        expect(mock.gl.uniform2fv).toHaveBeenCalledWith({ uniform: 'effectsB' }, [0.1, 0.2]);
         expect(mock.gl.drawArrays).toHaveBeenCalledWith(mock.gl.TRIANGLE_STRIP, 0, 4);
 
         const widthSetter = vi.spyOn(canvas, 'width', 'set');

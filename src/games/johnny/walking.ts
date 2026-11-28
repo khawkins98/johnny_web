@@ -13,19 +13,19 @@ export interface JohnnyWalkFrame {
     readonly y: number;
 }
 
-export interface JohnnyWalkSpec {
+interface JohnnyWalkSpec {
     readonly fromSpot: number;
     readonly toSpot: number;
     readonly fromHeading: number | null;
     readonly toHeading: number | null;
 }
 
-export interface JohnnyPoseSpec {
+interface JohnnyPoseSpec {
     readonly spot: number;
     readonly heading: number;
 }
 
-export type WalkStoryRandom = Pick<FaithfulRng, 'modulo' | 'bit'>;
+type WalkStoryRandom = Pick<FaithfulRng, 'modulo' | 'bit'>;
 
 const DATA_OFFSET = 0x188ea;
 // 488 rows: the walk table runs through spot G's standing poses at rows 480..487
@@ -890,6 +890,73 @@ export const planJohnnyWalkFrames = (
 const delay = (milliseconds: number, options?: { signal?: AbortSignal | null }): Promise<boolean> =>
     browserPlayback.wait(milliseconds, options);
 
+const resolveWalkAssets = (resourceProvider: ResourceProvider, titleState?: { x?: number; y?: number } | null) => ({
+    sprites: resourceProvider.resolve('JOHNWALK.BMP') as LoadedBmpResource | undefined,
+    trunkSprite: buildTrunkSprite(resourceProvider.resolve('BACKGRND.BMP') as LoadedBmpResource | undefined),
+    offsetX: titleState?.x || 0,
+    offsetY: titleState?.y || 0,
+});
+
+const prepareJohnnySprite = (frame: JohnnyWalkFrame | undefined, sprites: LoadedBmpResource | undefined) => {
+    const image = frame && frame.frame >= 0 ? sprites?.images?.[frame.frame] : null;
+    const hasVisiblePixels = Boolean(image?.pixels?.some((pixel) => pixel.a > 0));
+    const sprite = hasVisiblePixels && image ? buildSpriteCanvas(image) : null;
+    return { image, sprite, visible: Boolean(sprite && image && frame) };
+};
+
+const renderAndWaitJohnnyFrame = async ({
+    frame,
+    sprite,
+    image,
+    trunkSprite,
+    offsetX,
+    offsetY,
+    context,
+    presentBackground,
+    ticks,
+    wait,
+    signal,
+}: {
+    frame: JohnnyWalkFrame | undefined;
+    sprite: HTMLCanvasElement | null;
+    image: (SpriteImageLike & { width: number; height: number }) | null | undefined;
+    trunkSprite: HTMLCanvasElement | null;
+    offsetX: number;
+    offsetY: number;
+    context: CanvasRenderingContext2D;
+    presentBackground: (() => void) | null;
+    ticks: number;
+    wait: (milliseconds: number, options?: { signal?: AbortSignal | null }) => Promise<boolean>;
+    signal: AbortSignal | null;
+}): Promise<boolean> => {
+    // Retain the preceding Johnny frame if the recovered table points at an absent
+    // or fully transparent sprite (including the -1 pose hold sentinel). Clearing
+    // first would turn a single frame into a visible blink.
+    if (sprite && image && frame) {
+        context.clearRect(0, 0, 640, 480);
+        presentBackground?.();
+        context.save();
+        if (frame.flipX) {
+            context.translate(frame.x + offsetX + image.width, frame.y + offsetY);
+            context.scale(-1, 1);
+            context.drawImage(sprite, 0, 0);
+        } else {
+            context.drawImage(sprite, frame.x + offsetX, frame.y + offsetY);
+        }
+        context.restore();
+        // Palm-trunk occlusion (the original's generic per-frame foreground re-blit,
+        // FUN_1010_1551): after drawing Johnny, redraw the trunk over him when he is
+        // behind the tree. Position/depth based -- covers every route past the tree.
+        occludeBehindTrunk(context, trunkSprite, frame, image, offsetX, offsetY);
+    }
+    const completed = await wait(ticks * DGDS_TICK_MS, { signal });
+    if (signal?.aborted || completed === false) {
+        context.clearRect(0, 0, 640, 480);
+        return false;
+    }
+    return true;
+};
+
 /** Play the executable-owned walk between two ADS scenes. */
 export const runJohnnyWalk = async ({
     walk,
@@ -918,19 +985,12 @@ export const runJohnnyWalk = async ({
 }): Promise<boolean> => {
     if (!walk || signal?.aborted) return false;
     const frames = planJohnnyWalkFrames(walk, decodeJohnnyWalkData(archiveBuffer), random, storyRandom);
-    const sprites = resourceProvider.resolve('JOHNWALK.BMP') as LoadedBmpResource | undefined;
-    const background = resourceProvider.resolve('BACKGRND.BMP') as LoadedBmpResource | undefined;
-    const offsetX = titleState?.x || 0;
-    const offsetY = titleState?.y || 0;
-    const trunkSprite = buildTrunkSprite(background);
+    const { sprites, trunkSprite, offsetX, offsetY } = resolveWalkAssets(resourceProvider, titleState);
 
     for (let index = 0; index < frames.length; index++) {
         const frame = frames[index];
         if (!frame) continue;
-        const image = sprites?.images?.[frame.frame];
-        const hasVisiblePixels = Boolean(image?.pixels?.some((pixel) => pixel.a > 0));
-        const sprite = hasVisiblePixels && image ? buildSpriteCanvas(image) : null;
-        const visible = Boolean(sprite && image);
+        const { image, sprite, visible } = prepareJohnnySprite(frame, sprites);
         record?.('walk-frame', {
             index,
             frame: frame.frame,
@@ -939,31 +999,20 @@ export const runJohnnyWalk = async ({
             flipX: frame.flipX,
             visible,
         });
-        // Retain the preceding Johnny frame if the recovered table points at
-        // an absent or fully transparent sprite. Clearing first would turn a
-        // single bad authored/decode frame into a visible blink.
-        if (visible && sprite && image) {
-            context.clearRect(0, 0, 640, 480);
-            presentBackground?.();
-            context.save();
-            if (frame.flipX) {
-                context.translate(frame.x + offsetX + image.width, frame.y + offsetY);
-                context.scale(-1, 1);
-                context.drawImage(sprite, 0, 0);
-            } else {
-                context.drawImage(sprite, frame.x + offsetX, frame.y + offsetY);
-            }
-            context.restore();
-            // Palm-trunk occlusion (the original's generic per-frame foreground re-blit,
-            // FUN_1010_1551): after drawing Johnny, redraw the trunk over him when he is
-            // behind the tree. Position/depth based -- covers every route past the tree.
-            occludeBehindTrunk(context, trunkSprite, frame, image, offsetX, offsetY);
-        }
-        const completed = await wait((index === frames.length - 1 ? 80 : 6) * DGDS_TICK_MS, { signal });
-        if (signal?.aborted || completed === false) {
-            context.clearRect(0, 0, 640, 480);
-            return false;
-        }
+        const ok = await renderAndWaitJohnnyFrame({
+            frame,
+            sprite,
+            image,
+            trunkSprite,
+            offsetX,
+            offsetY,
+            context,
+            presentBackground,
+            ticks: index === frames.length - 1 ? 80 : 6,
+            wait,
+            signal,
+        });
+        if (!ok) return false;
     }
     return true;
 };
@@ -1017,15 +1066,8 @@ export const runJohnnyPose = async ({
     if (!pose || signal?.aborted) return false;
     const data = decodeJohnnyWalkData(archiveBuffer);
     const frame = johnnyPoseFrame(data, pose.spot, pose.heading);
-    const sprites = resourceProvider.resolve('JOHNWALK.BMP') as LoadedBmpResource | undefined;
-    const background = resourceProvider.resolve('BACKGRND.BMP') as LoadedBmpResource | undefined;
-    const offsetX = titleState?.x || 0;
-    const offsetY = titleState?.y || 0;
-    const trunkSprite = buildTrunkSprite(background);
-    const image = frame && frame.frame >= 0 ? sprites?.images?.[frame.frame] : null;
-    const hasVisiblePixels = Boolean(image?.pixels?.some((pixel) => pixel.a > 0));
-    const sprite = hasVisiblePixels && image ? buildSpriteCanvas(image) : null;
-    const visible = Boolean(sprite && image && frame);
+    const { sprites, trunkSprite, offsetX, offsetY } = resolveWalkAssets(resourceProvider, titleState);
+    const { image, sprite, visible } = prepareJohnnySprite(frame, sprites);
     record?.('pose-frame', {
         spot: pose.spot,
         heading: pose.heading,
@@ -1035,25 +1077,17 @@ export const runJohnnyPose = async ({
         flipX: Boolean(frame?.flipX),
         visible,
     });
-    if (visible && sprite && image && frame) {
-        context.clearRect(0, 0, 640, 480);
-        presentBackground?.();
-        context.save();
-        if (frame.flipX) {
-            context.translate(frame.x + offsetX + image.width, frame.y + offsetY);
-            context.scale(-1, 1);
-            context.drawImage(sprite, 0, 0);
-        } else {
-            context.drawImage(sprite, frame.x + offsetX, frame.y + offsetY);
-        }
-        context.restore();
-        // The original occludes standing poses behind the trunk too, not just walks.
-        occludeBehindTrunk(context, trunkSprite, frame, image, offsetX, offsetY);
-    }
-    const completed = await wait(idleTicks * DGDS_TICK_MS, { signal });
-    if (signal?.aborted || completed === false) {
-        context.clearRect(0, 0, 640, 480);
-        return false;
-    }
-    return true;
+    return renderAndWaitJohnnyFrame({
+        frame,
+        sprite,
+        image,
+        trunkSprite,
+        offsetX,
+        offsetY,
+        context,
+        presentBackground,
+        ticks: idleTicks,
+        wait,
+        signal,
+    });
 };

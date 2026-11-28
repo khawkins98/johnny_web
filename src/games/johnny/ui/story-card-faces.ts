@@ -9,9 +9,10 @@
  * pixel icon for its gag family.
  */
 import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
-import type { DgdsRuntime, DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
+import type { DgdsRuntime } from '../../../dgds/scripting/runtime.ts';
 import type { BrowserFramePresenter } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import { createJohnnyPreviewRuntime, createPreviewCanvas } from './preview-runtime.ts';
+import type { SequenceTools } from './sequence-tools.ts';
 import type { GagRef } from '../story-steps.ts';
 
 export const CARD_WIDTH = 320;
@@ -59,14 +60,14 @@ const nextSlice = (fn: () => void): void => {
     }
 };
 
-export interface PixelBox {
+interface PixelBox {
     minX: number;
     minY: number;
     maxX: number;
     maxY: number;
 }
 
-export interface CropWindowRect {
+interface CropWindowRect {
     x: number;
     y: number;
     width: number;
@@ -75,7 +76,7 @@ export interface CropWindowRect {
 
 export type CardFaceImage = ImageBitmap | HTMLCanvasElement;
 
-export interface FaceStore {
+interface FaceStore {
     get: (key: string) => Promise<CardFaceImage | null | undefined>;
     put: (key: string, canvas: HTMLCanvasElement | null) => Promise<void>;
 }
@@ -157,14 +158,6 @@ const litFraction = (
     return total ? lit / total : 0;
 };
 
-export interface PreviewSequenceTools {
-    preview?: (
-        script: string,
-        tagId: number,
-        options?: { storyDay?: number },
-    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
-}
-
 /**
  * Run one gag offscreen and keep its busiest early frame, cropped around the
  * action. Resolves to a canvas, or null if the gag can't run here or never
@@ -179,7 +172,7 @@ function captureGagFrame({
     isCancelled,
 }: {
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: PreviewSequenceTools | null;
+    sequenceTools?: SequenceTools | null;
     script: string;
     tagId: number;
     storyDay?: number;
@@ -384,7 +377,7 @@ export function createCardFaceQueue({
     store = createFaceStore(),
 }: {
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: PreviewSequenceTools | null;
+    sequenceTools?: SequenceTools | null;
     store?: FaceStore;
 }): CardFaceQueue {
     const memory = new Map<string, CardFaceImage | null>();

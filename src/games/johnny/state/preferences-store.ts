@@ -1,3 +1,4 @@
+import { createMemoryStorage } from '../../../dgds/utils/memory-storage.ts';
 import {
     DEFAULT_START_TIME,
     LEGACY_START_TIME_KEY,
@@ -5,6 +6,8 @@ import {
     normalizeStartTime,
     type StartTimeStorage,
 } from '../start-time.ts';
+
+export { createMemoryStorage };
 
 export interface StorageAdapter {
     getItem(key: string): string | null;
@@ -16,11 +19,11 @@ export type SoundPreference = 'on' | 'off';
 export type ScaleMode = 'auto' | 'native' | 'integer' | 'freeform' | 'stretch';
 export type TogglePreference = 'on' | 'off';
 export type TimeModePreference = 'original' | 'local';
-export type ShelfVisibility = 'shown' | 'receded';
+type ShelfVisibility = 'shown' | 'receded';
 export type TvTabVisibility = 'shown' | 'hidden';
-export type HolidayThemePreference = 'calendar' | 'none' | 'st-patricks-day' | 'halloween' | 'christmas' | 'new-year';
+type HolidayThemePreference = 'calendar' | 'none' | 'st-patricks-day' | 'halloween' | 'christmas' | 'new-year';
 
-export type CrtModelPreference = 'creative' | 'vga' | 'lottes';
+type CrtModelPreference = 'creative' | 'vga' | 'lottes';
 
 export interface CrtNumericSettings {
     blur: number;
@@ -57,13 +60,13 @@ export interface VgaSettings {
 
 export type VgaNumericKey = 'horizontal' | 'beam' | 'growth' | 'gamma' | 'phase' | 'exposure' | 'mask' | 'triads';
 
-export interface LottesPreference {
+interface LottesPreference {
     maskType: number;
     bloom: number;
     bypass: boolean;
 }
 
-export interface StoredCrtState {
+interface StoredCrtState {
     enabled: boolean;
     model: CrtModelPreference;
     settings: CrtSettings;
@@ -71,7 +74,7 @@ export interface StoredCrtState {
     lottes: LottesPreference;
 }
 
-export interface StoredCrtStateInput {
+interface StoredCrtStateInput {
     enabled?: boolean;
     model?: CrtModelPreference;
     settings?: Partial<Record<keyof CrtSettings, unknown>> | null;
@@ -79,7 +82,7 @@ export interface StoredCrtStateInput {
     lottes?: Partial<Record<keyof LottesPreference, unknown>> | null;
 }
 
-export interface PreferenceMap {
+interface PreferenceMap {
     'jc-sound': SoundPreference;
     'jc-scale-mode': ScaleMode;
     'jc-clouds': TogglePreference;
@@ -99,7 +102,7 @@ export interface PreferenceMap {
     'jc-lab-vga-v1': VgaSettings;
 }
 
-export type PreferenceKey = keyof PreferenceMap;
+type PreferenceKey = keyof PreferenceMap;
 
 export const RETIRED_PREFERENCE_KEYS = ['jc-experience', LEGACY_START_TIME_KEY] as const;
 
@@ -222,15 +225,18 @@ const sanitizeStoredCrtState = (raw: unknown): StoredCrtState => {
     return result;
 };
 
-const SCALE_MODES: ReadonlySet<ScaleMode> = new Set(['auto', 'native', 'integer', 'freeform', 'stretch']);
-const HOLIDAY_THEMES: ReadonlySet<HolidayThemePreference> = new Set([
-    'calendar',
-    'none',
-    'st-patricks-day',
-    'halloween',
-    'christmas',
-    'new-year',
-]);
+interface PreferenceCodec<T> {
+    parse(raw: string | null): T;
+    serialize(value: T): string | null;
+}
+
+const enumCodec = <T extends string>(values: readonly T[], fallback: T): PreferenceCodec<T> => {
+    const allowed: ReadonlySet<string> = new Set(values);
+    return {
+        parse: (raw) => (raw != null && allowed.has(raw) ? (raw as T) : fallback),
+        serialize: (value) => (allowed.has(value) ? value : fallback),
+    };
+};
 
 const UI_SEEDED_PREFERENCES: Readonly<
     Pick<PreferenceMap, 'jc-scale-mode' | 'jc-clouds' | 'jc-waves' | 'jc-time' | 'jc-shelf' | 'jc-tv-tab'>
@@ -249,6 +255,13 @@ const parsePositiveInt = (raw: string | null | undefined, fallback = 1): number 
     return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : fallback;
 };
 
+const clampDebugStoryDay = (value: unknown): number | null => {
+    if (value == null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 1) return null;
+    return Math.max(1, Math.min(11, Math.trunc(n)));
+};
+
 const parseJson = (raw: string | null | undefined): unknown => {
     if (raw == null || raw === '') return undefined;
     try {
@@ -258,122 +271,73 @@ const parseJson = (raw: string | null | undefined): unknown => {
     }
 };
 
-const parsePreference = <K extends PreferenceKey>(key: K, raw: string | null): PreferenceMap[K] => {
-    switch (key) {
-        case 'jc-sound':
-            return (raw === 'off' ? 'off' : 'on') as PreferenceMap[K];
-        case 'jc-scale-mode':
-            return (raw != null && SCALE_MODES.has(raw as ScaleMode) ? raw : 'auto') as PreferenceMap[K];
-        case 'jc-clouds':
-            return (raw === 'off' ? 'off' : 'on') as PreferenceMap[K];
-        case 'jc-waves':
-            return (raw === 'off' ? 'off' : 'on') as PreferenceMap[K];
-        case 'jc-time':
-            return (raw === 'local' ? 'local' : 'original') as PreferenceMap[K];
-        case 'jc-shelf':
-            return (raw === 'receded' ? 'receded' : 'shown') as PreferenceMap[K];
-        case 'jc-tv-tab':
-            return (raw === 'hidden' ? 'hidden' : 'shown') as PreferenceMap[K];
-        case 'jc-start-time-hhmm':
-            return (
-                raw == null || raw === '' ? DEFAULT_START_TIME : (normalizeStartTime(raw) ?? DEFAULT_START_TIME)
-            ) as PreferenceMap[K];
-        case 'jc-story-day':
-            return parsePositiveInt(raw, 1) as PreferenceMap[K];
-        case 'jc-story-target':
-            return parsePositiveInt(raw, 1) as PreferenceMap[K];
-        case 'jc-story-date':
-            return (raw && raw.length > 0 ? raw : null) as PreferenceMap[K];
-        case 'jc-debug-story-day': {
-            if (raw == null || raw === '') return null as PreferenceMap[K];
-            const n = Number(raw);
-            if (!Number.isFinite(n) || n < 1) return null as PreferenceMap[K];
-            return Math.max(1, Math.min(11, Math.trunc(n))) as PreferenceMap[K];
-        }
-        case 'jc-holiday-theme':
-            return (
-                raw != null && HOLIDAY_THEMES.has(raw as HolidayThemePreference) ? raw : 'calendar'
-            ) as PreferenceMap[K];
-        case 'jc-crt-v1':
-            return sanitizeStoredCrtState(parseJson(raw)) as PreferenceMap[K];
-        case 'jc-crt-presets-v1':
-            return sanitizeCrtPresetsList(parseJson(raw)) as PreferenceMap[K];
-        case 'jc-game-vga-v1':
-        case 'jc-lab-vga-v1':
-            return sanitizeVgaSettings(
-                (parseJson(raw) as Partial<Record<keyof VgaSettings, unknown>> | undefined) ?? undefined,
-            ) as PreferenceMap[K];
-    }
+const positiveIntCodec: PreferenceCodec<number> = {
+    parse: (raw) => parsePositiveInt(raw, 1),
+    serialize: (value) => {
+        const n = Number(value);
+        return String(Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1);
+    },
 };
 
-const serializePreference = <K extends PreferenceKey>(key: K, value: PreferenceMap[K]): string | null => {
-    switch (key) {
-        case 'jc-sound':
-            return value === 'off' ? 'off' : 'on';
-        case 'jc-scale-mode':
-            return SCALE_MODES.has(value as ScaleMode) ? String(value) : 'auto';
-        case 'jc-clouds':
-            return value === 'off' ? 'off' : 'on';
-        case 'jc-waves':
-            return value === 'off' ? 'off' : 'on';
-        case 'jc-time':
-            return value === 'local' ? 'local' : 'original';
-        case 'jc-shelf':
-            return value === 'receded' ? 'receded' : 'shown';
-        case 'jc-tv-tab':
-            return value === 'hidden' ? 'hidden' : 'shown';
-        case 'jc-start-time-hhmm': {
+const jsonCodec = <T>(sanitize: (raw: unknown) => T): PreferenceCodec<T> => ({
+    parse: (raw) => sanitize(parseJson(raw)),
+    serialize: (value) => JSON.stringify(sanitize(value)),
+});
+
+const vgaCodec = jsonCodec((raw) =>
+    sanitizeVgaSettings(
+        raw && typeof raw === 'object' ? (raw as Partial<Record<keyof VgaSettings, unknown>>) : undefined,
+    ),
+);
+
+const toggleCodec = enumCodec<TogglePreference>(['on', 'off'], 'on');
+
+const PREFERENCE_CODECS: { [K in PreferenceKey]: PreferenceCodec<PreferenceMap[K]> } = {
+    'jc-sound': enumCodec<SoundPreference>(['on', 'off'], 'on'),
+    'jc-scale-mode': enumCodec<ScaleMode>(['auto', 'native', 'integer', 'freeform', 'stretch'], 'auto'),
+    'jc-clouds': toggleCodec,
+    'jc-waves': toggleCodec,
+    'jc-time': enumCodec<TimeModePreference>(['original', 'local'], 'original'),
+    'jc-shelf': enumCodec<ShelfVisibility>(['shown', 'receded'], 'shown'),
+    'jc-tv-tab': enumCodec<TvTabVisibility>(['shown', 'hidden'], 'shown'),
+    [START_TIME_KEY]: {
+        parse: (raw) =>
+            raw == null || raw === '' ? DEFAULT_START_TIME : (normalizeStartTime(raw) ?? DEFAULT_START_TIME),
+        serialize: (value) => {
             const normalized = normalizeStartTime(value) ?? DEFAULT_START_TIME;
             return normalized === DEFAULT_START_TIME ? null : String(normalized);
-        }
-        case 'jc-story-day':
-        case 'jc-story-target': {
-            const n = Number(value);
-            return String(Number.isFinite(n) && n >= 1 ? Math.trunc(n) : 1);
-        }
-        case 'jc-story-date':
-            return value == null || value === '' ? null : String(value);
-        case 'jc-debug-story-day': {
-            if (value == null) return null;
-            const n = Number(value);
-            if (!Number.isFinite(n) || n < 1) return null;
-            return String(Math.max(1, Math.min(11, Math.trunc(n))));
-        }
-        case 'jc-holiday-theme':
-            return HOLIDAY_THEMES.has(value as HolidayThemePreference) ? String(value) : 'calendar';
-        case 'jc-crt-v1':
-            return JSON.stringify(sanitizeStoredCrtState(value));
-        case 'jc-crt-presets-v1':
-            return JSON.stringify(sanitizeCrtPresetsList(value));
-        case 'jc-game-vga-v1':
-        case 'jc-lab-vga-v1':
-            return JSON.stringify(
-                sanitizeVgaSettings(value as Partial<Record<keyof VgaSettings, unknown>> | null | undefined),
-            );
-    }
+        },
+    },
+    'jc-story-day': positiveIntCodec,
+    'jc-story-target': positiveIntCodec,
+    'jc-story-date': {
+        parse: (raw) => (raw && raw.length > 0 ? raw : null),
+        serialize: (value) => (value == null || value === '' ? null : String(value)),
+    },
+    'jc-debug-story-day': {
+        parse: clampDebugStoryDay,
+        serialize: (value) => {
+            const clamped = clampDebugStoryDay(value);
+            return clamped === null ? null : String(clamped);
+        },
+    },
+    'jc-holiday-theme': enumCodec<HolidayThemePreference>(
+        ['calendar', 'none', 'st-patricks-day', 'halloween', 'christmas', 'new-year'],
+        'calendar',
+    ),
+    'jc-crt-v1': jsonCodec(sanitizeStoredCrtState),
+    [PRESET_KEY]: jsonCodec(sanitizeCrtPresetsList),
+    'jc-game-vga-v1': vgaCodec,
+    'jc-lab-vga-v1': vgaCodec,
 };
 
-const KNOWN_KEYS: ReadonlySet<string> = new Set<PreferenceKey>([
-    'jc-sound',
-    'jc-scale-mode',
-    'jc-clouds',
-    'jc-waves',
-    'jc-time',
-    'jc-shelf',
-    'jc-tv-tab',
-    START_TIME_KEY,
-    'jc-story-day',
-    'jc-story-target',
-    'jc-story-date',
-    'jc-debug-story-day',
-    'jc-holiday-theme',
-    'jc-crt-v1',
-    PRESET_KEY,
-    'jc-game-vga-v1',
-    'jc-lab-vga-v1',
-]);
+const parsePreference = <K extends PreferenceKey>(key: K, raw: string | null): PreferenceMap[K] =>
+    PREFERENCE_CODECS[key].parse(raw);
 
-const isPreferenceKey = (key: string): key is PreferenceKey => KNOWN_KEYS.has(key);
+const serializePreference = <K extends PreferenceKey>(key: K, value: PreferenceMap[K]): string | null =>
+    PREFERENCE_CODECS[key].serialize(value);
+
+const isPreferenceKey = (key: string): key is PreferenceKey => Object.hasOwn(PREFERENCE_CODECS, key);
 
 export const resolveBrowserStorage = (): StorageAdapter | null => {
     try {
@@ -392,20 +356,7 @@ export const resolveBrowserStorage = (): StorageAdapter | null => {
     }
 };
 
-export const createMemoryStorage = (initial: Record<string, string> = {}): StorageAdapter => {
-    const map = new Map<string, string>(Object.entries(initial));
-    return {
-        getItem: (key) => map.get(key) ?? null,
-        setItem: (key, value) => {
-            map.set(key, String(value));
-        },
-        removeItem: (key) => {
-            map.delete(key);
-        },
-    };
-};
-
-export type PreferenceListener<K extends PreferenceKey> = (value: PreferenceMap[K], previous: PreferenceMap[K]) => void;
+type PreferenceListener<K extends PreferenceKey> = (value: PreferenceMap[K], previous: PreferenceMap[K]) => void;
 
 export interface PreferencesStore {
     get<K extends PreferenceKey>(key: K): PreferenceMap[K];
@@ -419,7 +370,7 @@ export interface PreferencesStore {
     asStorageAdapter(): StorageAdapter;
 }
 
-export interface PreferencesStoreOptions {
+interface PreferencesStoreOptions {
     storage?: StorageAdapter | StartTimeStorage | null;
     migrateOnInit?: boolean;
 }
@@ -468,57 +419,35 @@ export function createPreferencesStore(options: PreferencesStoreOptions = {}): P
         }
     };
 
-    const writeRawString = (key: string, serialized: string | null): boolean => {
-        const backing = getBacking();
-        if (serialized === null) {
-            if (!backing) {
-                failedOverlay.set(key, null);
-                fallbackValues.delete(key);
-                return false;
-            }
-            if (typeof backing.removeItem !== 'function') {
-                if (typeof backing.setItem !== 'function') {
-                    failedOverlay.set(key, null);
-                    fallbackValues.delete(key);
-                    return false;
-                }
-                try {
-                    backing.setItem(key, '');
-                    failedOverlay.delete(key);
-                    fallbackValues.delete(key);
-                    return true;
-                } catch {
-                    failedOverlay.set(key, null);
-                    fallbackValues.delete(key);
-                    return false;
-                }
-            }
-            try {
-                backing.removeItem(key);
-                failedOverlay.delete(key);
-                fallbackValues.delete(key);
-                return true;
-            } catch {
-                failedOverlay.set(key, null);
-                fallbackValues.delete(key);
-                return false;
-            }
-        }
-        if (!backing || typeof backing.setItem !== 'function') {
-            failedOverlay.set(key, serialized);
-            fallbackValues.set(key, serialized);
-            return false;
-        }
+    const persistToBacking = (backing: StartTimeStorage | null, key: string, serialized: string | null): boolean => {
+        if (!backing) return false;
         try {
+            if (serialized === null) {
+                if (typeof backing.removeItem === 'function') {
+                    backing.removeItem(key);
+                    return true;
+                }
+                if (typeof backing.setItem === 'function') {
+                    backing.setItem(key, '');
+                    return true;
+                }
+                return false;
+            }
+            if (typeof backing.setItem !== 'function') return false;
             backing.setItem(key, serialized);
-            failedOverlay.delete(key);
-            fallbackValues.set(key, serialized);
             return true;
         } catch {
-            failedOverlay.set(key, serialized);
-            fallbackValues.set(key, serialized);
             return false;
         }
+    };
+
+    const writeRawString = (key: string, serialized: string | null): boolean => {
+        const persisted = persistToBacking(getBacking(), key, serialized);
+        if (serialized === null) fallbackValues.delete(key);
+        else fallbackValues.set(key, serialized);
+        if (persisted) failedOverlay.delete(key);
+        else failedOverlay.set(key, serialized);
+        return persisted;
     };
 
     const notify = <K extends PreferenceKey>(key: K, next: PreferenceMap[K], prev: PreferenceMap[K]): void => {
@@ -623,3 +552,13 @@ export const getSharedPreferencesStore = (): PreferencesStore => {
 export const resetSharedPreferencesStore = (): void => {
     sharedPreferencesStore = null;
 };
+
+export const resolveControlsPreferences = ({
+    preferences,
+    storage,
+}: {
+    preferences?: PreferencesStore;
+    storage?: StorageAdapter | StartTimeStorage | null;
+}): PreferencesStore =>
+    preferences ??
+    (storage !== undefined ? createPreferencesStore({ storage, migrateOnInit: false }) : getSharedPreferencesStore());

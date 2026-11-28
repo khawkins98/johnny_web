@@ -5,21 +5,21 @@ import { isTextInput, isTyping } from '../../../dgds/hosts/dom-input.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 import { TIDE_BANDS, bandForPhase } from '../story-steps.ts';
-import { createIslandLogDrawer, type EnhancedSequenceTools } from './enhanced/island-log-drawer.ts';
+import { createIslandLogDrawer } from './enhanced/island-log-drawer.ts';
 import { createPlaybackShelf, SHELF_SETTING_KEY } from './enhanced/playback-shelf.ts';
 import { createTvCabinet, PLAYBACK_RATES, TV_TAB_SETTING_KEY } from './enhanced/tv-cabinet.ts';
+import type { SequenceTools } from './sequence-tools.ts';
 
 export { SHELF_SETTING_KEY, TV_TAB_SETTING_KEY };
-export type { EnhancedSequenceTools };
 
-export interface EnhancedSettingsHandle {
+interface EnhancedSettingsHandle {
     open: () => void;
     openPicture?: () => void;
     cyclePicturePreset?: () => string;
     refreshLayout?: () => void;
 }
 
-export interface EnhancedUIHandle {
+interface EnhancedUIHandle {
     hud: HTMLElement;
     setHudVisible: (value: boolean) => void;
     setRailOpen: (value: boolean) => void;
@@ -27,9 +27,9 @@ export interface EnhancedUIHandle {
     destroy: () => void;
 }
 
-export interface SetupEnhancedUIOptions {
+interface SetupEnhancedUIOptions {
     settings?: EnhancedSettingsHandle | null;
-    sequenceTools?: EnhancedSequenceTools | null;
+    sequenceTools?: SequenceTools | null;
     sceneFlow?: { open: () => void } | null;
     resolveEntry?: (name: string) => unknown;
     preferences?: PreferencesStore;
@@ -54,7 +54,22 @@ export function setupEnhancedUI({
     let initialized = false;
     let animationFrame: number | null = null;
     let lastPaint = -Infinity;
-    let lastSignature = '';
+    let lastStatus: {
+        muted: boolean;
+        scene: number | null;
+        name: string;
+        playbackRate: number;
+        paused: boolean;
+        day: number;
+        bandId: string | undefined;
+        activeScript: string | undefined;
+        activeTagId: number | undefined;
+        total: number | undefined;
+        current: number;
+        preview: boolean | undefined;
+        seenCount: number;
+        watchingSeconds: number;
+    } | null = null;
     let watching = 0;
     let previousTime: number | null = null;
 
@@ -130,23 +145,66 @@ export function setupEnhancedUI({
         );
         const current = status?.total ? Math.max(0, Math.min(status.total, status.current ?? 0)) : 0;
         const muted = preferences.get('jc-sound') === 'off';
-        const signature = JSON.stringify([
-            muted,
-            p.scene,
-            p.name,
-            p.playbackRate,
-            browserPlayback.paused,
-            day,
-            band?.id,
-            status?.active,
-            status?.total,
-            current,
-            status?.preview,
-            logDrawer.getSeenCount(),
-            Math.floor(watching),
-        ]);
-        if (signature === lastSignature) return;
-        lastSignature = signature;
+        const paused = browserPlayback.paused;
+        const bandId = band?.id;
+        const activeScript = status?.active?.script;
+        const activeTagId = status?.active?.tagId;
+        const total = status?.total;
+        const preview = status?.preview;
+        const seenCount = logDrawer.getSeenCount();
+        const watchingSeconds = Math.floor(watching);
+        if (
+            lastStatus !== null &&
+            lastStatus.muted === muted &&
+            lastStatus.scene === p.scene &&
+            lastStatus.name === p.name &&
+            lastStatus.playbackRate === p.playbackRate &&
+            lastStatus.paused === paused &&
+            lastStatus.day === day &&
+            lastStatus.bandId === bandId &&
+            lastStatus.activeScript === activeScript &&
+            lastStatus.activeTagId === activeTagId &&
+            lastStatus.total === total &&
+            lastStatus.current === current &&
+            lastStatus.preview === preview &&
+            lastStatus.seenCount === seenCount &&
+            lastStatus.watchingSeconds === watchingSeconds
+        ) {
+            return;
+        }
+        if (lastStatus === null) {
+            lastStatus = {
+                muted,
+                scene: p.scene,
+                name: p.name,
+                playbackRate: p.playbackRate,
+                paused,
+                day,
+                bandId,
+                activeScript,
+                activeTagId,
+                total,
+                current,
+                preview,
+                seenCount,
+                watchingSeconds,
+            };
+        } else {
+            lastStatus.muted = muted;
+            lastStatus.scene = p.scene;
+            lastStatus.name = p.name;
+            lastStatus.playbackRate = p.playbackRate;
+            lastStatus.paused = paused;
+            lastStatus.day = day;
+            lastStatus.bandId = bandId;
+            lastStatus.activeScript = activeScript;
+            lastStatus.activeTagId = activeTagId;
+            lastStatus.total = total;
+            lastStatus.current = current;
+            lastStatus.preview = preview;
+            lastStatus.seenCount = seenCount;
+            lastStatus.watchingSeconds = watchingSeconds;
+        }
         shelf.renderStatus({
             day,
             bandLabel: band?.label || 'On island time',
@@ -155,7 +213,7 @@ export function setupEnhancedUI({
         });
         tvCabinet.render({
             playbackRate: p.playbackRate,
-            paused: browserPlayback.paused,
+            paused,
         });
         logDrawer.render({
             day,
@@ -182,7 +240,7 @@ export function setupEnhancedUI({
             previousTime = null;
             renderStatus();
         }
-        tvCabinet.positionScreenOverlays();
+        if (!document.hidden) tvCabinet.positionScreenOverlays();
         animationFrame = requestAnimationFrame(render);
     }
 

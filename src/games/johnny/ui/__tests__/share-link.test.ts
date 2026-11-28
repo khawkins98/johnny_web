@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setupShareLink, shareHashFor, type ShareLinkStatus } from '../share-link.ts';
+import { setupShareLink, shareHashFor } from '../share-link.ts';
+import type { SequenceStatus } from '../sequence-tools.ts';
 
 const tools = () => {
-    const listeners = new Set<(status: ShareLinkStatus | null) => void>();
+    const listeners = new Set<(status: SequenceStatus | null) => void>();
     return {
         startRun: vi.fn(),
-        subscribeStatus: (listener: (status: ShareLinkStatus | null) => void) => {
+        subscribeStatus: (listener: (status: SequenceStatus | null) => void) => {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
-        publish: (status: ShareLinkStatus | null) => {
+        publish: (status: SequenceStatus | null) => {
             for (const listener of listeners) listener(status);
         },
         count: () => listeners.size,

@@ -8,7 +8,7 @@ import { resolveBrowserStorage, type StorageAdapter } from '../state/preferences
 
 export const HOLIDAY_SETTING_KEY = 'jc-holiday-theme';
 
-export interface HolidaySpec {
+interface HolidaySpec {
     readonly name: string;
     readonly label: string;
     readonly start?: number;

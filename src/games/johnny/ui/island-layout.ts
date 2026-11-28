@@ -20,14 +20,14 @@ export function shelfTopFor(height: number, restingDeckTop: number, receded = fa
     return receded ? Math.max(restingDeckTop, height - RECEDED_SHELF_RESERVE) : restingDeckTop;
 }
 
-export interface IslandLayoutRect {
+interface IslandLayoutRect {
     left: number;
     top: number;
     width: number;
     height: number;
 }
 
-export interface IslandLayoutResult extends IslandLayoutRect {
+interface IslandLayoutResult extends IslandLayoutRect {
     picture: IslandLayoutRect;
 }
 

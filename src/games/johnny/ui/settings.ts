@@ -10,7 +10,7 @@ import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 export const SOUND_SETTING_KEY = 'jc-sound';
 export type { SettingsStoryController };
 
-export interface SettingsUIHandle {
+interface SettingsUIHandle {
     open: () => void;
     close: () => void;
     restart: () => void;
@@ -20,7 +20,7 @@ export interface SettingsUIHandle {
     destroy: () => void;
 }
 
-export interface SetupSettingsUIOptions {
+interface SetupSettingsUIOptions {
     getAudioManager?: () => BrowserAudioManager | null;
     onRestart?: () => void;
     storyController?: SettingsStoryController | null;

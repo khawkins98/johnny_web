@@ -8,7 +8,7 @@ export const PLAYBACK_RATES: readonly number[] = [0.5, 1, 2, 4];
 /** 'hidden' removes the Show TV tab, leaving the bare picture when the Island TV is hidden. */
 export const TV_TAB_SETTING_KEY = 'jc-tv-tab';
 
-export interface TvCabinetOptions {
+interface TvCabinetOptions {
     hud: HTMLElement;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
@@ -18,7 +18,7 @@ export interface TvCabinetOptions {
     onPlaybackChange?: () => void;
 }
 
-export interface TvCabinetHandle {
+interface TvCabinetHandle {
     isTvTabVisible: () => boolean;
     dismissTvTab: () => void;
     screenMessage: (message: string) => void;
@@ -75,6 +75,7 @@ export function createTvCabinet({
     let pictureTurns = 0;
     let speedTurns = 0;
     let lastSpeedIndex: number | null = null;
+    let lastOverlayRect: { left: number; top: number; width: number; height: number } | null = null;
     let tvTab = preferences.get(TV_TAB_SETTING_KEY) !== 'hidden';
     uiState.setTvTab(tvTab ? 'shown' : 'hidden');
 
@@ -89,10 +90,20 @@ export function createTvCabinet({
     });
 
     const positionScreenOverlays = (): void => {
-        if (destroyed) return;
+        if (destroyed || (pauseOverlay.hidden && !osd.classList.contains('is-visible'))) return;
         const picture = document.getElementById('mainCanvas') || document.getElementById('root');
         if (!picture) return;
         const rect = picture.getBoundingClientRect();
+        if (
+            lastOverlayRect &&
+            lastOverlayRect.left === rect.left &&
+            lastOverlayRect.top === rect.top &&
+            lastOverlayRect.width === rect.width &&
+            lastOverlayRect.height === rect.height
+        ) {
+            return;
+        }
+        lastOverlayRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
         for (const element of [pauseOverlay, osd]) {
             Object.assign(element.style, {
                 left: rect.left + 'px',
@@ -107,6 +118,7 @@ export function createTvCabinet({
         if (destroyed) return;
         osd.textContent = message;
         osd.classList.add('is-visible');
+        positionScreenOverlays();
         clearTimeout(osdTimer);
         osdTimer = setTimeout(() => {
             if (!destroyed) osd.classList.remove('is-visible');
@@ -190,6 +202,7 @@ export function createTvCabinet({
     const destroy = (): void => {
         if (destroyed) return;
         destroyed = true;
+        lastOverlayRect = null;
         clearTimeout(osdTimer);
         unsubscribePlayback();
         unsubscribeTvTabUi();

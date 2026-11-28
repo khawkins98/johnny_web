@@ -134,7 +134,7 @@ export interface StepperState {
     mapDay?: number | null;
 }
 
-export interface StoryStepperOptions {
+interface StoryStepperOptions {
     step: StepperState;
     live: { day: number; band: string | null; gag: GagRef | null; startTime?: number };
     visit?: readonly VisitStep[];

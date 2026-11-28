@@ -282,52 +282,14 @@ html {
 }
 
 #settings-cog {
-    position: fixed;
-    top: 14px;
     left: 14px;
-    z-index: 1800;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
     background: #d4c4a8;
     color: #4a3520;
-    box-shadow:
-        0 0 0 2px rgba(139, 90, 43, 0.72),
-        0 5px 14px rgba(0, 0, 0, 0.34),
-        inset 0 1px rgba(255, 255, 255, 0.48);
-    cursor: pointer;
-    font-family: sans-serif;
     font-size: 22px;
-    line-height: 44px;
-    opacity: 0;
-    scale: 0.25;
-    filter: blur(4px);
-    pointer-events: none;
-    transition-property: opacity, scale, filter, background-color;
-    transition-duration: 180ms;
-    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
-
-#settings-cog.is-visible {
-    opacity: 1;
-    scale: 1;
-    filter: blur(0);
-    pointer-events: auto;
 }
 
 #settings-cog:hover {
     background: #f4e4c8;
-}
-
-#settings-cog.is-visible:active {
-    scale: 0.96;
-}
-
-#settings-cog:focus-visible {
-    outline: 3px solid rgba(244, 228, 200, 0.86);
-    outline-offset: 3px;
 }
 
 .close-btn {

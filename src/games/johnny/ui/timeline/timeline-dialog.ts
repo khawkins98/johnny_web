@@ -1,4 +1,3 @@
-import type { DgdsTitleState } from '../../../../dgds/scripting/runtime.ts';
 import { isTextInput } from '../../../../dgds/hosts/dom-input.ts';
 import {
     bandForGag,
@@ -8,39 +7,19 @@ import {
     type DescribedGag,
     type GagFactsResult,
     type GagRef,
-    type VisitGagInput,
 } from '../../story-steps.ts';
 import { placeForGag } from '../../island-places.ts';
 import { DEFAULT_START_TIME } from '../../start-time.ts';
-import type { PreferencesStore } from '../../state/preferences-store.ts';
-import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from '../../state/preferences-store.ts';
+import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
 import { isolateDialog } from '../dialog-background.ts';
-import { labelIconShortcut } from '../icon-tooltip.ts';
+import { createFloatingCog } from '../floating-cog.ts';
+import type { SequenceStatus, SequenceTools } from '../sequence-tools.ts';
 import { renderStoryStepper, type StepperState } from '../story-stepper.ts';
 import { playStepEntrance, stepDirection } from '../story-step-motion.ts';
 import { createCardFaceQueue, type CardFaceQueue } from '../story-card-faces.ts';
-import {
-    createClockNotice,
-    describeClockConditions,
-    type TimelineRunRequest,
-    type TimelineStatus,
-} from './clock-notice.ts';
+import { createClockNotice, describeClockConditions } from './clock-notice.ts';
 import { createSceneOutline, describeGagName, renderSourceLinks } from './scene-outline.ts';
-
-export interface SceneFlowSequenceTools {
-    status?: () => TimelineStatus | null;
-    subscribeStatus?: (listener: (status: TimelineStatus | null) => void) => (() => void) | void;
-    startRun?: (request: TimelineRunRequest) => unknown;
-    preview?: (
-        script: string,
-        tagId: number,
-        options?: { storyDay?: number; band?: string | null },
-    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
-    keepVisit?: (visit?: { storyDay?: number; band?: string | null; preview?: boolean }) => void;
-    getStoryDay?: () => number;
-    getStartTime?: () => number | null;
-    snapshot?: () => readonly VisitGagInput[];
-}
 
 export interface SceneFlowPanelHandle {
     open: () => void;
@@ -48,11 +27,11 @@ export interface SceneFlowPanelHandle {
     destroy: () => void;
 }
 
-export interface CreateTimelineDialogOptions {
+interface CreateTimelineDialogOptions {
     resolveEntry?: (name: string) => unknown;
-    sequenceTools?: SceneFlowSequenceTools | null;
-    preferences: PreferencesStore;
-    uiState: JohnnyUIState;
+    sequenceTools?: SequenceTools | null;
+    preferences?: PreferencesStore;
+    uiState?: JohnnyUIState;
 }
 
 type PanelStepState = StepperState & {
@@ -67,9 +46,9 @@ type PanelStepState = StepperState & {
 export function createTimelineDialog({
     resolveEntry = () => null,
     sequenceTools = null,
-    preferences,
-    uiState,
-}: CreateTimelineDialogOptions): SceneFlowPanelHandle {
+    preferences = getSharedPreferencesStore(),
+    uiState = createJohnnyUIState(),
+}: CreateTimelineDialogOptions = {}): SceneFlowPanelHandle {
     const overlay = document.createElement('div');
     overlay.id = 'scene-flow-overlay';
     overlay.style.display = 'none';
@@ -122,21 +101,10 @@ export function createTimelineDialog({
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
 
-    // Floating reveal button, matching the settings cog's mousemove reveal.
-    const cog = document.createElement('button');
-    cog.id = 'scene-flow-cog';
-    cog.type = 'button';
-    cog.textContent = '🧭';
-    cog.tabIndex = -1;
-    labelIconShortcut(cog, 'Story Timeline', 'T');
-    cog.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(cog);
-
     let previousFocus: HTMLElement | null = null;
     let releaseBackground: (() => void) | null = null;
     let isOpen = false;
     let destroyed = false;
-    let cogTimer: number | null = null;
     let seenGags: Array<GagRef & { index?: number }> = [];
     // `step` is where the viewer is: the island map ('home') or one scene ('detail'), with the
     // chosen time of day. While `followLive` holds it tracks Johnny.
@@ -220,34 +188,7 @@ export function createTimelineDialog({
         },
     });
 
-    const hideCog = (): void => {
-        if (cogTimer !== null) window.clearTimeout(cogTimer);
-        cogTimer = null;
-        cog.classList.remove('is-visible');
-        cog.tabIndex = -1;
-        cog.setAttribute('aria-hidden', 'true');
-    };
-
-    const scheduleCogHide = (): void => {
-        if (cogTimer !== null) window.clearTimeout(cogTimer);
-        cogTimer = null;
-        if (destroyed) return;
-        cogTimer = window.setTimeout(() => {
-            if (destroyed) return;
-            if (document.activeElement === cog || cog.matches(':hover')) scheduleCogHide();
-            else hideCog();
-        }, 2400);
-    };
-
-    const showCog = (): void => {
-        if (destroyed || isOpen) return;
-        cog.classList.add('is-visible');
-        cog.tabIndex = 0;
-        cog.setAttribute('aria-hidden', 'false');
-        scheduleCogHide();
-    };
-
-    const liveSpot = (status: TimelineStatus) => ({
+    const liveSpot = (status: SequenceStatus) => ({
         day: status?.storyDay || sequenceTools?.getStoryDay?.() || 1,
         band: bandForPhase(status?.tidePhase as number | null | undefined)?.id ?? null,
         gag: status?.active
@@ -260,7 +201,7 @@ export function createTimelineDialog({
 
     // Keep the open screen on where Johnny is: the map tracks the day and time, and the
     // scene screen (when it is showing the running gag) follows on to the next gag.
-    const followLive = (status: TimelineStatus, level: 'home' | 'detail' = step?.level ?? 'home'): void => {
+    const followLive = (status: SequenceStatus, level: 'home' | 'detail' = step?.level ?? 'home'): void => {
         const live = liveSpot(status);
         step = {
             level: level === 'detail' && live.gag ? 'detail' : 'home',
@@ -334,7 +275,7 @@ export function createTimelineDialog({
         body.appendChild(p);
     };
 
-    const renderStoryTimeline = (status: TimelineStatus): HTMLElement | null => {
+    const renderStoryTimeline = (status: SequenceStatus): HTMLElement | null => {
         const live = liveSpot(status);
         if (!step || step.followLive) followLive(status);
         const currentStep = step!;
@@ -481,7 +422,7 @@ export function createTimelineDialog({
 
     function open(): void {
         if (destroyed || isOpen || uiState.getState().activeDialog !== 'none') return;
-        previousFocus = document.activeElement === cog ? null : (document.activeElement as HTMLElement | null);
+        previousFocus = document.activeElement === cog.element ? null : (document.activeElement as HTMLElement | null);
         isOpen = true;
         step = null;
         // Opened afresh: what an earlier pick left on the map is no longer wanted.
@@ -492,9 +433,18 @@ export function createTimelineDialog({
         overlay.style.display = 'flex';
         overlay.setAttribute('aria-hidden', 'false');
         renderCurrent();
-        hideCog();
+        cog.hide();
         closeBtn.focus();
     }
+
+    const cog = createFloatingCog({
+        id: 'scene-flow-cog',
+        icon: '🧭',
+        label: 'Story Timeline',
+        shortcut: 'T',
+        isOpen: () => isOpen,
+        onOpen: open,
+    });
 
     const onOverlayClick = (event: MouseEvent): void => {
         // A click anywhere else puts the About box away.
@@ -526,10 +476,6 @@ export function createTimelineDialog({
     };
 
     closeBtn.addEventListener('click', close);
-    cog.addEventListener('click', open);
-    cog.addEventListener('focus', showCog);
-    cog.addEventListener('blur', scheduleCogHide);
-    window.addEventListener('mousemove', showCog, { passive: true });
     overlay.addEventListener('click', onOverlayClick);
     window.addEventListener('keydown', onKeydown);
 
@@ -565,7 +511,7 @@ export function createTimelineDialog({
         destroyed = true;
         close();
         disconnectObservers();
-        hideCog();
+        cog.destroy();
         unsubscribeActiveDialog();
         if (typeof unsubscribeStatus === 'function') unsubscribeStatus();
         faceQueue?.destroy();
@@ -573,14 +519,9 @@ export function createTimelineDialog({
         sceneOutline.destroy();
         clockNotice.destroy();
         closeBtn.removeEventListener('click', close);
-        cog.removeEventListener('click', open);
-        cog.removeEventListener('focus', showCog);
-        cog.removeEventListener('blur', scheduleCogHide);
-        window.removeEventListener('mousemove', showCog);
         overlay.removeEventListener('click', onOverlayClick);
         window.removeEventListener('keydown', onKeydown);
         overlay.remove();
-        cog.remove();
     };
 
     return { open, close, destroy };

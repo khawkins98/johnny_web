@@ -14,27 +14,15 @@
  * See docs/screensaver-mode.md.
  */
 import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
-import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
+import { createUrlSyncService, SAVER_PARAM, type UrlSyncService } from '../state/url-sync.ts';
 
-const SAVER_PARAM = 'saver';
 export const POINTER_IDLE_MS = 3000;
-const OFF_VALUES = new Set(['0', 'off', 'false']);
-
-/** Does this address ask for saver mode? `?saver` and `?saver=1` do; `?saver=off` does not. */
-export const isSaverRequest = (search?: string | null): boolean => {
-    try {
-        const value = new URLSearchParams(search ?? '').get(SAVER_PARAM);
-        return value !== null && !OFF_VALUES.has(value.toLowerCase());
-    } catch {
-        return false;
-    }
-};
 
 /** The link to bookmark or drag to the desktop: this copy of the app, in saver mode. */
 export const saverLinkFor = ({ origin, pathname }: { origin: string; pathname: string }): string =>
     `${origin}${pathname}?${SAVER_PARAM}`;
 
-export interface SaverModeHandle {
+interface SaverModeHandle {
     readonly armed: boolean;
     destroy: () => void;
 }
@@ -45,7 +33,7 @@ export function setupSaverMode({
     doc = document,
     idleMs = POINTER_IDLE_MS,
     uiState = createJohnnyUIState(),
-    urlSync = createUrlSyncService({ win: win as unknown as UrlSyncWindowLike }),
+    urlSync = createUrlSyncService({ win }),
 }: {
     win?: Window;
     doc?: Document;

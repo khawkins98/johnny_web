@@ -29,7 +29,7 @@ interface WriteCounter {
 
 const counters = new WeakMap<object, WriteCounter>();
 
-export interface CanvasLike {
+interface CanvasLike {
     getContext: (type: '2d') => unknown;
 }
 

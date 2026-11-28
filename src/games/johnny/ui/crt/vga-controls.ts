@@ -1,8 +1,4 @@
-import {
-    createPreferencesStore,
-    getSharedPreferencesStore,
-    type PreferencesStore,
-} from '../../state/preferences-store.ts';
+import { resolveControlsPreferences, type PreferencesStore } from '../../state/preferences-store.ts';
 import { vgaDefaults, sanitizeVga, vgaRanges, type VgaNumericKey, type VgaSettings } from './vga-model.ts';
 import { readStored, type StorageLike } from './presets.ts';
 import type { LottesSettings } from './lottes.ts';
@@ -45,11 +41,7 @@ export function setupVgaControls(
         storage?: StorageLike | null;
     } = {},
 ): VgaControlsHandle {
-    const prefs =
-        preferences ??
-        (storage !== undefined
-            ? createPreferencesStore({ storage, migrateOnInit: false })
-            : getSharedPreferencesStore());
+    const prefs = resolveControlsPreferences({ preferences, storage });
     const isKnownKey = storageKey === 'jc-game-vga-v1' || storageKey === 'jc-lab-vga-v1';
     const adapter = prefs.asStorageAdapter();
     let state = sanitizeVga(

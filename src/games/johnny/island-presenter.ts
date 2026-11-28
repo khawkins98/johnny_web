@@ -6,11 +6,11 @@ import type { LoadedScrResource } from '../../dgds/resources/scr.ts';
 import type { DgdsGameConfig, DgdsRuntimeState, DgdsTitleState } from '../../dgds/scripting/runtime.ts';
 import type { GamePackageDefinition } from '../../bottle/game-package.ts';
 
-export interface SelectionWithTitleState {
+interface SelectionWithTitleState {
     readonly titleState?: DgdsTitleState | Record<string, unknown> | null;
 }
 
-export interface JohnnyIslandPresentationState {
+interface JohnnyIslandPresentationState {
     game: GamePackageDefinition | DgdsGameConfig;
     backgroundId: number;
     bkgScreen: LoadedScrResource | LoadedBmpResource | null;
@@ -34,8 +34,8 @@ export const createJohnnyIslandPresentationState = ({
     game: GamePackageDefinition | DgdsGameConfig;
     resourceProvider: ResourceProvider;
 }): JohnnyIslandPresentationState => {
-    const bg = (game as DgdsGameConfig).background;
-    const oceans = (bg as { oceans?: readonly string[] } | undefined)?.oceans ?? [];
+    const bg = game.background;
+    const oceans = bg?.oceans ?? [];
     return {
         game,
         backgroundId: 1,
