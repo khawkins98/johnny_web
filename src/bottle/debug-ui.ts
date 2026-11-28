@@ -827,7 +827,8 @@ export function setupDebugUI({
 
     const syncBufferedLogs = (): void => {
         if (!diagnostics.console || !resolvedLogSource) return;
-        for (const entry of resolvedLogSource.getEntries()) {
+        const entries = MAX_RENDERED_LOGS > 0 ? resolvedLogSource.getEntries().slice(-MAX_RENDERED_LOGS) : [];
+        for (const entry of entries) {
             appendLog(entry);
         }
     };

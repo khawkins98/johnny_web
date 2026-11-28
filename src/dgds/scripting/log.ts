@@ -38,17 +38,25 @@ export const isConsoleLogging = (): boolean => config.console;
 
 export const getTimestamp = (): string => new Date().toISOString().substring(11, 23);
 
+const safeStringifyFallback = (value: unknown): string => {
+    try {
+        return String(value);
+    } catch {
+        return typeof value === 'object' && value !== null ? '[unprintable object]' : '[unprintable value]';
+    }
+};
+
 export const formatLogArg = (value: unknown): string => {
     if (typeof value === 'string') return value;
     if (value instanceof Error) return `${value.name}: ${value.message}`;
     if (typeof value === 'object' && value !== null) {
         try {
-            return JSON.stringify(value);
+            return JSON.stringify(value) ?? safeStringifyFallback(value);
         } catch {
-            return String(value);
+            return safeStringifyFallback(value);
         }
     }
-    return String(value);
+    return safeStringifyFallback(value);
 };
 
 const emitEntry = (

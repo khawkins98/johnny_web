@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setLogging } from '../../scripting/log.ts';
+import { formatLogArg, setLogging } from '../../scripting/log.ts';
 import { debugLog, sceneLog, verboseLog } from '../../scripting/scripting-log.ts';
 import { createBrowserLogger, type BrowserLogEntry } from '../browser-logger.ts';
 
@@ -47,6 +47,41 @@ describe('browserLogger', () => {
         expect(entry.message).toContain('undefined');
         expect(entry.message).toContain('{"ok":true}');
         expect(entry.message).toContain('[object Object]');
+    });
+
+    it('never throws when formatting circular Object.create(null), BigInt null-prototype objects, or throwing toJSON/toString objects', () => {
+        const logger = createBrowserLogger({ forwardToConsole: false });
+
+        const circularNullProto = Object.create(null) as { self?: unknown };
+        circularNullProto.self = circularNullProto;
+
+        const bigIntNullProto = Object.create(null) as { count?: bigint };
+        bigIntNullProto.count = 9007199254740993n;
+
+        const poisonObject = {
+            toJSON() {
+                throw new Error('no json');
+            },
+            toString() {
+                throw new Error('no string');
+            },
+        };
+
+        const unprintableFn = Object.assign(() => {}, {
+            toString() {
+                throw new Error('no fn string');
+            },
+        });
+
+        expect(formatLogArg(circularNullProto)).toBe('[unprintable object]');
+        expect(formatLogArg(bigIntNullProto)).toBe('[unprintable object]');
+        expect(formatLogArg(poisonObject)).toBe('[unprintable object]');
+        expect(formatLogArg(unprintableFn)).toBe('[unprintable value]');
+
+        const entry = logger.warn(circularNullProto, bigIntNullProto, poisonObject, unprintableFn);
+        expect(entry.message).toBe(
+            '[unprintable object] [unprintable object] [unprintable object] [unprintable value]',
+        );
     });
 
     it('enforces bounded FIFO capacity and handles zero capacity', () => {

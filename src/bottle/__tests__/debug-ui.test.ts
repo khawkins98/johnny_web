@@ -736,6 +736,34 @@ describe('developer sequence controls', () => {
         expect(consoleArea.children).toHaveLength(0);
     });
 
+    it('does not evict or re-append existing DOM nodes on repeat open() when custom logSource holds > 500 entries', () => {
+        const logSource = createBrowserLogger({ maxEntries: 505, forwardToConsole: false });
+        for (let i = 1; i <= 505; i += 1) {
+            logSource.log(`entry-${i}`);
+        }
+
+        const handle = mountDebugUI({ logSource });
+        const consoleArea = document.querySelector('#debug-menu .debug-console') as HTMLElement;
+
+        handle.open();
+        expect(consoleArea.children).toHaveLength(500);
+        expect((consoleArea.firstElementChild as HTMLElement).innerText).toBe('entry-6');
+        expect((consoleArea.lastElementChild as HTMLElement).innerText).toBe('entry-505');
+
+        const firstNode = consoleArea.firstElementChild;
+        const lastNode = consoleArea.lastElementChild;
+        const appendChildSpy = vi.spyOn(consoleArea, 'appendChild');
+
+        handle.open();
+        diagnostics.setMode('verbose');
+        diagnostics.setMode('on');
+
+        expect(appendChildSpy).not.toHaveBeenCalled();
+        expect(consoleArea.children).toHaveLength(500);
+        expect(consoleArea.firstElementChild).toBe(firstNode);
+        expect(consoleArea.lastElementChild).toBe(lastNode);
+    });
+
     it('guards D shortcut against modifier keys and text inputs while allowing buttons and links', () => {
         mountDebugUI();
         const panel = document.querySelector('#debug-menu') as HTMLElement;

@@ -426,4 +426,61 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(debugHandle.destroy).toHaveBeenCalledOnce();
         expect(sceneFlowHandle.destroy).toHaveBeenCalledOnce();
     });
+
+    it('cleans up debugUI and sceneFlow in finally when setupSettingsUI or setupSceneFlowUI throws during initialization', async () => {
+        const { mountTargets } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        let debugDestroySpy: ReturnType<typeof vi.spyOn> | undefined;
+        const sceneFlowHandle = {
+            open: vi.fn(),
+            destroy: vi.fn(),
+        };
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                setupDebugUI: (options) => {
+                    const handle = setupDebugUI(options);
+                    debugDestroySpy = vi.spyOn(handle, 'destroy');
+                    return handle;
+                },
+                setupSceneFlowUI: () => sceneFlowHandle,
+                setupSettingsUI: () => {
+                    throw new Error('settings init failed');
+                },
+            }),
+        ).rejects.toThrow('settings init failed');
+
+        expect(debugDestroySpy).toHaveBeenCalledOnce();
+        expect(sceneFlowHandle.destroy).toHaveBeenCalledOnce();
+        expect(document.querySelector('#debug-menu')).toBeNull();
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                setupDebugUI: (options) => {
+                    const handle = setupDebugUI(options);
+                    debugDestroySpy = vi.spyOn(handle, 'destroy');
+                    return handle;
+                },
+                setupSceneFlowUI: () => {
+                    throw new Error('sceneFlow init failed');
+                },
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).rejects.toThrow('sceneFlow init failed');
+
+        expect(debugDestroySpy).toHaveBeenCalledOnce();
+        expect(document.querySelector('#debug-menu')).toBeNull();
+    });
 });

@@ -304,6 +304,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
     });
     let enhancedUI: { destroy: () => void } | null = null;
+    let debugUI: DebugUIHandle | null = null;
+    let sceneFlow: BrowserSceneFlowHandle | null = null;
     const session = createBottleSessionController<DebugSequenceSelection>({ stopRuntime: stopProcess });
     const debugRuns = createDebugRunCoordinator({
         sequenceTools: debugSequence,
@@ -319,46 +321,46 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
               subscribeStatus: (listener) => debugRuns.subscribeStatus(listener),
           }
         : debugSequence;
-    const debugUI =
-        setupDebugUI({
-            themes: debugThemes,
-            sequenceTools,
-            resourceProvider,
-            storage: resolvedStorage,
-            onStageHashChange: resolvedOnStageHashChange,
-            initialStageHash: resolvedInitialStageHash,
-            dayCount: game.debug?.dayCount,
-            scriptExtensions: game.debug?.scriptExtensions,
-            debugStoryDayKey,
-            session,
-            onDebugAdapterReady,
-        }) ?? null;
-    // "How it works": a live view of the CURRENT gag's authored scene flow.
-    // Uses the same resourceProvider the runtime itself resolves ADS/TTM
-    // entries through, and the same sequenceTools (story controller) the
-    // debug panel tracks the running gag with.
-    const sceneFlow = setupSceneFlowUI({
-        resolveEntry: (name) => resourceProvider.resolve(name),
-        sequenceTools,
-    });
-    const settings = setupSettingsUI({
-        getAudioManager: () => audioManager,
-        onRestart: () => {
-            if (debugRuns) debugRuns.reset();
-            else {
-                audioManager?.stopAll?.();
-                stopProcess('restart');
-            }
-        },
-        storyController: debugSequence,
-        ...(debugUI ? { onOpenDebugPanel: () => debugUI.open() } : {}),
-    });
-
     const canvasEl = mountTargets.canvas;
     const context = canvasEl.getContext('2d')!;
     // Only the first arrival can skip the title screen; "Return to title" always shows it.
     let autoStartPending = true;
     try {
+        debugUI =
+            setupDebugUI({
+                themes: debugThemes,
+                sequenceTools,
+                resourceProvider,
+                storage: resolvedStorage,
+                onStageHashChange: resolvedOnStageHashChange,
+                initialStageHash: resolvedInitialStageHash,
+                dayCount: game.debug?.dayCount,
+                scriptExtensions: game.debug?.scriptExtensions,
+                debugStoryDayKey,
+                session,
+                onDebugAdapterReady,
+            }) ?? null;
+        // "How it works": a live view of the CURRENT gag's authored scene flow.
+        // Uses the same resourceProvider the runtime itself resolves ADS/TTM
+        // entries through, and the same sequenceTools (story controller) the
+        // debug panel tracks the running gag with.
+        sceneFlow = setupSceneFlowUI({
+            resolveEntry: (name) => resourceProvider.resolve(name),
+            sequenceTools,
+        });
+        const settings = setupSettingsUI({
+            getAudioManager: () => audioManager,
+            onRestart: () => {
+                if (debugRuns) debugRuns.reset();
+                else {
+                    audioManager?.stopAll?.();
+                    stopProcess('restart');
+                }
+            },
+            storyController: debugSequence,
+            ...(debugUI ? { onOpenDebugPanel: () => debugUI?.open() } : {}),
+        });
+
         while (true) {
             context.clearRect(0, 0, 640, 480);
             mainContext.clearRect(0, 0, 640, 480);
@@ -567,7 +569,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         enhancedUI?.destroy();
         enhancedUI = null;
         debugUI?.destroy();
+        debugUI = null;
         sceneFlow?.destroy?.();
+        sceneFlow = null;
     }
 };
 
