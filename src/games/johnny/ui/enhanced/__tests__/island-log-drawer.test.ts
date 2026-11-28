@@ -93,13 +93,14 @@ describe('island-log-drawer', () => {
             band: 'midday',
             lowTide: true,
             active: { script: 'POSE', tagId: 2 },
-            current: 0,
+            current: 1,
             total: 3,
         });
         drawer.render({ day: 4, band: TIDE_BANDS[1], playbackRate: 2, watching: 125 });
         expect(document.getElementById('jc-log-day')!.textContent).toBe('Day 4 of 11');
         expect(document.getElementById('jc-log-weather')!.textContent).toContain('Low tide');
         expect(document.getElementById('jc-current-gag')!.textContent).toBe('A moment on the island');
+        expect(document.getElementById('jc-visit-count')!.textContent).toBe('1 / 3');
         expect(document.getElementById('jc-watch-time')!.textContent).toBe('02:05');
         expect(document.getElementById('jc-live-speed')!.textContent).toBe('2×');
         expect(document.getElementById('jc-days-seen')!.textContent).toBe('2 / 11');
@@ -111,18 +112,19 @@ describe('island-log-drawer', () => {
         expect(day1Mark.classList.contains('is-current')).toBe(false);
         expect(day1Mark.classList.contains('is-visited')).toBe(true);
 
-        // Resolved ADS description
+        // Resolved ADS description (1-based current: 2 -> '2 / 4')
         notify({
             storyDay: 4,
             band: 'night',
             lowTide: false,
             active: { script: 'FISHING.ADS', tagId: 1 },
-            current: 1,
+            current: 2,
             total: 4,
         });
         drawer.render({ day: 4, band: TIDE_BANDS[2], playbackRate: 1, watching: 0 });
         expect(document.getElementById('jc-current-gag')!.textContent).toBe('Reeling in a boot');
         expect(document.getElementById('jc-log-weather')!.textContent).toContain('High tide');
+        expect(document.getElementById('jc-visit-count')!.textContent).toBe('2 / 4');
         const progress = document.getElementById('jc-visit-progress') as HTMLProgressElement;
         expect(progress.max).toBe(4);
         expect(progress.value).toBe(2);
@@ -130,7 +132,7 @@ describe('island-log-drawer', () => {
         // Missing description strips .ADS; thrown resolveEntry keeps script name
         notify({ storyDay: 4, active: { script: 'UNKNOWN.ADS', tagId: 9 }, preview: true, current: 1, total: 1 });
         expect(document.getElementById('jc-current-gag')!.textContent).toBe('UNKNOWN · 9');
-        notify({ storyDay: 4, active: { script: 'THROWING.ADS', tagId: 7 }, current: 0, total: 2 });
+        notify({ storyDay: 4, active: { script: 'THROWING.ADS', tagId: 7 }, current: 1, total: 2 });
         expect(document.getElementById('jc-current-gag')!.textContent).toBe('THROWING.ADS · 7');
 
         drawer.destroy();
@@ -214,5 +216,35 @@ describe('island-log-drawer', () => {
         expect(unsubscribe).toHaveBeenCalledOnce();
         expect(document.getElementById('jc-log')).toBeNull();
         expect(() => drawer.destroy()).not.toThrow();
+    });
+
+    it('renders 1-based #jc-visit-count cleanly and treats post-destroy imperative calls as no-ops', () => {
+        const onOpenChange = vi.fn();
+        const { drawer, notify } = mountDrawer({ onOpenChange });
+        const countEl = document.getElementById('jc-visit-count')!;
+        const progressEl = document.getElementById('jc-visit-progress') as HTMLProgressElement;
+
+        // First gag (1-based current: 1) renders '1 / 18', not '2 / 18'
+        notify({ storyDay: 1, active: { script: 'FISHING.ADS', tagId: 1 }, current: 1, total: 18 });
+        expect(countEl.textContent).toBe('1 / 18');
+        expect(progressEl.value).toBe(1);
+        expect(progressEl.max).toBe(18);
+
+        // Queued state (current: 0) and out-of-range clamping
+        notify({ storyDay: 1, active: null, current: 0, total: 18 });
+        expect(countEl.textContent).toBe('0 / 18');
+        notify({ storyDay: 1, active: { script: 'FISHING.ADS', tagId: 1 }, current: 99, total: 18 });
+        expect(countEl.textContent).toBe('18 / 18');
+        notify({ storyDay: 1, active: null, current: 0, total: 0 });
+        expect(countEl.textContent).toBe('—');
+        expect(progressEl.value).toBe(0);
+
+        drawer.destroy();
+        onOpenChange.mockClear();
+        drawer.setOpen(true);
+        drawer.syncVisibility(true);
+        drawer.render({ day: 2, band: TIDE_BANDS[0], playbackRate: 4, watching: 10 });
+        expect(onOpenChange).not.toHaveBeenCalled();
+        expect(drawer.isOpen()).toBe(false);
     });
 });

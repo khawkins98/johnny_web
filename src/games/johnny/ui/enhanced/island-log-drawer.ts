@@ -217,12 +217,14 @@ export function createIslandLogDrawer({
     }
 
     function setOpen(value: boolean): void {
+        if (destroyed) return;
         railOpen = value;
         rail.hidden = !value || !isHudVisible();
         onOpenChange?.(value);
     }
 
     function syncVisibility(hudVisible: boolean): void {
+        if (destroyed) return;
         rail.hidden = !hudVisible || !railOpen;
     }
 
@@ -238,7 +240,8 @@ export function createIslandLogDrawer({
         watching: number;
     }): void {
         if (destroyed) return;
-        const current = Math.min(status?.total || 1, (status?.current ?? -1) + (status?.preview ? 0 : 1));
+        const total = status?.total ?? 0;
+        const current = total > 0 ? Math.max(0, Math.min(total, status?.current ?? 0)) : 0;
         logDayEl.textContent = `Day ${day} of 11`;
         logWeatherEl.textContent = `${band?.label || 'Island time'}${status?.lowTide != null ? ' · ' + (status.lowTide ? 'Low tide' : 'High tide') : ''}`;
         for (const mark of dayMarks) {
@@ -252,9 +255,9 @@ export function createIslandLogDrawer({
         watchTimeEl.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
         currentGagEl.textContent = gagName(status?.active);
         visitLabelEl.textContent = status?.preview ? 'Gag preview' : 'Current visit';
-        visitCountEl.textContent = status?.total ? `${Math.max(0, current)} / ${status.total}` : '—';
-        visitProgressEl.max = status?.total || 1;
-        visitProgressEl.value = Math.max(0, current);
+        visitCountEl.textContent = total > 0 ? `${current} / ${total}` : '—';
+        visitProgressEl.max = total || 1;
+        visitProgressEl.value = current;
     }
 
     function storyChanged(next: DebugSequenceStatus | null): void {

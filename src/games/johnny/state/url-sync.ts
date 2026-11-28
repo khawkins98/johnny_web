@@ -85,7 +85,7 @@ export function createUrlSyncService({
     };
 
     const consumeResetParam = (): boolean => {
-        if (!win) return false;
+        if (destroyed || !win) return false;
         const url = parseWindowUrl(win);
         if (!url || !url.searchParams.has(RESET_PARAM)) return false;
         url.searchParams.delete(RESET_PARAM);
@@ -104,7 +104,7 @@ export function createUrlSyncService({
     };
 
     const setSaverParam = (enabled: boolean): void => {
-        if (!win) return;
+        if (destroyed || !win) return;
         const url = parseWindowUrl(win);
         if (!url) return;
         const current = url.searchParams.get(SAVER_PARAM);
@@ -123,7 +123,7 @@ export function createUrlSyncService({
     const getStageHash = (): string => win?.location.hash ?? '';
 
     const setStageHash = (hash: string): void => {
-        if (!hash) return;
+        if (destroyed || !hash) return;
         const normalized = hash.startsWith('#') ? hash : `#${hash}`;
         if (!win) {
             lastWrittenHash = normalized;

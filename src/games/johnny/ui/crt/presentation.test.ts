@@ -199,3 +199,29 @@ it('reports inactive when disposed while a look is showing', () => {
     other.dispose();
     expect(active.mock.calls.flat()).toEqual([true, false]);
 });
+
+it('ignores update() and setResample() calls after dispose()', () => {
+    const active = vi.fn();
+    const status = vi.fn();
+    const disposedCtrl = createCrtPresentation({
+        root: document.getElementById('root'),
+        onActiveChange: active,
+        onStatus: status,
+    });
+    disposedCtrl.update(true, settings);
+    disposedCtrl.dispose();
+    active.mockClear();
+    status.mockClear();
+    (gpu.draw as ReturnType<typeof vi.fn>).mockClear();
+
+    disposedCtrl.update(true, { model: 'creative', bypass: false });
+    disposedCtrl.update(false, settings);
+    disposedCtrl.setResample(true);
+    frames();
+
+    expect(document.getElementById('johnny-crt-output')).toBeNull();
+    expect(document.getElementById('root')?.classList.contains('jc-crt-active')).toBe(false);
+    expect(active).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
+    expect(gpu.draw).not.toHaveBeenCalled();
+});

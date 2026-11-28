@@ -194,4 +194,62 @@ describe('tscomp archive unpacker', () => {
         });
         expect(new Uint8Array(strictOut['RESOURCE.001']!)).toEqual(resPlain);
     });
+
+    it('rejects oversized FAT12 fileSize before allocating, trims NUL-padded 8.3 names, skips ZIP metadata, and rejects malformed TSComp trailers', async () => {
+        // 1. Oversized fileSize (0xFFFFFFFF) rejected before allocation
+        const forgedIma = buildSyntheticFat12Image([
+            { name8: 'FORGED', ext3: 'DAT', clusters: [2], data: new Uint8Array([1, 2, 3]) },
+        ]);
+        const forgedDir = forgedIma.subarray(9728, 16896);
+        forgedDir[28] = 0xff;
+        forgedDir[29] = 0xff;
+        forgedDir[30] = 0xff;
+        forgedDir[31] = 0xff;
+        expect(() => extractFromFat12(forgedIma, ['FORGED.DAT'])).toThrow(/exceeds image data capacity/i);
+
+        // 2. NUL-padded 8.3 filename trims \0 as well as spaces
+        const nulPayload = new TextEncoder().encode('NUL-PADDED-CONTENT');
+        const nulIma = buildSyntheticFat12Image([{ name8: 'TEST', ext3: 'MAP', clusters: [2], data: nulPayload }]);
+        const nulDir = nulIma.subarray(9728, 16896);
+        for (let i = 4; i < 8; i++) nulDir[i] = 0x00;
+        expect(extractFromFat12(nulIma, ['TEST.MAP'])['TEST.MAP']).toEqual(nulPayload);
+
+        // 3. Skip ZIP directory entries and AppleDouble __MACOSX / ._ entries
+        const mapBytes = new TextEncoder().encode('MAP-OK');
+        const scrPlain = new TextEncoder().encode('SCR-AUDIO-DATA '.repeat(30));
+        const resPlain = new TextEncoder().encode('RES-ARCHIVE-DATA '.repeat(30));
+        const realIma = buildSyntheticFat12Image([
+            { name8: 'RESOURCE', ext3: 'MAP', clusters: [2], data: mapBytes },
+            { name8: 'SCRANTIC', ext3: 'SC$', clusters: [4], data: buildTscompEntry('SCRANTIC.SCR', scrPlain) },
+            { name8: 'RESOURCE', ext3: '00$', clusters: [6], data: buildTscompEntry('RESOURCE.001', resPlain) },
+        ]);
+        const macZip = zipSync({
+            'floppy.ima/': new Uint8Array(0),
+            '__MACOSX/._JOHNNY.IMA': new Uint8Array(212),
+            'sub/._JOHNNY.IMA': new Uint8Array(212),
+            'JOHNNY.IMA': realIma,
+        });
+        const extractedMac = await extractTscompArchive(macZip, 'mac.zip', {
+            strictHash: false,
+            rawEntries: ['RESOURCE.MAP'],
+            compressedEntries: [
+                { archiveName: 'SCRANTIC.SC$', outputName: 'SCRANTIC.SCR' },
+                { archiveName: 'RESOURCE.00$', outputName: 'RESOURCE.001' },
+            ],
+        });
+        expect(new Uint8Array(extractedMac['RESOURCE.MAP']!)).toEqual(mapBytes);
+
+        // 4. Reject missing TSComp filename NUL terminator & 0-byte compressed payload
+        const validTscomp = buildTscompEntry('TEST.BIN', new TextEncoder().encode('payload '.repeat(10)));
+        const badTerminator = validTscomp.slice();
+        badTerminator[29 + 'TEST.BIN'.length] = 0x41;
+        expect(() => decompressTscomp(badTerminator)).toThrow(/null terminator/i);
+
+        const emptyBody = new Uint8Array(29 + 'TEST.BIN'.length + 1);
+        emptyBody.set([0x65, 0x5d, 0x13, 0x8c], 0);
+        emptyBody[28] = 'TEST.BIN'.length;
+        for (let i = 0; i < 'TEST.BIN'.length; i++) emptyBody[29 + i] = 'TEST.BIN'.charCodeAt(i);
+        emptyBody[29 + 'TEST.BIN'.length] = 0;
+        expect(() => decompressTscomp(emptyBody)).toThrow(/missing compressed payload/i);
+    });
 });

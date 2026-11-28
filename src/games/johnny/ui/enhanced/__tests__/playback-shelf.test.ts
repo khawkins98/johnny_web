@@ -227,6 +227,25 @@ describe('playback-shelf', () => {
         vi.advanceTimersByTime(2000);
         expect(onRefreshLayout).not.toHaveBeenCalled();
 
+        // Post-destroy imperative handle calls are no-ops
+        shelf.setHudVisible(true);
+        shelf.setShelfReceded(true);
+        shelf.setShelfPeek(true);
+        shelf.toggleShelf();
+        shelf.setFullView(true);
+        shelf.toggleFullView();
+        shelf.syncRestoreBar();
+        shelf.updateLogButtonState(true, true);
+        shelf.focusLogButton();
+        shelf.focusShelfHandle();
+        shelf.cycleSpeed();
+        shelf.announce('after destroy');
+        shelf.renderStatus({ day: 5, bandLabel: 'Night', playbackRate: 4, muted: true });
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(onRefreshLayout).not.toHaveBeenCalled();
+
         expect(() => shelf.destroy()).not.toThrow();
     });
 });

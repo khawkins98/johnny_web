@@ -90,6 +90,8 @@ describe('F6: Timeline, Island Map, Stepper & Offscreen Preview', () => {
             const browser = await trackSession('f6-t1-02');
             await bootToLivePlayback(browser);
 
+            await browser.press('Space'); // Pause so short synthetic 1-gag preview stays visible for clock-notice check
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             await browser.press('t');
             await browser.waitForFn("document.querySelectorAll('button.island-map-place[data-place]').length === 16");
 

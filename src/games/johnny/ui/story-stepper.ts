@@ -42,6 +42,7 @@ function cardButton({
     label,
     onClick,
     priority = false,
+    onObserver,
 }: {
     gag: DescribedGag;
     name: string;
@@ -52,6 +53,7 @@ function cardButton({
     label: string;
     onClick?: ((event: MouseEvent) => void) | null;
     priority?: boolean;
+    onObserver?: ((observer: { disconnect: () => void }) => void) | null;
 }): HTMLElement {
     const button = document.createElement(onClick ? 'button' : 'div');
     if (onClick) {
@@ -115,6 +117,7 @@ function cardButton({
             { rootMargin: '200px' },
         );
         observer.observe(button);
+        onObserver?.(observer);
     }
     // Repaint if the browser resolves a delayed system-font fallback.
     document.fonts?.ready?.then(paint).catch(() => {});
@@ -144,6 +147,7 @@ export interface StoryStepperOptions {
     onLive: () => void;
     onGoBack?: (() => void) | null;
     onPlayGag?: ((gag: GagFactsResult<GagRef>, day: number, band: string) => boolean | void) | null;
+    onObserver?: ((observer: { disconnect: () => void }) => void) | null;
     conditions?: string;
 }
 
@@ -163,6 +167,7 @@ export function renderStoryStepper(
         onLive,
         onGoBack = null,
         onPlayGag = null,
+        onObserver = null,
         conditions = '',
     }: StoryStepperOptions,
 ): HTMLElement {
@@ -271,7 +276,8 @@ export function renderStoryStepper(
             onPlay: onPlayGag
                 ? (gag, day) => onPlayGag(gag, day, bandForGag(gag, filter?.id ?? live.band, live.band))
                 : null,
-            makeCard: (options) => cardButton({ ...options, faces }),
+            onObserver,
+            makeCard: (options) => cardButton({ ...options, faces, onObserver }),
         });
         return root;
     }

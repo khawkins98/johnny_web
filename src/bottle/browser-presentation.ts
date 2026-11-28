@@ -333,9 +333,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     // visible source pixel and keeping native 640×480 buffers for live playback.
     const titleBounds = titleArtworkBounds(title);
     let audioManager: BrowserAudioManager | null = null;
-    browserPlayback.subscribe(({ paused }) => {
-        void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
-    });
+    let unsubscribePlayback: (() => void) | null = null;
+    const gestureAbort = new AbortController();
     let enhancedUI: { destroy: () => void } | null = null;
     let debugUI: DebugUIHandle | null = null;
     let sceneFlow: BrowserSceneFlowHandle | null = null;
@@ -360,6 +359,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     // Only the first arrival can skip the title screen; "Return to title" always shows it.
     let autoStartPending = true;
     try {
+        unsubscribePlayback = browserPlayback.subscribe(({ paused }) => {
+            void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
+        });
         debugUI =
             setupDebugUI({
                 themes: debugThemes,
@@ -425,6 +427,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 archiveBuffer: sndBuf,
                 baseUrl: base,
                 autoStart: autoStartPending && Boolean(autoStart()),
+                signal: gestureAbort.signal,
             });
             autoStartPending = false;
             audioManager = start.audioManager;
@@ -600,6 +603,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             notifyPlayback?.(false);
         }
     } finally {
+        unsubscribePlayback?.();
+        unsubscribePlayback = null;
+        gestureAbort.abort();
         enhancedUI?.destroy();
         enhancedUI = null;
         settings?.destroy?.();
@@ -641,6 +647,7 @@ export interface WaitForStartOptions {
     archiveBuffer?: ArrayBuffer | null;
     baseUrl?: string;
     autoStart?: boolean;
+    signal?: AbortSignal;
 }
 
 /**
@@ -665,6 +672,7 @@ export function waitForStart({
     archiveBuffer,
     baseUrl,
     autoStart = false,
+    signal,
 }: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager | null }> {
     const resolvedStorage = storage ?? mountTargets?.storage ?? null;
     const soundEnabled =
@@ -704,7 +712,7 @@ export function waitForStart({
         };
         if (autoStart) {
             const audioManager = audioManagerForStart();
-            resumeAudioOnFirstGesture(audioManager);
+            resumeAudioOnFirstGesture(audioManager, signal);
             notifyOverlay?.('none');
             notifyPlayback?.(true);
             resolve({ audioManager });
@@ -757,12 +765,14 @@ export function waitForStart({
  * as an interaction, and the resume it asks for is left waiting. So keep listening until
  * the context has really started.
  */
-function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null): void {
-    if (audioManager?.context?.state !== 'suspended') return;
+function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, signal?: AbortSignal): void {
+    if (signal?.aborted || audioManager?.context?.state !== 'suspended') return;
+    const listenerAbort = new AbortController();
     const stopListening = () => {
-        window.removeEventListener('pointerdown', resume, true);
-        window.removeEventListener('keydown', resume, true);
+        signal?.removeEventListener('abort', stopListening);
+        listenerAbort.abort();
     };
+    signal?.addEventListener('abort', stopListening, { once: true });
     const settle = () => {
         if (audioManager.context!.state !== 'suspended') stopListening();
     };
@@ -771,8 +781,8 @@ function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null): vo
         audioManager.stopAll?.();
         Promise.resolve(audioManager.context!.resume?.()).then(settle, () => {});
     };
-    window.addEventListener('pointerdown', resume, true);
-    window.addEventListener('keydown', resume, true);
+    window.addEventListener('pointerdown', resume, { capture: true, signal: listenerAbort.signal });
+    window.addEventListener('keydown', resume, { capture: true, signal: listenerAbort.signal });
 }
 
 const wiredDropCards = new WeakMap<HTMLElement, AbortController>();

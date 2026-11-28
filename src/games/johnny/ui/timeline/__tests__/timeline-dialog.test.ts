@@ -304,4 +304,139 @@ describe('timeline-dialog', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
         expect(uiState.getState().activeDialog).toBe('none');
     });
+
+    it('does not steal focus on destroy() while open', () => {
+        const { dialog } = createDialog();
+        const bgBtn = document.getElementById('bg-btn') as HTMLButtonElement;
+        const otherTarget = document.createElement('button');
+        document.body.appendChild(otherTarget);
+
+        bgBtn.focus();
+        dialog.open();
+        otherTarget.focus();
+
+        dialog.destroy();
+        expect(document.activeElement).toBe(otherTarget);
+    });
+
+    it('preserves focus on outline and play buttons across live redraws and disconnects observers on redraw/destroy', () => {
+        const resizeDisconnects: Array<ReturnType<typeof vi.fn>> = [];
+        const intersectionDisconnects: Array<ReturnType<typeof vi.fn>> = [];
+        class MockResizeObserver {
+            observe = vi.fn();
+            unobserve = vi.fn();
+            disconnect = vi.fn();
+            constructor() {
+                resizeDisconnects.push(this.disconnect);
+            }
+        }
+        class MockIntersectionObserver {
+            observe = vi.fn();
+            unobserve = vi.fn();
+            disconnect = vi.fn();
+            constructor() {
+                intersectionDisconnects.push(this.disconnect);
+            }
+        }
+        vi.stubGlobal('ResizeObserver', MockResizeObserver);
+        vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
+
+        let notify!: (status: Record<string, unknown> | null) => void;
+        const statusValue = {
+            storyDay: 1,
+            band: null,
+            lowTide: false,
+            tidePhase: 2,
+            active: { script: 'ACTIVITY.ADS', tagId: 1 },
+            current: 1,
+            total: 4,
+        };
+        const maryAds = {
+            resources: [{ id: 2, name: 'MARY.TTM' }],
+            scenes: [
+                {
+                    tagId: { id: 1, description: 'Mary arrives' },
+                    script: [
+                        { line: 'IF_NOT_PLAYED 2 1', params: [2, 1], indent: 0, opcode: 0x1330 },
+                        { line: 'ADD_SCENE 2 1 0 1', params: [2, 1, 0, 1], indent: 1, opcode: 0x2005 },
+                        { line: 'ADD_SCENE 2 2 0 1', params: [2, 2, 0, 1], indent: 1, opcode: 0x2005 },
+                        { line: 'END_IF', params: [], indent: 0, opcode: 0xfff0 },
+                        { line: 'END_SCENE_BRANCH', params: [], indent: 0, opcode: 0x1510 },
+                        { line: 'END', params: [], indent: 0, opcode: 0xffff },
+                    ],
+                },
+            ],
+        };
+        const maryTtm = {
+            tags: [
+                { id: 1, description: 'first beat' },
+                { id: 2, description: 'second beat' },
+            ],
+        };
+
+        try {
+            const { dialog } = createDialog({
+                resolveEntry: (name) => (name === 'MARY.ADS' ? maryAds : name === 'MARY.TTM' ? maryTtm : null),
+                sequenceTools: {
+                    status: () => statusValue,
+                    startRun: vi.fn(),
+                    subscribeStatus: (fn) => {
+                        notify = fn as (status: Record<string, unknown> | null) => void;
+                        fn(statusValue);
+                        return vi.fn();
+                    },
+                },
+            });
+
+            dialog.open();
+            const initialResizeCount = resizeDisconnects.length;
+            const initialIntersectionCount = intersectionDisconnects.length;
+            expect(initialResizeCount).toBeGreaterThan(0);
+
+            (document.querySelector('button.island-map-day[data-focus="day:5"]') as HTMLButtonElement).click();
+            // Redraw disconnected prior map observers
+            expect(resizeDisconnects.slice(0, initialResizeCount).every((fn) => fn.mock.calls.length > 0)).toBe(true);
+            if (initialIntersectionCount > 0) {
+                expect(
+                    intersectionDisconnects.slice(0, initialIntersectionCount).every((fn) => fn.mock.calls.length > 0),
+                ).toBe(true);
+            }
+
+            (document.querySelector('button[data-focus="day-detail"]') as HTMLButtonElement).click();
+            const outlineBtn = document.querySelector<HTMLButtonElement>(
+                '.scene-flow-targets button[data-focus="outline:2:2"]',
+            )!;
+            expect(outlineBtn).not.toBeNull();
+            outlineBtn.focus();
+            expect(document.activeElement).toBe(outlineBtn);
+
+            // Live status update triggers redraw -> focus stays on the recreated outline:2:2 button
+            notify({ ...statusValue, current: 2 });
+            const rebuiltOutlineBtn = document.querySelector<HTMLButtonElement>(
+                '.scene-flow-targets button[data-focus="outline:2:2"]',
+            )!;
+            expect(rebuiltOutlineBtn).not.toBe(outlineBtn);
+            expect(document.activeElement).toBe(rebuiltOutlineBtn);
+
+            // Focus outline-play button -> live redraw preserves focus on outline-play
+            const playBtn = document.querySelector<HTMLButtonElement>('.scene-flow-play-button')!;
+            expect(playBtn.dataset.focus).toBe('outline-play');
+            playBtn.focus();
+            notify({ ...statusValue, current: 3 });
+            const rebuiltPlayBtn = document.querySelector<HTMLButtonElement>('.scene-flow-play-button')!;
+            expect(rebuiltPlayBtn).not.toBe(playBtn);
+            expect(document.activeElement).toBe(rebuiltPlayBtn);
+
+            // Returning to map and destroying disconnects all remaining observers
+            (document.querySelector('button[data-focus="back"]') as HTMLButtonElement).click();
+            const beforeDestroyResizeCount = resizeDisconnects.length;
+            dialog.destroy();
+            expect(resizeDisconnects.slice(0, beforeDestroyResizeCount).every((fn) => fn.mock.calls.length > 0)).toBe(
+                true,
+            );
+            expect(intersectionDisconnects.every((fn) => fn.mock.calls.length > 0)).toBe(true);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

@@ -240,4 +240,17 @@ describe('UrlSyncService', () => {
         mock.emitHashChange();
         expect(heard).toEqual(['#stage=NEW.ADS:1']);
     });
+
+    it('treats consumeResetParam, setSaverParam, and setStageHash as no-ops after destroy()', () => {
+        const mock = createMockWindow('https://example.org/app/?reset=1&saver=1#stage=ACTIVITY.ADS:1');
+        const service = createUrlSyncService({ win: mock.win });
+        service.destroy();
+
+        expect(service.consumeResetParam()).toBe(false);
+        service.setSaverParam(false);
+        service.setStageHash('#stage=FISHING.ADS:2');
+        expect(mock.replaceCalls).toEqual([]);
+        expect(mock.win.location.hash).toBe('#stage=ACTIVITY.ADS:1');
+        expect(mock.win.location.search).toBe('?reset=1&saver=1');
+    });
 });

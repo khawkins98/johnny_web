@@ -114,6 +114,7 @@ export function createTvCabinet({
     };
 
     const dismissTvTab = (): void => {
+        if (destroyed) return;
         preferences.set(TV_TAB_SETTING_KEY, 'hidden');
         uiState.setTvTab('hidden');
         applyTvTabDetail('hidden');
@@ -148,6 +149,7 @@ export function createTvCabinet({
     };
 
     const togglePause = (): void => {
+        if (destroyed) return;
         browserPlayback.setPaused(!browserPlayback.paused);
         if (onPlaybackChange) {
             onPlaybackChange();
@@ -210,6 +212,7 @@ export function createTvCabinet({
         positionScreenOverlays,
         togglePause,
         setCabinetInert: (inert: boolean) => {
+            if (destroyed) return;
             cabinet.inert = inert;
         },
         render,

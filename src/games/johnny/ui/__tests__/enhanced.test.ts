@@ -133,7 +133,7 @@ describe('playback toolbar and captain’s log', () => {
         c.notify(state);
         c.notify({ ...state, current: 3 });
         expect(document.getElementById('jc-gags-seen')!.textContent).toMatch(/^1 \/ /);
-        expect(document.getElementById('jc-visit-count')!.textContent).toBe('4 / 5');
+        expect(document.getElementById('jc-visit-count')!.textContent).toBe('3 / 5');
         c.notify({ ...state, active: { script: 'POSE', tagId: 0 }, current: 1, total: 1, preview: true });
         expect(document.getElementById('jc-gags-seen')!.textContent).toMatch(/^1 \/ /);
         expect(document.getElementById('jc-visit-label')!.textContent).toBe('Gag preview');
@@ -156,6 +156,28 @@ describe('playback toolbar and captain’s log', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         expect(document.getElementById('jc-log')!.hidden).toBe(true);
         ui.destroy();
+    });
+    it('does not mark keyboard input when keydown occurs while a modal dialog is active', () => {
+        vi.useFakeTimers();
+        localStorage.setItem(SHELF_SETTING_KEY, 'receded');
+        const uiState = createJohnnyUIState();
+        const ui = setupEnhancedUI({ uiState });
+        try {
+            // Pointer down clears keyboardInput; keydown while modal open must NOT re-arm it.
+            document.dispatchEvent(new Event('pointerdown'));
+            uiState.setActiveDialog('settings');
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+            uiState.setActiveDialog('none');
+
+            document.getElementById('jc-deck-speed')!.focus();
+            expect(ui.hud.classList.contains('is-shelf-peeking')).toBe(true);
+            vi.advanceTimersByTime(700);
+            expect(ui.hud.classList.contains('is-shelf-peeking')).toBe(false);
+        } finally {
+            ui.destroy();
+            localStorage.removeItem(SHELF_SETTING_KEY);
+            vi.useRealTimers();
+        }
     });
 });
 

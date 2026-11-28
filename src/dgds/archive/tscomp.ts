@@ -137,6 +137,10 @@ const readClusterChain = (
     name: string,
 ): Uint8Array => {
     if (fileSize === 0) return new Uint8Array(0);
+    const maxPayloadBytes = Math.max(0, ima.length - layout.dataOffset);
+    if (fileSize < 0 || fileSize > maxPayloadBytes) {
+        throw new Error(`FAT12 file size ${fileSize} exceeds image data capacity (${maxPayloadBytes}) for ${name}`);
+    }
     if (startCluster < 2) {
         throw new Error(`Invalid FAT12 start cluster ${startCluster} for ${name}`);
     }
@@ -200,7 +204,9 @@ export const extractFromFat12 = (
         for (let j = 0; j < 8; j++) name += String.fromCharCode(ima[entryOffset + j] ?? 0);
         let ext = '';
         for (let j = 0; j < 3; j++) ext += String.fromCharCode(ima[entryOffset + 8 + j] ?? 0);
-        const fullName = ext.trim() ? `${name.trim()}.${ext.trim()}` : name.trim();
+        const cleanName = name.replace(/[\s\0]+$/g, '').replace(/^[\s\0]+/g, '');
+        const cleanExt = ext.replace(/[\s\0]+$/g, '').replace(/^[\s\0]+/g, '');
+        const fullName = cleanExt ? `${cleanName}.${cleanExt}` : cleanName;
         const normalized = fullName.toUpperCase();
 
         if (wanted && !wanted.has(normalized)) continue;
@@ -234,9 +240,16 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
         throw new Error('Invalid TSComp archive: invalid magic');
     }
     const nameLen = bytes[28] ?? 0;
-    const dataStart = 29 + nameLen + 1;
+    const nulOffset = 29 + nameLen;
+    const dataStart = nulOffset + 1;
     if (dataStart > bytes.length) {
         throw new Error('Invalid TSComp archive: filename exceeds buffer length');
+    }
+    if (bytes[nulOffset] !== 0) {
+        throw new Error('Invalid TSComp archive: missing filename null terminator');
+    }
+    if (dataStart >= bytes.length) {
+        throw new Error('Invalid TSComp archive: missing compressed payload');
     }
 
     let originalName = '';
@@ -274,7 +287,14 @@ export const extractTscompArchive = async (
         onProgress?.('Extracting floppy image from ZIP...');
         const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)));
         for (const [entryName, entryData] of Object.entries(unzipped)) {
-            const lower = entryName.toLowerCase();
+            if (entryName.endsWith('/')) continue;
+            const normalizedPath = entryName.replace(/\\/g, '/');
+            const segments = normalizedPath.split('/');
+            const baseName = segments[segments.length - 1] ?? '';
+            if (segments.some((seg) => seg.toUpperCase() === '__MACOSX') || baseName.startsWith('._')) {
+                continue;
+            }
+            const lower = normalizedPath.toLowerCase();
             if (lower.endsWith('.ima') || lower.endsWith('.img')) {
                 imaBuffer = entryData;
                 break;

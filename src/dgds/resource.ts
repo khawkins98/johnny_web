@@ -130,6 +130,7 @@ export const loadResources = (buffer: ArrayBuffer, resbuffer: ArrayBuffer): Reso
 
             res.entries.push(entry);
         }
+        offset = innerOffset;
     }
 
     return {

@@ -206,4 +206,40 @@ describe('clock-notice', () => {
         await Promise.resolve();
         expect(onReturnToMap).not.toHaveBeenCalled();
     });
+
+    it('cancels already-queued microtask reopen when clearResume() or markVisit() runs before drain', async () => {
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+        const onReturnToMap = vi.fn();
+        const currentStatus: TimelineStatus = {
+            storyDay: 2,
+            band: 'early',
+            preview: true,
+            active: null,
+        };
+        const notice = createClockNotice({
+            preferences,
+            getStatus: () => currentStatus,
+            onReturnToMap,
+        });
+
+        // 1. clearResume() cancels pending microtask
+        notice.markVisit({ filter: null, place: 'campfire', mapDay: null });
+        notice.update(currentStatus);
+        document.getElementById('timeline-go-back')!.click();
+        notice.update({ storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } });
+        notice.clearResume();
+        await Promise.resolve();
+        expect(onReturnToMap).not.toHaveBeenCalled();
+
+        // 2. markVisit() with a new visit cancels pending microtask from an earlier visit
+        notice.markVisit({ filter: null, place: 'campfire', mapDay: null });
+        notice.update(currentStatus);
+        document.getElementById('timeline-go-back')!.click();
+        notice.update({ storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } });
+        notice.markVisit({ filter: 'night', place: 'fishing', mapDay: null });
+        await Promise.resolve();
+        expect(onReturnToMap).not.toHaveBeenCalled();
+
+        notice.destroy();
+    });
 });

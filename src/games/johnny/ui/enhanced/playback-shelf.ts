@@ -147,6 +147,7 @@ export function createPlaybackShelf({
     }
 
     const syncRestoreBar = (): void => {
+        if (destroyed) return;
         restoreBar.hidden = restore.hidden = hudVisible || !isTvTabVisible();
     };
 
@@ -192,7 +193,10 @@ export function createPlaybackShelf({
     button('jc-deck-timeline', 'Timeline', 'book', () => onOpenTimeline?.());
     button('jc-deck-picture', 'Picture', 'picture', () => onOpenPicture?.());
     button('jc-deck-options', 'Options', 'options', () => onOpenOptions?.());
-    const toggleFullView = (): void => setFullView(!uiState.getState().fullView);
+    const toggleFullView = (): void => {
+        if (destroyed) return;
+        setFullView(!uiState.getState().fullView);
+    };
     button('jc-deck-fullscreen', 'Full view', 'full', toggleFullView);
 
     const logButton = button('jc-deck-log', 'Log', 'rail', () => onToggleLog());
@@ -210,6 +214,7 @@ export function createPlaybackShelf({
     }
 
     function setFullView(value: boolean): void {
+        if (destroyed) return;
         uiState.setFullView(value);
     }
 
@@ -225,6 +230,7 @@ export function createPlaybackShelf({
     const keyboardFocusOnShelf = (): boolean => keyboardInput && onShelf(document.activeElement);
 
     function setShelfPeek(value: boolean, { moveFocus = true }: { moveFocus?: boolean } = {}): void {
+        if (destroyed) return;
         clearTimeout(peekTimer);
         const next = Boolean(value && shelfReceded && hudVisible);
         if (!next) peekPinned = false;
@@ -247,6 +253,7 @@ export function createPlaybackShelf({
     };
 
     function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
+        if (destroyed) return;
         const hadFocus = onShelf(document.activeElement);
         shelfReceded = Boolean(value);
         if (persist) preferences.set(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
@@ -265,6 +272,7 @@ export function createPlaybackShelf({
     }
 
     const toggleShelf = (): void => {
+        if (destroyed) return;
         setShelfReceded(!shelfReceded);
         announcementEl.textContent = shelfReceded
             ? 'Shelf tucked away. Point at it, or press B, to bring it back.'
@@ -345,12 +353,14 @@ export function createPlaybackShelf({
     const unsubscribeFullView = uiState.on('fullView', applyFullView);
 
     const updateLogButtonState = (expanded: boolean, railOpen: boolean): void => {
+        if (destroyed) return;
         logButton.setAttribute('aria-expanded', String(expanded));
         const stateEl = logButton.querySelector('.jc-control-state');
         if (stateEl) stateEl.textContent = railOpen ? 'CLOSE' : 'OPEN';
     };
 
     function setHudVisible(value: boolean): void {
+        if (destroyed) return;
         if (value && uiState.getState().fullView) {
             uiState.setFullView(false);
             return;
@@ -398,6 +408,7 @@ export function createPlaybackShelf({
         playbackRate: number;
         muted: boolean;
     }): void => {
+        if (destroyed) return;
         stageEl.textContent = `Day ${day}`;
         nameEl.textContent = bandLabel || 'On island time';
         const speedState = speed.querySelector('.jc-control-state');
@@ -451,6 +462,7 @@ export function createPlaybackShelf({
         isPeekPinned: () => peekPinned,
         isFocusOnShelf: () => onShelf(document.activeElement),
         markKeyboardInput: () => {
+            if (destroyed) return;
             keyboardInput = true;
         },
         setHudVisible,
@@ -461,10 +473,17 @@ export function createPlaybackShelf({
         toggleFullView,
         syncRestoreBar,
         updateLogButtonState,
-        focusLogButton: () => focusShelf(logButton),
-        focusShelfHandle: () => shelfHandle.focus({ preventScroll: true }),
-        cycleSpeed: () => speed.click(),
+        focusLogButton: () => {
+            if (!destroyed) focusShelf(logButton);
+        },
+        focusShelfHandle: () => {
+            if (!destroyed) shelfHandle.focus({ preventScroll: true });
+        },
+        cycleSpeed: () => {
+            if (!destroyed) speed.click();
+        },
         announce: (message: string) => {
+            if (destroyed) return;
             announcementEl.textContent = message;
         },
         renderStatus,

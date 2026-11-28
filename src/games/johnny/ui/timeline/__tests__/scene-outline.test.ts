@@ -344,4 +344,50 @@ describe('scene-outline', () => {
         await flushMicrotasks();
         expect(previewMocks.mountSceneFlowPreview).not.toHaveBeenCalled();
     });
+
+    it('assigns data-focus attributes to outline/play buttons and preserves synchronous onError() caption', async () => {
+        previewMocks.mountSceneFlowPreview.mockImplementationOnce((opts: unknown) => {
+            const { onError } = opts as { onError?: () => void };
+            onError?.();
+            return { destroy: vi.fn() };
+        });
+
+        const outline = createSceneOutline({
+            resolveEntry,
+            sequenceTools: {
+                startRun: vi.fn(),
+                status: () => ({ storyDay: 4 }),
+            },
+            isPanelOpen: () => true,
+        });
+        const detail = document.createElement('section');
+        const linksHost = document.createElement('div');
+        document.body.append(detail, linksHost);
+
+        outline.renderDetail({
+            detail,
+            linksHost,
+            target: { script: 'FISHY.ADS', tagId: 5 },
+            day: 4,
+            band: 'early',
+        });
+
+        await vi.waitFor(() => {
+            expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledOnce();
+        });
+
+        expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+            'Preview unavailable for this scene.',
+        );
+
+        const outlineButtons = Array.from(detail.querySelectorAll<HTMLButtonElement>('.scene-flow-targets button'));
+        expect(outlineButtons.length).toBeGreaterThan(0);
+        for (const btn of outlineButtons) {
+            expect(btn.dataset.focus).toBe(`outline:${btn.dataset.key}`);
+        }
+        const playBtn = detail.querySelector<HTMLButtonElement>('.scene-flow-play-button')!;
+        expect(playBtn.dataset.focus).toBe('outline-play');
+
+        outline.destroy();
+    });
 });

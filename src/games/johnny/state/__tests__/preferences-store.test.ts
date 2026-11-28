@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BottleStorageAdapter } from '../../../../bottle/game-package.ts';
+import { readStartTime } from '../../start-time.ts';
 import {
     RETIRED_PREFERENCE_KEYS,
     createMemoryStorage,
@@ -290,5 +292,31 @@ describe('PreferencesStore', () => {
         shouldThrow = false;
         expect(store.setRaw('jc-custom-vga-v1', '{"horizontal":0.35}')).toBe(true);
         expect(backing.getItem('jc-custom-vga-v1')).toBe('{"horizontal":0.35}');
+    });
+
+    it('clears nullable/reset keys cleanly when BottleStorageAdapter omits optional removeItem', () => {
+        const backingMap = new Map<string, string>();
+        const adapterWithoutRemove: BottleStorageAdapter = {
+            getItem: (key) => backingMap.get(key) ?? null,
+            setItem: (key, value) => {
+                backingMap.set(key, value);
+            },
+        };
+        const store = createPreferencesStore({ storage: adapterWithoutRemove });
+
+        expect(store.set('jc-start-time-hhmm', 1200)).toBe(true);
+        expect(backingMap.get('jc-start-time-hhmm')).toBe('1200');
+        expect(store.get('jc-start-time-hhmm')).toBe(1200);
+
+        // Resetting back to default 900 (serialized === null) must succeed and overwrite stale '1200'
+        expect(store.set('jc-start-time-hhmm', 900)).toBe(true);
+        expect(backingMap.get('jc-start-time-hhmm')).toBe('');
+        expect(store.get('jc-start-time-hhmm')).toBe(900);
+        expect(readStartTime(adapterWithoutRemove)).toBe(900);
+
+        // remove() also clears via empty-string sentinel without failing
+        expect(store.set('jc-sound', 'off')).toBe(true);
+        expect(store.remove('jc-sound')).toBe(true);
+        expect(store.get('jc-sound')).toBe('on');
     });
 });

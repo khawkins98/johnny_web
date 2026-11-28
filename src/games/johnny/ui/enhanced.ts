@@ -128,7 +128,7 @@ export function setupEnhancedUI({
         const band = TIDE_BANDS.find(
             (b) => b.id === (status?.band || bandForPhase(status?.tidePhase as number | null | undefined)?.id),
         );
-        const current = Math.min(status?.total || 1, (status?.current ?? -1) + (status?.preview ? 0 : 1));
+        const current = status?.total ? Math.max(0, Math.min(status.total, status.current ?? 0)) : 0;
         const muted = preferences.get('jc-sound') === 'off';
         const signature = JSON.stringify([
             muted,
@@ -187,8 +187,8 @@ export function setupEnhancedUI({
     }
 
     const handleKeydown = (event: KeyboardEvent): void => {
+        if (destroyed || uiState.getState().activeDialog !== 'none') return;
         shelf.markKeyboardInput();
-        if (uiState.getState().activeDialog !== 'none') return;
         if (event.key === 'Escape' && uiState.getState().fullView) {
             event.preventDefault();
             shelf.setFullView(false);

@@ -528,6 +528,7 @@ export function setupDebugUI({
     };
 
     let renderSequenceStatus: (nextStatus?: DebugSequenceStatus | null) => void = () => {};
+    let syncNightCheckbox: (status?: DebugSequenceStatus | null, preferRuntimeState?: boolean) => void = () => {};
 
     const startBtn = makeActionButton(sequenceTools ? 'Start Debug Run' : 'Jump to Script/Gag', () => {
         if (!sequenceTools) return legacyJump();
@@ -633,6 +634,7 @@ export function setupDebugUI({
     renderSequenceStatus = (nextStatus?: DebugSequenceStatus | null): void => {
         if (!sequenceTools || destroyed) return;
         const status = nextStatus !== undefined ? nextStatus : sequenceTools.status?.();
+        syncNightCheckbox(status, nextStatus === undefined);
         if (!status) {
             sequenceStatus.innerText = 'No sequence is queued yet.';
             return;
@@ -783,8 +785,16 @@ export function setupDebugUI({
         __DEBUG__.setNightMode((e.target as HTMLInputElement).checked);
     });
 
-    const syncNightCheckbox = () => {
+    syncNightCheckbox = (status?: DebugSequenceStatus | null, preferRuntimeState = true) => {
         const state = __DEBUG__.getState();
+        if (preferRuntimeState && state && (state.titleState?.night !== undefined || state.isNightMode !== undefined)) {
+            timeCheckbox.checked = state.titleState?.night ?? state.isNightMode === true;
+            return;
+        }
+        if (typeof status?.night === 'boolean') {
+            timeCheckbox.checked = status.night;
+            return;
+        }
         if (state) timeCheckbox.checked = state.titleState?.night ?? state.isNightMode === true;
     };
 
@@ -911,7 +921,7 @@ export function setupDebugUI({
     };
 
     const onKeydown = (e: KeyboardEvent): void => {
-        if (destroyed) return;
+        if (destroyed || e.repeat) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         if (isTextInput(e.target)) return;
         if (e.key === 'd' || e.key === 'D') {
