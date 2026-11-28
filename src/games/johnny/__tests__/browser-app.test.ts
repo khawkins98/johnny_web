@@ -61,6 +61,7 @@ vi.mock('../walking.ts', () => ({
     runJohnnyPose: vi.fn(async () => true),
 }));
 
+import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
 import { runJohnnyCastaway } from '../browser-app.ts';
 import { createMemoryStorage, createPreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState } from '../state/ui-events.ts';
@@ -104,6 +105,7 @@ describe('Johnny Castaway composition root', () => {
     });
 
     afterEach(() => {
+        diagnostics.setMode('off');
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
         document.body.innerHTML = '';
@@ -194,5 +196,53 @@ describe('Johnny Castaway composition root', () => {
         expect(uiState.getState().playing).toBe(true);
         expect(uiState.getState().fullView).toBe(false);
         void appPromise;
+    });
+
+    it('wires Panel (D) in settings through onOpenDebugPanel to open #debug-menu without synthetic KeyboardEvent', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        await vi.waitFor(() => {
+            expect(document.getElementById('settings-overlay')).not.toBeNull();
+            expect(document.getElementById('debug-menu')).not.toBeNull();
+        });
+
+        const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+        const debugBtn = [...document.querySelectorAll<HTMLButtonElement>('#settings-overlay button')].find(
+            (btn) => btn.innerText === 'Panel (D)',
+        );
+        expect(debugBtn).toBeDefined();
+
+        debugBtn!.click();
+
+        const debugMenu = document.getElementById('debug-menu')!;
+        expect(debugMenu.classList.contains('is-open')).toBe(true);
+        expect(debugMenu.getAttribute('aria-hidden')).toBe('false');
+        expect(diagnostics.enabled).toBe(true);
+        expect(dispatchSpy).not.toHaveBeenCalled();
+
+        // Exit runBrowserPresentation cleanly through finally so all UI handles destroy.
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(appPromise).rejects.toThrow('end test run');
+        expect(document.getElementById('settings-overlay')).toBeNull();
+        expect(document.getElementById('debug-menu')).toBeNull();
     });
 });

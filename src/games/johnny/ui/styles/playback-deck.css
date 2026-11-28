@@ -924,7 +924,7 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
 
 /* Receding shelf (B): the shelf tucks most of the way below the page edge, leaving its top in
    view so its controls are not forgotten, and the cabinet uses the height. Pointing at it,
-   focusing a control or tapping it raises it as an overlay. settings.ts sizes the cabinet from the mode alone, so the
+   focusing a control or tapping it raises it as an overlay. settings/viewport-scaler.ts sizes the cabinet from the mode alone, so the
    transforms below (slide, peek) never move the picture. */
 #jc-deck {
     transition: transform 280ms cubic-bezier(0.2, 0, 0, 1);

@@ -47,6 +47,7 @@ export interface BrowserSelection {
 export interface BrowserPresentationSettingsHandle {
     open: () => void;
     refreshLayout?: () => void;
+    destroy?: () => void;
 }
 
 export interface BrowserSceneFlowHandle {
@@ -306,6 +307,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     let enhancedUI: { destroy: () => void } | null = null;
     let debugUI: DebugUIHandle | null = null;
     let sceneFlow: BrowserSceneFlowHandle | null = null;
+    let settings: BrowserPresentationSettingsHandle | null = null;
     const session = createBottleSessionController<DebugSequenceSelection>({ stopRuntime: stopProcess });
     const debugRuns = createDebugRunCoordinator({
         sequenceTools: debugSequence,
@@ -348,7 +350,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             resolveEntry: (name) => resourceProvider.resolve(name),
             sequenceTools,
         });
-        const settings = setupSettingsUI({
+        settings = setupSettingsUI({
             getAudioManager: () => audioManager,
             onRestart: () => {
                 if (debugRuns) debugRuns.reset();
@@ -568,6 +570,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     } finally {
         enhancedUI?.destroy();
         enhancedUI = null;
+        settings?.destroy?.();
+        settings = null;
         debugUI?.destroy();
         debugUI = null;
         sceneFlow?.destroy?.();

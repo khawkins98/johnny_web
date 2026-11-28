@@ -126,7 +126,7 @@ export const runJohnnyCastaway = ({
             return ui;
         },
         autoStart: () => saver.armed,
-        setupSettingsUI: ({ onOpenDebugPanel: _onOpenDebugPanel, ...options }) =>
+        setupSettingsUI: (options) =>
             setupSettingsUI({
                 ...options,
                 preferences,

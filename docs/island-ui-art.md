@@ -23,7 +23,7 @@ The earlier Google Antigravity (`agy`) pixel-art pass remains documented in [his
 | Raster cabinet source slices and shared aperture cutout | [`styles/island-cabinet.css`](../src/games/johnny/ui/styles/island-cabinet.css) |
 | Cabinet aperture and viewport geometry | [`island-layout.mjs`](../src/games/johnny/ui/island-layout.mjs) |
 | Image imports and measured lettering windows | [`island-art.mjs`](../src/games/johnny/ui/island-art.mjs) |
-| Live root/canvas scaling into the aperture | [`settings.mjs`, `applyScaling()`](../src/games/johnny/ui/settings.mjs) |
+| Live root/canvas scaling into the aperture | [`settings/viewport-scaler.ts`](../src/games/johnny/ui/settings/viewport-scaler.ts), `applyScaling()` ([`settings.ts`](../src/games/johnny/ui/settings.ts) facade) |
 | Actual picture effects, independent of the illustration | [`crt/`](../src/games/johnny/ui/crt/) and [CRT guide](optional-crt.md) |
 | Original painted PNGs and exact generator prompts | [`island-art/`](../src/games/johnny/ui/island-art/) |
 | Bundled fonts: Caveat 400/700 (handwriting) and VT323, SIL OFL, from `@fontsource` | [`src/index.mjs`](../src/index.mjs) |
@@ -142,7 +142,7 @@ Check: game remains 4:3; opening Log leaves the game rectangle identical; roomy 
 
 Also check the receded shelf (`B`) at each size: larger cabinet, identical picture rectangle while peeking, Log and dialogs reachable, H/F round-trips.
 
-Geometry regressions live in `island-layout.test.mjs` and `settings.test.mjs`; playback wiring, state and hide/restore tests live in `enhanced.test.mjs`. Unit checks complement screenshots: they cannot judge crop seams, lettering or alpha visually.
+Geometry regressions live in `island-layout.test.ts`, `settings.test.ts`, `settings-sizing.test.ts`, and `settings/__tests__/*.test.ts`; playback wiring, state and hide/restore tests live in `enhanced.test.mjs`. Unit checks complement screenshots: they cannot judge crop seams, lettering or alpha visually.
 
 ## Integration validation (2026-10-24)
 

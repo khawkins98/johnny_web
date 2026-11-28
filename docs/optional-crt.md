@@ -23,7 +23,7 @@ The advanced Guest HD pipeline is a separately licensed **lab-only** WebGL2 refe
 
 ## Even resampling without a CRT look
 
-With **Original picture** and Automatic size the compositor can still run, effects off, purely to scale the picture. `applyScaling()` requests it (`setResample`) when the picture is not on a whole device-pixel multiple and has at least two device pixels per source pixel (`RESAMPLE_MIN_DEVICE_PIXELS`); the Creative shader then holds each source pixel flat and blends into its neighbour across one output pixel. At those sizes the browser offers only blur (smooth) or uneven blocks (nearest). Below two device pixels per source pixel no request is made and no GPU canvas exists: squeezing 640 dithered columns into, say, 613 beats against the dither whichever filter is used, and only a CRT look's blur hides that. An explicitly chosen cabinet size (Native, Whole-pixel steps, Fit to TV, Stretch) never requests it; TV-off and Full view size the picture themselves and always may. It is not used while a CRT look is enabled but bypassed. A WebGL failure here silently returns to the browser's scaling. Comparison on one paused Johnny frame at 2.63 device pixels per source pixel (1900×1300 CSS, DPR 2, Chromium): dither and outlines stay crisp where the browser's fit is visibly soft.
+With **Original picture** and Automatic size the compositor can still run, effects off, purely to scale the picture. `applyScaling()` (in [`settings/viewport-scaler.ts`](../src/games/johnny/ui/settings/viewport-scaler.ts)) requests it (`setResample`) when the picture is not on a whole device-pixel multiple and has at least two device pixels per source pixel (`RESAMPLE_MIN_DEVICE_PIXELS`); the Creative shader then holds each source pixel flat and blends into its neighbour across one output pixel. At those sizes the browser offers only blur (smooth) or uneven blocks (nearest). Below two device pixels per source pixel no request is made and no GPU canvas exists: squeezing 640 dithered columns into, say, 613 beats against the dither whichever filter is used, and only a CRT look's blur hides that. An explicitly chosen cabinet size (Native, Whole-pixel steps, Fit to TV, Stretch) never requests it; TV-off and Full view size the picture themselves and always may. It is not used while a CRT look is enabled but bypassed. A WebGL failure here silently returns to the browser's scaling. Comparison on one paused Johnny frame at 2.63 device pixels per source pixel (1900×1300 CSS, DPR 2, Chromium): dither and outlines stay crisp where the browser's fit is visibly soft.
 
 ## Presets and customization
 
@@ -57,7 +57,7 @@ Off allocates no GPU canvas and schedules no presentation frames. Hidden documen
 ## Verification and recorded limits
 
 ```sh
-pnpm exec vitest run src/games/johnny/ui/crt src/games/johnny/ui/__tests__/settings.test.mjs
+pnpm exec vitest run src/games/johnny/ui/crt src/games/johnny/ui/__tests__/settings.test.ts src/games/johnny/ui/__tests__/settings-sizing.test.ts src/games/johnny/ui/settings/__tests__
 node --test tools/presentation-lab/scaling.test.mjs
 node tools/presentation-lab/check-crt.mjs
 node tools/presentation-lab/check-integration.mjs

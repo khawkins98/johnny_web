@@ -147,7 +147,6 @@ html {
     position: absolute;
     top: -15px;
     left: 50%;
-    transform: translateX(-50%);
     width: 80px;
     height: 30px;
     background: rgba(255, 255, 255, 0.4);
