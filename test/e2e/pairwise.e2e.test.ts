@@ -414,6 +414,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
         await browser.eval(`document.activeElement?.blur?.()`);
         await browser.press('Space');
+        await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
         await browser.press('t');
         await browser.waitForSelector('button.island-map-day[data-focus="day:5"]');
         await browser.click('button.island-map-day[data-focus="day:5"]');

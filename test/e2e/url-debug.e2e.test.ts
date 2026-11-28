@@ -99,11 +99,21 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
                 targetUrl: `${server.url}/#stage=ACTIVITY.ADS:1&day=2&mode=sequence&time=night`,
             });
 
-            await browser.waitForFn("document.querySelector('#enhanced-hud-name')?.textContent === 'Night'");
-            const state = await browser.eval<{ band: string; noticeText: string }>(`({
-                band: document.querySelector('#enhanced-hud-name')?.textContent ?? '',
-                noticeText: document.querySelector('#timeline-clock-notice')?.textContent ?? '',
-            })`);
+            const state = await browser.eval<{ band: string; noticeText: string }>(`(async () => {
+                const deadline = Date.now() + 5000;
+                while (Date.now() < deadline) {
+                    const band = document.querySelector('#enhanced-hud-name')?.textContent ?? '';
+                    const noticeText = document.querySelector('#timeline-clock-notice')?.textContent ?? '';
+                    if (band === 'Night' && noticeText.includes('Night')) {
+                        return { band, noticeText };
+                    }
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+                return {
+                    band: document.querySelector('#enhanced-hud-name')?.textContent ?? '',
+                    noticeText: document.querySelector('#timeline-clock-notice')?.textContent ?? '',
+                };
+            })()`);
 
             expect(state.band).toBe('Night');
             expect(state.noticeText).toContain('Night');
@@ -114,16 +124,25 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
             const browser = await trackSession('f8-t1-03');
             await bootToLivePlayback(browser);
 
-            await browser.eval(`(() => {
+            // Trigger hashchange and capture { marker, logDay } in a single in-page poll
+            // so multiple CLI round-trips do not outlast the short single-gag preview.
+            const state = await browser.eval<{ marker: string; logDay: string }>(`(async () => {
                 window.__e2eNoReloadMarker = 'alive';
                 window.location.hash = '#stage=FISHING.ADS:1&day=6&mode=preview';
+                const deadline = Date.now() + 5000;
+                while (Date.now() < deadline) {
+                    const marker = window.__e2eNoReloadMarker ?? '';
+                    const logDay = document.querySelector('#jc-log-day')?.textContent ?? '';
+                    if (marker === 'alive' && logDay === 'Day 6 of 11') {
+                        return { marker, logDay };
+                    }
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+                return {
+                    marker: window.__e2eNoReloadMarker ?? '',
+                    logDay: document.querySelector('#jc-log-day')?.textContent ?? '',
+                };
             })()`);
-
-            await browser.waitForFn("document.querySelector('#jc-log-day')?.textContent === 'Day 6 of 11'");
-            const state = await browser.eval<{ marker: string; logDay: string }>(`({
-                marker: window.__e2eNoReloadMarker ?? '',
-                logDay: document.querySelector('#jc-log-day')?.textContent ?? '',
-            })`);
 
             expect(state.marker).toBe('alive');
             expect(state.logDay).toBe('Day 6 of 11');
@@ -273,6 +292,7 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
             await browser.eval(
                 "window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))",
             );
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             const hashBefore = await browser.eval<string>('window.location.hash');
             expect(hashBefore).toMatch(/^#stage=[A-Z0-9_.]+\.ADS:\d+&day=\d+/);
 
@@ -330,6 +350,9 @@ describe('F9: Developer Panel (D) & Diagnostics', () => {
         it('[browser] F9-T1-02: populates all synthetic .ADS scripts dynamically and runs Start Debug Run', async () => {
             const browser = await trackSession('f9-t1-02');
             await bootToLivePlayback(browser);
+
+            await browser.press('Space');
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
 
             await browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))");
             await browser.waitForSelector('#debug-menu.is-open');
@@ -418,6 +441,9 @@ describe('F9: Developer Panel (D) & Diagnostics', () => {
             const browser = await trackSession('f9-t1-04');
             await browser.open(undefined, { initScripts: [clipInit] });
             await bootToLivePlayback(browser);
+
+            await browser.press('Space');
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
 
             await browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))");
             await browser.waitForSelector('#debug-menu.is-open');

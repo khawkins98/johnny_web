@@ -112,6 +112,7 @@ describe('Tier 4 — Real-World Application Journeys', () => {
 
         // 5. Open Timeline, pick a place & day, observe #timeline-clock-notice, and Go back
         await browser.press('Space');
+        await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
         await browser.press('t');
         await browser.waitForSelector('button.island-map-place[data-place="fishing"]');
         await browser.click('button.island-map-place[data-place="fishing"]');
