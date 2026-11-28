@@ -134,6 +134,46 @@ describe('loadTTMResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadTTMResourceEntry(bad)).toThrow();
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type VER/);
+    });
+
+    it('throws when the PAG block tag is wrong', () => {
+        const entry = makeTTMEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 13, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type PAG/);
+    });
+
+    it('throws when the TT3 block tag is wrong', () => {
+        const entry = makeTTMEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 23, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TT3/);
+    });
+
+    it('throws on unsupported compression type', () => {
+        const entry = makeTTMEntry();
+        const arr = new Uint8Array(entry.buffer);
+        arr[31] = 99;
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
+    });
+
+    it('throws when the TTI block tag is wrong', () => {
+        const entry = makeTTMEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 43, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TTI/);
+    });
+
+    it('throws when the TAG block tag is wrong', () => {
+        const entry = makeTTMEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 51, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TAG/);
     });
 });

@@ -101,6 +101,30 @@ describe('loadBMPResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadBMPResourceEntry(bad)).toThrow();
+        expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type BMP/);
+    });
+
+    it('throws when the INF block tag is wrong', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 8, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type INF/);
+    });
+
+    it('throws when the BIN block tag is wrong', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 22, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type BIN/);
+    });
+
+    it('throws on unsupported compression type', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        arr[30] = 99;
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
     });
 });

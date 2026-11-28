@@ -122,7 +122,7 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadADSResourceEntry(bad)).toThrow();
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type VER/);
     });
 
     it('throws when the ADS block tag is wrong', () => {
@@ -130,6 +130,38 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 13, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadADSResourceEntry(bad)).toThrow();
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type ADS/);
+    });
+
+    it('throws when the RES block tag is wrong', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 21, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type RES/);
+    });
+
+    it('throws when the SCR block tag is wrong', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 42, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type SCR/);
+    });
+
+    it('throws on unsupported compression type', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        arr[50] = 99;
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
+    });
+
+    it('throws when the TAG block tag is wrong', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 60, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TAG/);
     });
 });
