@@ -516,6 +516,10 @@ describe('F5: Island TV, Shelf & Log Drawer', () => {
             await bootToLivePlayback(browser);
             await browser.setViewport(1280, 960, 1);
 
+            // Pause so short synthetic Day 4 / single-gag visits stay active across CLI IPC round-trips.
+            await browser.press('Space');
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
+
             await browser.click('#jc-deck-log');
             await browser.waitForFn("document.querySelector('#jc-log')?.hidden === false");
 
@@ -526,13 +530,16 @@ describe('F5: Island TV, Shelf & Log Drawer', () => {
                 'Day 4 of 11',
             );
 
-            // Open specific-gag <details> and play a gag preview
+            // Open specific-gag <details>, scroll #jc-play-gag into view inside .jc-log-navigation, and play a gag preview
             await browser.eval(`(() => {
                 const det = document.querySelector('#jc-jump-gag')?.closest('details');
                 if (det) det.open = true;
+                document.querySelector('#jc-play-gag')?.scrollIntoView({ block: 'center' });
             })()`);
             await browser.click('#jc-play-gag');
-            await browser.waitForFn("document.querySelector('#jc-return-live')?.disabled === false");
+            await browser.waitForFn(
+                "document.querySelector('#jc-visit-label')?.textContent === 'Gag preview' && document.querySelector('#jc-return-live')?.disabled === false",
+            );
 
             // Collapse details so #jc-return-live sits above #jc-deck before clicking
             await browser.eval(`(() => {
@@ -541,6 +548,9 @@ describe('F5: Island TV, Shelf & Log Drawer', () => {
             })()`);
             await browser.click('#jc-return-live');
             await browser.waitForFn("document.querySelector('#jc-return-live')?.disabled === true");
+            expect(await browser.eval<string>(`document.querySelector('#jc-log-day')?.textContent ?? ''`)).toBe(
+                'Day 1 of 11',
+            );
             expect(await browser.errors()).toEqual([]);
         });
     });

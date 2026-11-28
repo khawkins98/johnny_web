@@ -117,6 +117,7 @@ describe('F6: Timeline, Island Map, Stepper & Offscreen Preview', () => {
             await bootToLivePlayback(browser);
 
             await browser.press('Space'); // Pause so 2-tick synthetic MIN.TTM preview stays visible for clock-notice check
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             await browser.press('t');
             await browser.waitForFn("document.querySelectorAll('button.island-map-day').length === 11");
 
@@ -164,6 +165,7 @@ describe('F6: Timeline, Island Map, Stepper & Offscreen Preview', () => {
             await bootToLivePlayback(browser);
 
             await browser.press('Space');
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             await browser.press('t');
             await browser.waitForSelector('button.island-map-day[data-focus="day:2"]');
             await browser.click('button.island-map-day[data-focus="day:2"]');
@@ -275,6 +277,7 @@ describe('F6: Timeline, Island Map, Stepper & Offscreen Preview', () => {
             await bootToLivePlayback(browser);
 
             await browser.press('Space');
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             await browser.press('t');
             await browser.click('button.island-map-day[data-focus="day:4"]');
             await browser.waitForSelector('button[data-focus="start-day"]');
