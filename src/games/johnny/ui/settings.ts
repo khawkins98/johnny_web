@@ -19,30 +19,22 @@ import { diagnostics, type DiagnosticsMode } from '../../../dgds/hosts/browser-d
 import type { BrowserAudioManager } from '../../../dgds/hosts/browser-audio-manager.ts';
 import { iconTooltipCss, labelIconShortcut } from './icon-tooltip.ts';
 import { saverLinkFor } from './saver-mode.ts';
+import { DEFAULT_START_TIME, formatStartTime, stepStartTime } from '../start-time.ts';
 import {
-    DEFAULT_START_TIME,
-    dropLegacyStartTime,
-    formatStartTime,
-    readStartTime,
-    stepStartTime,
-    writeStartTime,
-} from '../start-time.ts';
+    getSharedPreferencesStore,
+    type PreferencesStore,
+    type ScaleMode,
+    type SoundPreference,
+    type TimeModePreference,
+    type TogglePreference,
+} from '../state/preferences-store.ts';
+import { createJohnnyUIState, type JohnnyUIState, type TvTabVisibility } from '../state/ui-events.ts';
 
 export const SOUND_SETTING_KEY = 'jc-sound';
-// Seed only absent preferences: old profile choices and pre-launch edits survive Play.
-const DEFAULT_PREFERENCES = Object.freeze({
-    'jc-scale-mode': 'auto',
-    'jc-clouds': 'on',
-    'jc-waves': 'on',
-    'jc-time': 'original',
-    'jc-shelf': 'shown',
-    'jc-tv-tab': 'shown',
-});
 // Whether a CRT look is running; Automatic sizing depends on it (see applyScaling).
 let crtActive = false;
 // Asks the picture compositor for even GPU resampling when Automatic sizing has no clean step.
 let requestResample: (wanted: boolean) => void = () => {};
-const savedScaleMode = (): string => localStorage.getItem('jc-scale-mode') || DEFAULT_PREFERENCES['jc-scale-mode'];
 
 const isTyping = (target: EventTarget | null): boolean =>
     target instanceof Element &&
@@ -66,15 +58,30 @@ export function setupSettingsUI({
     getAudioManager = () => null,
     onRestart = () => {},
     storyController = null,
+    preferences = getSharedPreferencesStore(),
+    uiState = createJohnnyUIState(),
 }: {
     getAudioManager?: () => BrowserAudioManager | null;
     onRestart?: () => void;
     storyController?: SettingsStoryController | null;
+    preferences?: PreferencesStore;
+    uiState?: JohnnyUIState;
 } = {}): SettingsUIHandle {
-    for (const [key, value] of Object.entries(DEFAULT_PREFERENCES)) {
-        if (localStorage.getItem(key) == null) localStorage.setItem(key, value);
-    }
-    localStorage.removeItem('jc-experience'); // Retired profile marker; individual values are retained.
+    preferences.migrateRetired();
+    preferences.seedDefaults();
+    const savedScaleMode = (): ScaleMode => preferences.get('jc-scale-mode');
+    const syncOverlayState = (): void => {
+        if (document.getElementById('data-error')?.classList.contains('visible')) {
+            uiState.setOverlay('data-error');
+        } else if (document.getElementById('start-overlay')?.classList.contains('visible')) {
+            uiState.setOverlay('title');
+        } else {
+            uiState.setOverlay('none');
+        }
+    };
+    const applyLayout = (mode: ScaleMode = savedScaleMode()): void => {
+        applyScaling(mode, uiState.getState().fullView);
+    };
     const recordSetting = (setting: string, value: string | boolean): void => {
         diagnostics.record('user-control', { control: 'setting', setting, value });
     };
@@ -496,9 +503,9 @@ export function setupSettingsUI({
             return;
         }
         renderFullscreen();
-        startTime = readStartTime(localStorage);
+        startTime = preferences.get('jc-start-time-hhmm');
         renderStartTime();
-        timeSelect.value = localStorage.getItem('jc-time') || 'original';
+        timeSelect.value = preferences.get('jc-time');
         previousFocus = document.activeElement === cog ? null : (document.activeElement as HTMLElement | null);
         overlay.style.display = 'flex';
         overlay.setAttribute('aria-hidden', 'false');
@@ -576,13 +583,13 @@ export function setupSettingsUI({
     });
 
     // Load saved scale
-    const savedScale = localStorage.getItem('jc-scale-mode') || DEFAULT_PREFERENCES['jc-scale-mode'];
+    const savedScale = savedScaleMode();
     scaleSelect.value = savedScale;
 
     scaleSelect.onchange = () => {
-        const mode = scaleSelect.value;
-        localStorage.setItem('jc-scale-mode', mode);
-        applyScaling(mode);
+        const mode = scaleSelect.value as ScaleMode;
+        preferences.set('jc-scale-mode', mode);
+        applyLayout(mode);
         recordSetting('scale', mode);
     };
     scaleRow.appendChild(scaleLabel);
@@ -592,9 +599,10 @@ export function setupSettingsUI({
     crtActive = false;
     requestResample = () => {};
     const crt = setupCrtSettings(modal, {
+        preferences,
         onActiveChange: (active) => {
             crtActive = active;
-            applyScaling(savedScaleMode());
+            applyLayout();
         },
     });
     requestResample = (wanted) => crt.setResample?.(wanted);
@@ -611,7 +619,7 @@ export function setupSettingsUI({
     };
     fullscreenBtn.onclick = () => {
         close();
-        window.dispatchEvent(new Event('johnny-full-view'));
+        uiState.setFullView(true);
         recordSetting('full-view', true);
     };
     renderFullscreen();
@@ -661,13 +669,17 @@ export function setupSettingsUI({
         option.innerText = text;
         audioSelect.appendChild(option);
     });
-    audioSelect.value = localStorage.getItem(SOUND_SETTING_KEY) || 'on';
+    audioSelect.value = preferences.get('jc-sound');
     audioSelect.onchange = () => {
-        const value = audioSelect.value;
-        localStorage.setItem(SOUND_SETTING_KEY, value);
+        const value = audioSelect.value as SoundPreference;
+        preferences.set('jc-sound', value);
         getAudioManager()?.setEnabled(value === 'on');
         recordSetting('sound', value);
     };
+    preferences.subscribe('jc-sound', (value) => {
+        audioSelect.value = value;
+        getAudioManager()?.setEnabled(value === 'on');
+    });
     audioRow.appendChild(audioLabel);
     audioRow.appendChild(audioSelect);
     modal.appendChild(audioRow);
@@ -685,13 +697,22 @@ export function setupSettingsUI({
         new Option('Keep a “Show TV” tab', 'shown'),
         new Option('Picture only (H brings the TV back)', 'hidden'),
     );
-    tvTabSelect.value = localStorage.getItem('jc-tv-tab') === 'hidden' ? 'hidden' : 'shown';
+    const initialTvTab = preferences.get('jc-tv-tab');
+    tvTabSelect.value = initialTvTab;
+    uiState.setTvTab(initialTvTab);
     tvTabSelect.onchange = () => {
-        const value = tvTabSelect.value;
-        localStorage.setItem('jc-tv-tab', value);
-        window.dispatchEvent(new CustomEvent('johnny-tv-tab', { detail: value }));
+        const value = tvTabSelect.value as TvTabVisibility;
+        preferences.set('jc-tv-tab', value);
+        uiState.setTvTab(value);
         recordSetting('tv-tab', value);
     };
+    uiState.on('tvTab', (value) => {
+        tvTabSelect.value = value;
+    });
+    preferences.subscribe('jc-tv-tab', (value) => {
+        tvTabSelect.value = value;
+        uiState.setTvTab(value);
+    });
     tvTabRow.append(tvTabLabel, tvTabSelect);
     modal.appendChild(tvTabRow);
 
@@ -713,10 +734,11 @@ export function setupSettingsUI({
         opt.innerText = o.text;
         cloudsSelect.appendChild(opt);
     });
-    cloudsSelect.value = localStorage.getItem('jc-clouds') || 'on';
+    cloudsSelect.value = preferences.get('jc-clouds');
     cloudsSelect.onchange = () => {
-        localStorage.setItem('jc-clouds', cloudsSelect.value);
-        recordSetting('clouds', cloudsSelect.value);
+        const value = cloudsSelect.value as TogglePreference;
+        preferences.set('jc-clouds', value);
+        recordSetting('clouds', value);
     };
     cloudsRow.appendChild(cloudsLabel);
     cloudsRow.appendChild(cloudsSelect);
@@ -740,10 +762,11 @@ export function setupSettingsUI({
         opt.innerText = o.text;
         wavesSelect.appendChild(opt);
     });
-    wavesSelect.value = localStorage.getItem('jc-waves') || 'on';
+    wavesSelect.value = preferences.get('jc-waves');
     wavesSelect.onchange = () => {
-        localStorage.setItem('jc-waves', wavesSelect.value);
-        recordSetting('waves', wavesSelect.value);
+        const value = wavesSelect.value as TogglePreference;
+        preferences.set('jc-waves', value);
+        recordSetting('waves', value);
     };
     wavesRow.appendChild(wavesLabel);
     wavesRow.appendChild(wavesSelect);
@@ -767,11 +790,15 @@ export function setupSettingsUI({
         opt.innerText = o.text;
         timeSelect.appendChild(opt);
     });
-    timeSelect.value = localStorage.getItem('jc-time') || 'original';
+    timeSelect.value = preferences.get('jc-time');
     timeSelect.onchange = () => {
-        localStorage.setItem('jc-time', timeSelect.value);
-        recordSetting('time', timeSelect.value);
+        const value = timeSelect.value as TimeModePreference;
+        preferences.set('jc-time', value);
+        recordSetting('time', value);
     };
+    preferences.subscribe('jc-time', (value) => {
+        timeSelect.value = value;
+    });
     timeRow.appendChild(timeLabel);
     timeRow.appendChild(timeSelect);
     modal.appendChild(timeRow);
@@ -804,17 +831,21 @@ export function setupSettingsUI({
     const earlierBtn = startButton('start-time-earlier', '−30', 'Start time 30 minutes earlier');
     const laterBtn = startButton('start-time-later', '+30', 'Start time 30 minutes later');
     const resetStartBtn = startButton('start-time-reset', 'Reset', 'Reset start time to 09:00');
-    dropLegacyStartTime(localStorage);
-    let startTime = readStartTime(localStorage);
+    let startTime = preferences.get('jc-start-time-hhmm');
     const renderStartTime = (): void => {
         startValue.textContent = formatStartTime(startTime);
         resetStartBtn.disabled = startTime === DEFAULT_START_TIME;
     };
     const setStartTime = (value: number): void => {
-        startTime = writeStartTime(localStorage, value);
+        preferences.set('jc-start-time-hhmm', value);
+        startTime = preferences.get('jc-start-time-hhmm');
         renderStartTime();
         recordSetting('start-time', formatStartTime(startTime));
     };
+    preferences.subscribe('jc-start-time-hhmm', (next) => {
+        startTime = next;
+        renderStartTime();
+    });
     earlierBtn.onclick = () => setStartTime(stepStartTime(startTime, -1));
     laterBtn.onclick = () => setStartTime(stepStartTime(startTime, 1));
     resetStartBtn.onclick = () => {
@@ -1055,23 +1086,25 @@ export function setupSettingsUI({
     });
 
     // Handle Resize
-    window.addEventListener('resize', () => applyScaling(savedScaleMode()));
+    window.addEventListener('resize', () => applyLayout());
     // Moving to a display with another pixel ratio changes the clean steps without a resize.
     const watchPixelRatio = (): void => {
         const query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
         query?.addEventListener?.(
             'change',
             () => {
-                applyScaling(savedScaleMode());
+                applyLayout();
                 watchPixelRatio();
             },
             { once: true },
         );
     };
     watchPixelRatio();
+    uiState.on('fullView', () => applyLayout());
 
     // Apply initial
-    applyScaling(savedScale);
+    syncOverlayState();
+    applyLayout(savedScale);
 
     return {
         open,
@@ -1082,8 +1115,10 @@ export function setupSettingsUI({
             open();
             crt.openPicture?.();
         },
-        refreshLayout: () =>
-            applyScaling(localStorage.getItem('jc-scale-mode') || DEFAULT_PREFERENCES['jc-scale-mode']),
+        refreshLayout: () => {
+            syncOverlayState();
+            applyLayout();
+        },
     };
 }
 
@@ -1094,7 +1129,7 @@ function restingTop(element: Element): number {
     return top - (Number(shift) || 0);
 }
 
-function applyScaling(mode: string): void {
+function applyScaling(mode: string, fullView: boolean): void {
     const root = document.getElementById('root');
     if (!root) return;
 
@@ -1103,7 +1138,6 @@ function applyScaling(mode: string): void {
     const dpr = window.devicePixelRatio || 1;
     let automatic = mode === 'auto';
     let smoothScale = 0; // Uniform scale of a picture the browser would otherwise filter smoothly.
-    const fullView = document.body.classList.contains('jc-full-view');
     // TV-off and Full view choose the size themselves, whatever size is saved for the cabinet,
     // so they are as free as Automatic to resample evenly.
     if (document.getElementById('enhanced-hud')?.classList.contains('is-hidden')) {

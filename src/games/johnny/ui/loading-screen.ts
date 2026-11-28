@@ -19,6 +19,7 @@ import shelf from './island-art/shelf.png';
 import objects from './island-art/objects.png';
 import labels from './island-art/labels.png';
 import title from './island-art/title.png';
+import type { JohnnyUIState } from '../state/ui-events.ts';
 
 export const LOADING_ART: readonly string[] = Object.freeze([cabinet, shelf, objects, labels, title]);
 export const MAX_WAIT_MS = 10000;
@@ -38,31 +39,31 @@ const decode = (url: string): Promise<void> =>
         image.src = url;
     });
 
-/** Fired on `window` each time playback begins. */
-export const PLAYING_EVENT = 'johnny-playing';
-
 /** Resolves once the title screen or the missing-data card is showing, or playback has begun. */
-const screenShown = (doc: Document): Promise<void> =>
+const screenShown = (doc: Document, uiState?: JohnnyUIState): Promise<void> =>
     new Promise((resolve) => {
         const targets = [doc.getElementById('start-overlay'), doc.getElementById('data-error')].filter(
             (node): node is HTMLElement => Boolean(node),
         );
-        const shown = (): boolean => targets.some((node) => node.classList.contains('visible'));
-        if (!targets.length || shown()) {
+        const domShown = (): boolean => targets.some((node) => node.classList.contains('visible'));
+        const stateShown = (): boolean => {
+            const state = uiState?.getState();
+            return Boolean(state && (state.playing || state.overlay !== 'none'));
+        };
+        if (!targets.length || domShown() || stateShown()) {
             resolve();
             return;
         }
-        const view = doc.defaultView;
+        let unsubscribe: (() => void) | null = null;
         const done = (): void => {
-            observer.disconnect();
-            view?.removeEventListener(PLAYING_EVENT, done);
+            unsubscribe?.();
+            unsubscribe = null;
             resolve();
         };
-        const observer = new MutationObserver(() => {
-            if (shown()) done();
-        });
-        view?.addEventListener(PLAYING_EVENT, done);
-        for (const node of targets) observer.observe(node, { attributes: true, attributeFilter: ['class'] });
+        unsubscribe =
+            uiState?.subscribe((state) => {
+                if (state.playing || state.overlay !== 'none') done();
+            }) ?? null;
     });
 
 /** Start watching. Returns a promise that resolves when the cover has gone. */
@@ -70,10 +71,12 @@ export function runLoadingScreen({
     doc = document,
     art = LOADING_ART,
     maxWait = MAX_WAIT_MS,
+    uiState,
 }: {
     doc?: Document;
     art?: readonly string[];
     maxWait?: number;
+    uiState?: JohnnyUIState;
 } = {}): Promise<void> {
     const cover = doc.getElementById('jc-loading');
     if (!cover) return Promise.resolve();
@@ -81,7 +84,7 @@ export function runLoadingScreen({
     const steps: Promise<unknown>[] = [
         ...art.map(decode),
         doc.fonts?.ready ? Promise.resolve(doc.fonts.ready).catch(() => {}) : Promise.resolve(),
-        screenShown(doc),
+        screenShown(doc, uiState),
     ];
     let done = 0;
     const report = (): void => {

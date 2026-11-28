@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createJohnnyUIState } from '../../state/ui-events.ts';
 import { setupSettingsUI } from '../settings.ts';
 
 // A controllable stand-in for the WebGL compositor, which jsdom cannot run.
@@ -34,8 +35,9 @@ const start = ({
     vi.stubGlobal('innerWidth', width);
     vi.stubGlobal('innerHeight', height);
     vi.stubGlobal('devicePixelRatio', dpr);
-    const settings = setupSettingsUI();
-    return { settings, root: document.getElementById('root')! };
+    const uiState = createJohnnyUIState();
+    const settings = setupSettingsUI({ uiState });
+    return { settings, uiState, root: document.getElementById('root')! };
 };
 const resampling = () => crt.setResample.mock.calls.at(-1)![0];
 
@@ -75,9 +77,9 @@ it.each([
 );
 
 it('lets Full view resample at any saved size, and stops when a CRT look takes over', () => {
-    const { settings } = start({ mode: 'native', width: 1900, height: 1300 });
+    const { settings, uiState } = start({ mode: 'native', width: 1900, height: 1300 });
     expect(resampling()).toBe(false);
-    document.body.classList.add('jc-full-view');
+    uiState.setFullView(true);
     settings.refreshLayout();
     expect(resampling()).toBe(true);
     crt.setActive!(true);

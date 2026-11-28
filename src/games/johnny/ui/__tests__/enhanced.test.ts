@@ -9,7 +9,10 @@ vi.mock('../../../../dgds/hosts/browser-process.ts', () => ({
     },
 }));
 
-import { setupEnhancedUI, SHELF_SETTING_KEY, TV_TAB_SETTING_KEY, TV_TAB_EVENT } from '../enhanced.ts';
+import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
+import { createPreferencesStore } from '../../state/preferences-store.ts';
+import { setupEnhancedUI, SHELF_SETTING_KEY, TV_TAB_SETTING_KEY } from '../enhanced.ts';
+import { setupSettingsUI } from '../settings.ts';
 import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 
@@ -288,9 +291,9 @@ describe('receding shelf', () => {
         event.pointerType = pointerType;
         target.dispatchEvent(event);
     };
-    const start = () => {
+    const start = (uiState?: JohnnyUIState) => {
         settings = { refreshLayout: vi.fn() };
-        ui = setupEnhancedUI({ settings: settings as never });
+        ui = setupEnhancedUI({ settings: settings as never, uiState });
     };
     beforeEach(() => {
         document.head.querySelectorAll('style').forEach((style) => style.remove());
@@ -595,7 +598,8 @@ describe('receding shelf', () => {
     });
 
     it('lets the Show TV tab be removed for a bare picture, and Options bring it back', () => {
-        start();
+        const uiState = createJohnnyUIState();
+        start(uiState);
         const bar = el('jc-deck-restore-bar'),
             close = el('jc-deck-restore-close');
         expect(bar.hidden).toBe(true); // Only offered while the TV is hidden.
@@ -617,13 +621,13 @@ describe('receding shelf', () => {
         expect(document.activeElement).toBe(document.body);
 
         // The Options setting brings it back at once.
-        window.dispatchEvent(new CustomEvent(TV_TAB_EVENT, { detail: 'shown' }));
+        uiState.setTvTab('shown');
         expect(bar.hidden).toBe(false);
         key('h');
         expect(bar.hidden).toBe(true);
     });
 
-    it('starts without the tab when it was removed earlier, and saves through Options when present', () => {
+    it('starts without the tab when it was removed earlier, and synchronizes Options via PreferencesStore', () => {
         localStorage.setItem(TV_TAB_SETTING_KEY, 'hidden');
         start();
         key('h');
@@ -631,16 +635,16 @@ describe('receding shelf', () => {
         ui!.destroy();
 
         localStorage.clear();
-        const control = document.createElement('select');
-        control.dataset.setting = 'tv-tab';
-        control.append(new Option('', 'shown'), new Option('', 'hidden'));
-        const changed = vi.fn();
-        control.addEventListener('change', changed);
-        document.body.append(control);
-        start();
+        const uiState = createJohnnyUIState();
+        const preferences = createPreferencesStore();
+        setupSettingsUI({ uiState, preferences });
+        ui = setupEnhancedUI({ uiState, preferences });
+        const control = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;
+        expect(control.value).toBe('shown');
         key('h');
         el('jc-deck-restore-close').click();
         expect(control.value).toBe('hidden');
-        expect(changed).toHaveBeenCalledOnce();
+        expect(preferences.get('jc-tv-tab')).toBe('hidden');
+        expect(uiState.getState().tvTab).toBe('hidden');
     });
 });

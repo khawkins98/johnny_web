@@ -65,6 +65,7 @@ interface DebugRunRequest {
 }
 import { placeForGag } from '../island-places.ts';
 import { DEFAULT_START_TIME } from '../start-time.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 import { STEPPER_STYLE, renderStoryStepper, type StepperState } from './story-stepper.ts';
 import { playStepEntrance, stepDirection } from './story-step-motion.ts';
 import { createCardFaceQueue, type CardFaceQueue } from './story-card-faces.ts';
@@ -115,9 +116,11 @@ interface MapResumeState {
 export function setupSceneFlowPanel({
     resolveEntry = () => null,
     sequenceTools = null,
+    preferences = getSharedPreferencesStore(),
 }: {
     resolveEntry?: (name: string) => unknown;
     sequenceTools?: SceneFlowSequenceTools | null;
+    preferences?: PreferencesStore;
 } = {}): SceneFlowPanelHandle {
     const style = document.createElement('style');
     style.innerHTML = `
@@ -473,13 +476,13 @@ export function setupSceneFlowPanel({
     saveClock.onclick = () => {
         if (!bandById(temporaryStatus?.band)) return;
         // The story clock now stands at this time of day, so the sky follows it.
-        localStorage.setItem('jc-time', 'original');
+        preferences.set('jc-time', 'original');
         sequenceTools?.keepVisit?.();
     };
     clockNotice.append(clockMessage, returnLive, saveClock);
     document.body.appendChild(clockNotice);
     const clockDescription = (status: DebugSequenceStatus): string => {
-        const local = localStorage.getItem('jc-time') === 'local';
+        const local = preferences.get('jc-time') === 'local';
         const night =
             status?.forceNight || status?.band
                 ? Boolean(status?.night)

@@ -3,6 +3,7 @@ import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../../dgds/resources/bmp.ts';
 import type { DgdsRuntimeState, TtmRuntimeState } from '../../../dgds/scripting/runtime.ts';
 import type { StartTimeStorage } from '../start-time.ts';
+import { resolveBrowserStorage, type StorageAdapter } from '../state/preferences-store.ts';
 
 export const HOLIDAY_SETTING_KEY = 'jc-holiday-theme';
 
@@ -63,21 +64,22 @@ export const holidayForDate = (date: Date = new Date()): HolidaySpec | null => {
 export const createHolidayOverlay = ({
     resourceProvider,
     now = () => new Date(),
-    storage = globalThis.localStorage,
+    storage,
 }: {
     resourceProvider: ResourceProvider;
     now?: () => Date;
-    storage?: StartTimeStorage | null;
+    storage?: StartTimeStorage | StorageAdapter | null;
 }): ((state: DgdsRuntimeState | TtmRuntimeState, mainContext: CanvasRenderingContext2D) => boolean) => {
     if (typeof resourceProvider?.resolve !== 'function') {
         throw new TypeError('Holiday overlay requires a resource provider');
     }
+    const resolvedStorage = storage === undefined ? resolveBrowserStorage() : storage;
 
     let holidayResource: LoadedBmpResource | undefined;
     return (state, mainContext) => {
         let theme = 'calendar';
         try {
-            theme = storage?.getItem?.(HOLIDAY_SETTING_KEY) || theme;
+            theme = resolvedStorage?.getItem?.(HOLIDAY_SETTING_KEY) || theme;
         } catch {
             // Calendar mode remains available when storage is blocked.
         }

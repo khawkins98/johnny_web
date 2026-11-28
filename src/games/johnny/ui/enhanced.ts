@@ -5,6 +5,8 @@ import { JOHNNY_SCENES } from '../story-controller.ts';
 import { TIDE_BANDS, bandForPhase, gagsFor, keySceneFor, type DescribedGag, type GagRef } from '../story-steps.ts';
 import deckCss from './playback-deck.css?inline';
 import { islandTitle, paintedControl, cabinetArtwork, type PaintedControlName } from './island-art.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
+import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 
 interface DebugSequenceStatus {
     readonly storyDay: number;
@@ -31,7 +33,6 @@ const PLAYBACK_RATES: readonly number[] = [0.5, 1, 2, 4];
 export const SHELF_SETTING_KEY = 'jc-shelf';
 /** 'hidden' removes the Show TV tab, leaving the bare picture when the Island TV is hidden. */
 export const TV_TAB_SETTING_KEY = 'jc-tv-tab';
-export const TV_TAB_EVENT = 'johnny-tv-tab';
 const PEEK_LINGER_MS = 600;
 const isTyping = (target: EventTarget | null): boolean =>
     target instanceof Element &&
@@ -68,11 +69,15 @@ export function setupEnhancedUI({
     sequenceTools = null,
     sceneFlow = null,
     resolveEntry = () => null,
+    preferences = getSharedPreferencesStore(),
+    uiState = createJohnnyUIState(),
 }: {
     settings?: EnhancedSettingsHandle | null;
     sequenceTools?: EnhancedSequenceTools | null;
     sceneFlow?: { open: () => void } | null;
     resolveEntry?: (name: string) => unknown;
+    preferences?: PreferencesStore;
+    uiState?: JohnnyUIState;
 } = {}): EnhancedUIHandle {
     const style = document.createElement('style');
     style.textContent = deckCss;
@@ -150,12 +155,14 @@ export function setupEnhancedUI({
     let picked = false;
     // A saved hidden shelf starts hidden: set the mode before the first layout and skip the slide,
     // so Play does not show the shelf, slide it away and catch the pointer on the way.
-    if (localStorage.getItem(SHELF_SETTING_KEY) === 'receded') {
+    let shelfReceded = preferences.get('jc-shelf') === 'receded';
+    if (shelfReceded) {
         document.body.classList.add('jc-shelf-receded');
         hud.classList.add('is-shelf-instant');
         requestAnimationFrame(() => requestAnimationFrame(() => hud.classList.remove('is-shelf-instant')));
     }
-    let tvTab = localStorage.getItem(TV_TAB_SETTING_KEY) !== 'hidden';
+    let tvTab = preferences.get('jc-tv-tab') !== 'hidden';
+    uiState.setTvTab(tvTab ? 'shown' : 'hidden');
     const showTvTab = (): void => {
         restoreBar.hidden = restore.hidden = hudVisible || !tvTab;
     };
@@ -163,24 +170,18 @@ export function setupEnhancedUI({
         tvTab = detail !== 'hidden';
         showTvTab();
     };
-    const onTvTabSetting = (event: Event): void => {
-        applyTvTabDetail((event as CustomEvent<string>).detail);
-    };
-    window.addEventListener(TV_TAB_EVENT, onTvTabSetting);
+    const unsubscribeTvTabUi = uiState.on('tvTab', applyTvTabDetail);
+    const unsubscribeTvTabPref = preferences.subscribe('jc-tv-tab', (value) => {
+        uiState.setTvTab(value);
+        applyTvTabDetail(value);
+    });
     restoreClose.onclick = () => {
-        // Options owns the saved choice when it is on the page.
-        const control = document.querySelector<HTMLSelectElement>('[data-setting="tv-tab"]');
-        if (control) {
-            control.value = 'hidden';
-            control.dispatchEvent(new Event('change'));
-        } else {
-            localStorage.setItem(TV_TAB_SETTING_KEY, 'hidden');
-            applyTvTabDetail('hidden');
-        }
+        preferences.set('jc-tv-tab', 'hidden');
+        uiState.setTvTab('hidden');
+        applyTvTabDetail('hidden');
         (document.activeElement as HTMLElement | null)?.blur?.();
         screenMessage('Tab removed · H shows the TV · Options brings the tab back');
     };
-    let shelfReceded = localStorage.getItem(SHELF_SETTING_KEY) === 'receded';
     let shelfPeeking = false;
     let peekPinned = false;
     let pointerOnShelf = false;
@@ -248,11 +249,8 @@ export function setupEnhancedUI({
         }
     };
     const sound = button('jc-deck-sound', 'Sound', 'sound', () => {
-        const control = document.querySelector<HTMLSelectElement>('[data-setting="sound"]');
-        if (control) {
-            control.value = control.value === 'off' ? 'on' : 'off';
-            control.dispatchEvent(new Event('change'));
-        }
+        const next = preferences.get('jc-sound') === 'off' ? 'on' : 'off';
+        preferences.set('jc-sound', next);
         renderStatus();
     });
     const speed = button('jc-deck-speed', '1×', 'speed', () => {
@@ -265,11 +263,14 @@ export function setupEnhancedUI({
     button('jc-deck-timeline', 'Timeline', 'book', () => sceneFlow?.open());
     button('jc-deck-picture', 'Picture', 'picture', () => settings?.openPicture?.());
     button('jc-deck-options', 'Options', 'options', () => settings?.open());
-    const fullView = (): void => setFullView(!document.body.classList.contains('jc-full-view'));
+    const fullView = (): void => setFullView(!uiState.getState().fullView);
     button('jc-deck-fullscreen', 'Full view', 'full', fullView);
-    function setFullView(value: boolean): void {
+    function applyFullView(value: boolean): void {
         document.body.classList.toggle('jc-full-view', value);
         setHudVisible(!value);
+    }
+    function setFullView(value: boolean): void {
+        uiState.setFullView(value);
     }
     // Receding shelf. The mode itself resizes the cabinet; a peek is only an overlay.
     const shelfZone: readonly HTMLElement[] = [deck, shelfHandle, shelfEdge];
@@ -306,7 +307,7 @@ export function setupEnhancedUI({
     function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
         const hadFocus = onShelf(document.activeElement);
         shelfReceded = Boolean(value);
-        if (persist) localStorage.setItem(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
+        if (persist) preferences.set('jc-shelf', shelfReceded ? 'receded' : 'shown');
         setShelfPeek(false, { moveFocus: false });
         pointerOnShelf = false;
         document.body.classList.toggle('jc-shelf-receded', shelfReceded);
@@ -391,8 +392,7 @@ export function setupEnhancedUI({
         } else if (shelfPeeking && !pointerOnShelf) setShelfPeek(false, { moveFocus: false });
     };
     window.addEventListener('wheel', onShelfWheel, { passive: true });
-    const onFullView = (): void => setFullView(true);
-    window.addEventListener('johnny-full-view', onFullView);
+    const unsubscribeFullView = uiState.on('fullView', applyFullView);
     const logButton = button('jc-deck-log', 'Log', 'rail', () => setRailOpen(!railOpen));
     logButton.setAttribute('aria-controls', 'jc-log');
     logButton.setAttribute('aria-expanded', 'false');
@@ -410,11 +410,14 @@ export function setupEnhancedUI({
         refreshLayout();
     }
     function setHudVisible(value: boolean): void {
+        if (value && uiState.getState().fullView) {
+            uiState.setFullView(false);
+            return;
+        }
         const hadFocus = hud.contains(document.activeElement);
         const restoreFocus = value && document.activeElement === restore;
         hudVisible = value;
         if (!value) setShelfPeek(false, { moveFocus: false });
-        if (value) document.body.classList.remove('jc-full-view');
         hud.classList.toggle('is-hidden', !value);
         hud.inert = !value;
         hud.setAttribute('aria-hidden', String(!value));
@@ -557,7 +560,7 @@ export function setupEnhancedUI({
             (b) => b.id === (status?.band || bandForPhase(status?.tidePhase as number | null | undefined)?.id),
         );
         const current = Math.min(status?.total || 1, (status?.current ?? -1) + (status?.preview ? 0 : 1));
-        const muted = document.querySelector<HTMLSelectElement>('[data-setting="sound"]')?.value === 'off';
+        const muted = preferences.get('jc-sound') === 'off';
         const signature = JSON.stringify([
             muted,
             p.scene,
@@ -646,6 +649,7 @@ export function setupEnhancedUI({
             screenMessage(name);
         }
     };
+    const unsubscribeSoundPref = preferences.subscribe('jc-sound', () => renderStatus());
     const unsubscribePause = browserPlayback.subscribe(() => {
         previousTime = null;
         renderStatus();
@@ -672,7 +676,7 @@ export function setupEnhancedUI({
     const handleKeydown = (event: KeyboardEvent): void => {
         keyboardInput = true;
         if (modalOpen()) return;
-        if (event.key === 'Escape' && document.body.classList.contains('jc-full-view')) {
+        if (event.key === 'Escape' && uiState.getState().fullView) {
             event.preventDefault();
             setFullView(false);
             return;
@@ -744,6 +748,7 @@ export function setupEnhancedUI({
     observer?.observe($('jc-deck'));
     setShelfReceded(shelfReceded, { persist: false });
     setHudVisible(true);
+    if (uiState.getState().fullView) applyFullView(true);
     renderStatus();
     animationFrame = requestAnimationFrame(render);
     const destroy = (): void => {
@@ -751,6 +756,11 @@ export function setupEnhancedUI({
         observer?.disconnect();
         if (typeof unsubscribe === 'function') unsubscribe();
         unsubscribePause();
+        unsubscribeSoundPref();
+        unsubscribeTvTabUi();
+        unsubscribeTvTabPref();
+        unsubscribeFullView();
+        uiState.setFullView(false);
         browserPlayback.reset();
         clearTimeout(osdTimer);
         clearTimeout(peekTimer);
@@ -758,14 +768,12 @@ export function setupEnhancedUI({
         window.removeEventListener('wheel', onShelfWheel);
         pauseOverlay.remove();
         osd.remove();
-        window.removeEventListener('johnny-full-view', onFullView);
         document.removeEventListener('visibilitychange', resetVisibilityClock);
         window.removeEventListener('keydown', handleKeydown, true);
         window.removeEventListener('resize', onResize);
         document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
         hud.remove();
         restoreBar.remove();
-        window.removeEventListener(TV_TAB_EVENT, onTvTabSetting);
         style.remove();
         refreshLayout();
     };

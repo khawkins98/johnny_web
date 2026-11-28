@@ -13,7 +13,15 @@ import { runJohnnyWalk, runJohnnyPose } from './walking.ts';
 import { createJohnnySelectionPresenter } from './island-presenter.ts';
 import { bandForGag, gagFacts } from './story-steps.ts';
 import { setupSaverMode } from './ui/saver-mode.ts';
-import { PLAYING_EVENT } from './ui/loading-screen.ts';
+import { getSharedPreferencesStore, type PreferencesStore } from './state/preferences-store.ts';
+import { createJohnnyUIState, type JohnnyUIState } from './state/ui-events.ts';
+import { createUrlSyncService, type UrlSyncService } from './state/url-sync.ts';
+
+export interface JohnnyAppOptions {
+    uiState?: JohnnyUIState;
+    urlSync?: UrlSyncService;
+    preferences?: PreferencesStore;
+}
 
 // A time of day asked for from outside (a shared link, a pasted hash) may be one this gag cannot
 // play at, or not a time at all. Whatever the route, the story only ever gets one it can show.
@@ -24,10 +32,14 @@ const withPlayableBand = (
 ): { storyDay?: number; band?: string } | undefined =>
     options?.band == null ? options : { ...options, band: bandForGag(gagFacts({ script, tagId }), options.band) };
 
-export const runJohnnyCastaway = (): Promise<void> => {
-    const story = createJohnnyStoryController();
+export const runJohnnyCastaway = ({
+    uiState = createJohnnyUIState(),
+    urlSync = createUrlSyncService(),
+    preferences = getSharedPreferencesStore(),
+}: JohnnyAppOptions = {}): Promise<void> => {
+    const story = createJohnnyStoryController({ preferences });
     // A `?saver` link: no title screen, straight to Full view (docs/screensaver-mode.md).
-    const saver = setupSaverMode();
+    const saver = setupSaverMode({ uiState, urlSync });
     return runBrowserPresentation({
         game: johnnyCastaway,
         setupDebugUI,
@@ -36,21 +48,30 @@ export const runJohnnyCastaway = (): Promise<void> => {
                 ...options,
                 sequenceTools: options.sequenceTools as unknown as EnhancedSequenceTools | null,
                 sceneFlow: options.sceneFlow as { open: () => void } | null,
+                preferences,
+                uiState,
             });
-            window.dispatchEvent(new Event(PLAYING_EVENT));
-            if (saver.armed) window.dispatchEvent(new Event('johnny-full-view'));
+            uiState.setPlaying(true);
+            if (saver.armed) uiState.setFullView(true);
             return ui;
         },
         autoStart: () => saver.armed,
-        setupSettingsUI,
+        setupSettingsUI: (options) =>
+            setupSettingsUI({
+                ...options,
+                preferences,
+                uiState,
+            }),
         // The Timeline, plus the address bar following what is playing (same story tools).
         setupSceneFlowUI: (options) => {
             const panel = setupSceneFlowPanel({
                 resolveEntry: options.resolveEntry,
                 sequenceTools: options.sequenceTools as unknown as SceneFlowSequenceTools | null,
+                preferences,
             });
             const share = setupShareLink({
                 sequenceTools: options.sequenceTools as unknown as ShareLinkSequenceTools | null,
+                urlSync,
             });
             return {
                 ...panel,
@@ -61,7 +82,15 @@ export const runJohnnyCastaway = (): Promise<void> => {
             };
         },
         soundSettingKey: SOUND_SETTING_KEY,
-        createBackgroundDecorator: createHolidayOverlay as BrowserPresentationOptions['createBackgroundDecorator'],
+        createBackgroundDecorator: (({
+            resourceProvider,
+        }: {
+            resourceProvider: Parameters<typeof createHolidayOverlay>[0]['resourceProvider'];
+        }) =>
+            createHolidayOverlay({
+                resourceProvider,
+                storage: preferences.asStorageAdapter(),
+            })) as BrowserPresentationOptions['createBackgroundDecorator'],
         selectScene: () =>
             story.next() as unknown as ReturnType<NonNullable<BrowserPresentationOptions['selectScene']>>,
         runSequenceTransition: ((options) =>

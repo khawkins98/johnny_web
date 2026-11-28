@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createJohnnyUIState } from '../../state/ui-events.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from '../settings.ts';
 
 describe('settings UI', () => {
@@ -529,18 +530,18 @@ it('keeps an existing shelf preference when seeding defaults and lists the B sho
 it('offers the Show TV tab choice among the everyday options and announces changes', () => {
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     localStorage.clear();
-    setupSettingsUI();
+    const uiState = createJohnnyUIState();
+    setupSettingsUI({ uiState });
     const control = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;
     expect(localStorage.getItem('jc-tv-tab')).toBe('shown');
     expect(control.value).toBe('shown');
     expect(control.labels![0]!.textContent).toBe('With the TV hidden:');
     expect(control.closest('details')).toBeNull(); // Not tucked inside a disclosure.
     const heard = vi.fn();
-    const listener = (event: Event) => heard((event as CustomEvent).detail);
-    window.addEventListener('johnny-tv-tab', listener);
+    const unsubscribe = uiState.on('tvTab', heard);
     control.value = 'hidden';
     control.dispatchEvent(new Event('change'));
-    window.removeEventListener('johnny-tv-tab', listener);
+    unsubscribe();
     expect(localStorage.getItem('jc-tv-tab')).toBe('hidden');
     expect(heard).toHaveBeenCalledWith('hidden');
 });

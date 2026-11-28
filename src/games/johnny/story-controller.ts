@@ -1,14 +1,6 @@
 import { bakeClouds, wordsFromRandom, type CloudDescriptor } from './clouds.ts';
-import {
-    DEFAULT_START_TIME,
-    START_TIME_KEY,
-    dropLegacyStartTime,
-    normalizeStartTime,
-    readStartTime,
-    startTimeForPhase,
-    writeStartTime,
-    type StartTimeStorage,
-} from './start-time.ts';
+import { DEFAULT_START_TIME, normalizeStartTime, startTimeForPhase, type StartTimeStorage } from './start-time.ts';
+import { createPreferencesStore, resolveBrowserStorage, type PreferencesStore } from './state/preferences-store.ts';
 import type { FaithfulRng } from '../../dgds/scripting/faithful-rng.ts';
 
 export { DEFAULT_START_TIME };
@@ -124,6 +116,7 @@ export interface StoryControllerOptions {
     random?: () => number;
     storyRandom?: StoryRandomSource | null;
     storage?: StartTimeStorage | null;
+    preferences?: PreferencesStore;
     now?: () => Date;
 }
 
@@ -657,27 +650,19 @@ export const isStoryEligible = (
 // control stored an override (start-time.ts). Read once per planned batch, as the
 // original recomputes the phase per New Scene. A corrupted value falls back to the
 // default rather than poisoning tidePhase (NaN would empty the eligible set).
-const getStartTime = (storage?: StartTimeStorage | null): number => readStartTime(storage);
+const getStartTime = (prefs: PreferencesStore): number => prefs.get('jc-start-time-hhmm');
 
 // Dual-counter day advance, recovered from FUN_1018_0ba5. Two persisted counters:
 // `target` = the unlocked/keyframe day, and `cur` = the calendar day that chases it
 // one step per real-calendar-day change. A keyframe scene actually playing unlocks the
 // next day (target++). The JS port previously collapsed this to a single day++/clamp.
-const updateStoryDay = (storage: StartTimeStorage | null | undefined, date: Date): number => {
+const updateStoryDay = (prefs: PreferencesStore, date: Date): number => {
     // Full y/m/d key: the binary compares day+month+year, so a run exactly one calendar
     // year later must still register as a date change (a bare day-of-year would not).
     const currentDate = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    let storedDate: string | null | undefined;
-    let target: number;
-    let cur: number;
-    try {
-        storedDate = storage?.getItem?.('jc-story-date');
-        target = Number(storage?.getItem?.('jc-story-target')) || 1;
-        cur = Number(storage?.getItem?.('jc-story-day')) || 1;
-    } catch {
-        target = 1;
-        cur = 1;
-    }
+    const storedDate = prefs.get('jc-story-date');
+    let target = prefs.get('jc-story-target');
+    let cur = prefs.get('jc-story-day');
     if (storedDate && storedDate !== currentDate) {
         if (cur < target) cur++; // calendar chases the unlocked target, one step per day
         if (cur > 11 || cur < 2) {
@@ -685,13 +670,9 @@ const updateStoryDay = (storage: StartTimeStorage | null | undefined, date: Date
             cur = 1;
         } // wrap/clamp to 1..11
     }
-    try {
-        storage?.setItem?.('jc-story-date', currentDate);
-        storage?.setItem?.('jc-story-target', String(target));
-        storage?.setItem?.('jc-story-day', String(cur));
-    } catch {
-        // Persistence is an optional host service, not an engine requirement.
-    }
+    prefs.set('jc-story-date', currentDate);
+    prefs.set('jc-story-target', target);
+    prefs.set('jc-story-day', cur);
     return cur;
 };
 
@@ -702,27 +683,19 @@ const updateStoryDay = (storage: StartTimeStorage | null | undefined, date: Date
 // `updateStoryDay`'s `cur > 11` branch then wraps the whole story back to day 1. Capping
 // target at 11 (the old code) made that wrap dead code and pinned the story on the day-11
 // finale forever -- so there is intentionally no cap here.
-const unlockKeyframeDay = (storage?: StartTimeStorage | null): void => {
-    try {
-        const target = Number(storage?.getItem?.('jc-story-target')) || 1;
-        const cur = Number(storage?.getItem?.('jc-story-day')) || 1;
-        if (target <= cur) storage?.setItem?.('jc-story-target', String(target + 1));
-    } catch {
-        // Persistence is optional.
-    }
+const unlockKeyframeDay = (prefs: PreferencesStore): void => {
+    const target = prefs.get('jc-story-target');
+    const cur = prefs.get('jc-story-day');
+    if (target <= cur) prefs.set('jc-story-target', target + 1);
 };
 
 // The keyframe gate's side effect (FUN_1018_0d76(0x80): `2d9b = 2d9c` once the 10%
 // draw passes, before any record is looked at): the unlocked target falls back to
 // the current day, so a key scene can be planned again on the same day and only
 // a keyframe planned after the last open gate carries the story forward.
-const resetKeyframeTarget = (storage?: StartTimeStorage | null): void => {
-    try {
-        const cur = Number(storage?.getItem?.('jc-story-day')) || 1;
-        storage?.setItem?.('jc-story-target', String(cur));
-    } catch {
-        // Persistence is optional.
-    }
+const resetKeyframeTarget = (prefs: PreferencesStore): void => {
+    const cur = prefs.get('jc-story-day');
+    prefs.set('jc-story-target', cur);
 };
 
 const TIMELINE_PHASES: Readonly<Record<string, number>> = { early: 0, late: 8, night: 12 };
@@ -831,13 +804,18 @@ interface HeldPlace {
 export const createJohnnyStoryController = ({
     random = Math.random,
     storyRandom: initialStoryRandom = null,
-    storage = globalThis.localStorage,
+    storage,
+    preferences,
     now = () => new Date(),
 }: StoryControllerOptions = {}): JohnnyStoryController => {
     let storyRandom = initialStoryRandom;
-    // Once per load: forget the pre-#61 first-run date, which read as HHMM would
-    // shift night. The Start Time setting lives under its own key.
-    dropLegacyStartTime(storage);
+    // Once per load: forget retired keys (including pre-#61 first-run date).
+    const prefs =
+        preferences ??
+        createPreferencesStore({
+            storage: storage === undefined ? resolveBrowserStorage() : storage,
+            migrateOnInit: true,
+        });
     let queue: StorySelection[] = [];
     let transition = 0;
     let sequenceStatus: StorySequenceStatus | null = null;
@@ -883,7 +861,7 @@ export const createJohnnyStoryController = ({
         let site: string;
         if (mask === PickClass.KEYFRAME) {
             if (storyRandom ? storyRandom.modulo(10, 'director-keyframe-gate') !== 0 : random() >= 0.1) return null;
-            resetKeyframeTarget(storage);
+            resetKeyframeTarget(prefs);
             candidates = JOHNNY_SCENES.filter((candidate) => candidate.day === storyDay);
             site = 'director-keyframe-scene';
         } else {
@@ -1094,7 +1072,7 @@ export const createJohnnyStoryController = ({
         startTime?: number;
         band?: string | null;
     }) => {
-        const resolvedStartTime = normalizeStartTime(startTime) ?? getStartTime(storage);
+        const resolvedStartTime = normalizeStartTime(startTime) ?? getStartTime(prefs);
         const tidePhase = band == null ? tidePhaseFor(date, resolvedStartTime) : timelinePhase(band);
         const planned: PlannedEntry[] = [];
         const folded: JohnnySceneRecord[] = [finalScene];
@@ -1206,8 +1184,8 @@ export const createJohnnyStoryController = ({
 
     const buildSequence = (): void => {
         const date = now();
-        const startTime = getStartTime(storage);
-        const storyDay = updateStoryDay(storage, date);
+        const startTime = getStartTime(prefs);
+        const storyDay = updateStoryDay(prefs, date);
         const { ending: finalScene, keyframe } = chooseEnding(storyDay, tidePhaseFor(date, startTime));
         lastEnding = finalScene;
         lastKeyframe = keyframe;
@@ -1215,7 +1193,7 @@ export const createJohnnyStoryController = ({
         // (the dual-counter's second half; the binary sets 30ee and increments 2d9b
         // by the next planning). The calendar counter then chases it on the next
         // real-date change (see updateStoryDay).
-        if (finalScene.day !== 0 || keyframe) unlockKeyframeDay(storage);
+        if (finalScene.day !== 0 || keyframe) unlockKeyframeDay(prefs);
         installPlan(createPlan({ storyDay, finalScene, keyframe, date, startTime }));
     };
 
@@ -1233,42 +1211,22 @@ export const createJohnnyStoryController = ({
     // Player/developer-facing story-day controls. These write the same three
     // persisted keys `updateStoryDay`/`getStartTime` read, so the arc holds and
     // then advances naturally from wherever it's set on the next real-date change.
-    const getStoryDay = (): number => {
-        let stored: number;
-        try {
-            stored = Number(storage?.getItem?.('jc-story-day')) || 1;
-        } catch {
-            stored = 1;
-        }
-        return Math.max(1, Math.min(11, stored));
-    };
+    const getStoryDay = (): number => Math.max(1, Math.min(11, prefs.get('jc-story-day')));
 
     // The stored Start Time override (normalized HHMM), or null when the 09:00
     // default applies.
     const getPersistedStartTime = (): number | null => {
-        let stored: string | null | undefined;
-        try {
-            stored = storage?.getItem?.(START_TIME_KEY);
-        } catch {
-            return null;
-        }
-        if (!stored) return null;
-        const startTime = normalizeStartTime(stored);
-        return startTime == null || startTime === DEFAULT_START_TIME ? null : startTime;
+        const startTime = prefs.get('jc-start-time-hhmm');
+        return startTime === DEFAULT_START_TIME ? null : startTime;
     };
 
     const dateKey = (date: Date): string => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
     const setStoryDay = (day: number): number => {
         const clamped = Math.max(1, Math.min(11, Number(day) || 1));
-        try {
-            const currentDate = dateKey(now());
-            storage?.setItem?.('jc-story-day', String(clamped));
-            storage?.setItem?.('jc-story-target', String(clamped));
-            storage?.setItem?.('jc-story-date', currentDate);
-        } catch {
-            // Persistence is optional.
-        }
+        prefs.set('jc-story-day', clamped);
+        prefs.set('jc-story-target', clamped);
+        prefs.set('jc-story-date', dateKey(now()));
         return clamped;
     };
 
@@ -1314,7 +1272,7 @@ export const createJohnnyStoryController = ({
             const date = now();
             const batch = finalScene === selected ? [selected] : [finalScene, selected];
             const islandState = createIslandState(finalScene, storyDay, date, random, storyRandom, {
-                startTime: getStartTime(storage),
+                startTime: getStartTime(prefs),
                 band,
                 ...batchOptions(batch),
             });
@@ -1363,7 +1321,7 @@ export const createJohnnyStoryController = ({
         keepVisit({ storyDay, band, preview = false }: KeepVisitOptions = {}) {
             heldPlace = null;
             if (storyDay != null) setStoryDay(storyDay);
-            if (band != null) writeStartTime(storage, startTimeForPhase(now(), timelinePhase(band)));
+            if (band != null) prefs.set('jc-start-time-hhmm', startTimeForPhase(now(), timelinePhase(band)));
             // A single gag has no visit of its own to carry on: plan one from the new position.
             // The gag it interrupted belongs to the old position, so it is no longer "the gag
             // playing" either: a later preview must not hold it as the place to go back to.

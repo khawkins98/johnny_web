@@ -1,58 +1,30 @@
 // Values are source-pixel radii or unitless gains. No game state belongs here.
-export interface CrtNumericSettings {
-    blur: number;
-    bleed: number;
-    bloom: number;
-    scanlines: number;
-    curvature: number;
-    vignette: number;
-}
+import {
+    PRESET_KEY,
+    crtLimits,
+    crtPresets,
+    sanitizeCrtSettings,
+    type CrtNumericKey,
+    type CrtNumericSettings,
+    type CrtSettings,
+    type StoredCrtPreset,
+} from '../../state/preferences-store.ts';
 
-export type CrtNumericKey = keyof CrtNumericSettings;
-
-export interface CrtSettings extends CrtNumericSettings {
-    bypass: boolean;
-}
-
-export interface StoredCrtPreset {
-    name: string;
-    settings: CrtSettings;
-}
+export {
+    PRESET_KEY,
+    crtLimits as limits,
+    crtPresets as presets,
+    sanitizeCrtSettings as sanitizeSettings,
+    type CrtNumericKey,
+    type CrtNumericSettings,
+    type CrtSettings,
+    type StoredCrtPreset,
+};
 
 export interface StorageLike {
     getItem: (key: string) => string | null;
     setItem?: (key: string, value: string) => void;
-}
-
-export const limits: Readonly<CrtNumericSettings> = {
-    blur: 2,
-    bleed: 4,
-    bloom: 1,
-    scanlines: 0.5,
-    curvature: 0.3,
-    vignette: 0.6,
-};
-
-export const presets: Readonly<Record<'subtle' | 'balanced' | 'soft' | 'neutral', Readonly<CrtNumericSettings>>> = {
-    subtle: { blur: 0.5, bleed: 0, bloom: 0, scanlines: 0.12, curvature: 0, vignette: 0 },
-    balanced: { blur: 1, bleed: 0.7, bloom: 0.08, scanlines: 0.1, curvature: 0.01, vignette: 0.05 },
-    soft: { blur: 0.9, bleed: 1.5, bloom: 0.18, scanlines: 0.15, curvature: 0.08, vignette: 0.12 },
-    neutral: { blur: 0, bleed: 0, bloom: 0, scanlines: 0, curvature: 0, vignette: 0 },
-};
-
-const clampLimit = (value: unknown, max: number): number =>
-    typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : 0;
-
-export function sanitizeSettings(input: Partial<Record<keyof CrtSettings, unknown>> | null = {}): CrtSettings {
-    return {
-        bypass: input?.bypass === true,
-        blur: clampLimit(input?.blur, limits.blur),
-        bleed: clampLimit(input?.bleed, limits.bleed),
-        bloom: clampLimit(input?.bloom, limits.bloom),
-        scanlines: clampLimit(input?.scanlines, limits.scanlines),
-        curvature: clampLimit(input?.curvature, limits.curvature),
-        vignette: clampLimit(input?.vignette, limits.vignette),
-    };
+    removeItem?: (key: string) => void;
 }
 
 export function readStored<T>(storage: StorageLike | null | undefined, key: string, fallback: T): T {
@@ -75,8 +47,6 @@ export function writeStored(storage: StorageLike | null | undefined, key: string
     }
 }
 
-export const PRESET_KEY = 'jc-crt-presets-v1';
-
 export function readPresets(storage: StorageLike | null | undefined): StoredCrtPreset[] {
     const raw = readStored<unknown>(storage, PRESET_KEY, []);
     if (!Array.isArray(raw)) return [];
@@ -90,5 +60,5 @@ export function readPresets(storage: StorageLike | null | undefined): StoredCrtP
                 (p as { name: string }).name.trim(),
             ),
         )
-        .map((p) => ({ name: p.name.trim().slice(0, 40), settings: sanitizeSettings(p.settings ?? {}) }));
+        .map((p) => ({ name: p.name.trim().slice(0, 40), settings: sanitizeCrtSettings(p.settings ?? {}) }));
 }
