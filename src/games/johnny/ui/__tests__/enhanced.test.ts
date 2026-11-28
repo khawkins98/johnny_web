@@ -445,6 +445,30 @@ describe('receding shelf', () => {
         expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
     });
 
+    it('does not re-peek on stationary pointerenter immediately after Escape, and re-peeks after pointermove', () => {
+        start();
+        const peeking = () => ui!.hud.classList.contains('is-shelf-peeking');
+
+        key('b');
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+
+        el('jc-deck-log').focus();
+        expect(peeking()).toBe(true);
+
+        key('Escape', el('jc-deck-log'));
+        expect(peeking()).toBe(false);
+        expect(document.activeElement).toBe(el('jc-shelf-handle'));
+
+        // Stationary hit-test pointerenter during CSS slide without pointermove must not re-open
+        pointer('pointerenter', el('jc-deck'));
+        expect(peeking()).toBe(false);
+
+        // Genuine pointermove followed by pointerenter re-opens the shelf
+        pointer('pointermove', document);
+        pointer('pointerenter', el('jc-deck'));
+        expect(peeking()).toBe(true);
+    });
+
     it('does not peek while the shelf is in its normal place', () => {
         start();
         pointer('pointerenter', el('jc-deck'));

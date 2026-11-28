@@ -125,6 +125,7 @@ export function createPlaybackShelf({
     let shelfPeeking = false;
     let peekPinned = false;
     let pointerOnShelf = false;
+    let suppressPointerEnterUntilMove = false;
     let peekTimer: ReturnType<typeof setTimeout> | undefined;
     let keyboardInput = false;
     let lastPointerType = '';
@@ -236,6 +237,13 @@ export function createPlaybackShelf({
         if (!next) peekPinned = false;
         if (next === shelfPeeking) return;
         shelfPeeking = next;
+        if (next) {
+            suppressPointerEnterUntilMove = false;
+        } else {
+            pointerOnShelf = false;
+            // Collapsing slides the shelf under any stationary pointer; ignore hit-test pointerenter until it moves.
+            suppressPointerEnterUntilMove = true;
+        }
         hud.classList.toggle('is-shelf-peeking', next);
         shelfHandle.setAttribute('aria-expanded', String(next));
         // A tucked control must not keep focus where it cannot be seen.
@@ -254,11 +262,17 @@ export function createPlaybackShelf({
 
     function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
         if (destroyed) return;
+        const wasReceded = shelfReceded;
         const hadFocus = onShelf(document.activeElement);
         shelfReceded = Boolean(value);
         if (persist) preferences.set(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
         setShelfPeek(false, { moveFocus: false });
         pointerOnShelf = false;
+        if (shelfReceded && !wasReceded) {
+            suppressPointerEnterUntilMove = true;
+        } else if (!shelfReceded) {
+            suppressPointerEnterUntilMove = false;
+        }
         document.body.classList.toggle('jc-shelf-receded', shelfReceded);
         // While tucked, the tab is only on screen with a raised shelf, where it offers to keep it there.
         if (recede.firstElementChild) {
@@ -296,7 +310,7 @@ export function createPlaybackShelf({
 
     const hovers = (event: PointerEvent): boolean => event.pointerType !== 'touch';
     const onShelfEnter = (event: PointerEvent): void => {
-        if (!hovers(event) || !shelfReceded) return;
+        if (!hovers(event) || !shelfReceded || !hudVisible || suppressPointerEnterUntilMove) return;
         pointerOnShelf = true;
         setShelfPeek(true);
     };
@@ -326,9 +340,21 @@ export function createPlaybackShelf({
     deck.addEventListener('focusout', onShelfFocusOut);
     shelfHandle.addEventListener('focusout', onShelfFocusOut);
 
+    const onPointerMove = (event: PointerEvent): void => {
+        if (!hovers(event) || !suppressPointerEnterUntilMove) return;
+        suppressPointerEnterUntilMove = false;
+        // A one-step pointer move onto the shelf fires pointerenter before pointermove; recover peek if now on shelf.
+        if (shelfReceded && hudVisible && !shelfPeeking && onShelf(event.target)) {
+            pointerOnShelf = true;
+            setShelfPeek(true);
+        }
+    };
+    document.addEventListener('pointermove', onPointerMove, true);
+
     const onOutsidePointerDown = (event: PointerEvent): void => {
         keyboardInput = false;
         lastPointerType = event.pointerType || 'mouse';
+        if (hovers(event)) suppressPointerEnterUntilMove = false;
         if (shelfPeeking && !onShelf(event.target)) setShelfPeek(false);
     };
     document.addEventListener('pointerdown', onOutsidePointerDown, true);
@@ -434,6 +460,7 @@ export function createPlaybackShelf({
         unsubscribeFullView();
         uiState.setFullView(false);
         clearTimeout(peekTimer);
+        document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerdown', onOutsidePointerDown, true);
         window.removeEventListener('wheel', onShelfWheel);
         for (const part of shelfZone) {
