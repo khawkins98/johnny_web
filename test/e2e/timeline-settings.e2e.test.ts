@@ -421,6 +421,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             // Reload and start playback again
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
             await browser.press('s');
@@ -523,6 +524,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             // Reload and delete
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
             await browser.press('s');
@@ -599,6 +601,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             await browser.eval(`window.name = '__e2e_block_ls'`);
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
 
