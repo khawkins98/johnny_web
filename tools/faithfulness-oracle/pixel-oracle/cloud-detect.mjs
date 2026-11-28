@@ -12,8 +12,8 @@
 // (within the DAC tolerance) and the grey shading may also show as Windows'
 // static-colour substitute, so any light pixel counts. A placement is accepted
 // when MIN_SCORE of its on-screen pixels match; overlapping hits keep the best.
-import { buildSpriteCanvas } from '../../../src/dgds/graphics.mjs';
-import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { buildSpriteCanvas } from '../../../src/dgds/hosts/canvas-graphics.ts';
+import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { SoftCanvas, installSoftDocument } from './soft-canvas.mjs';
 
 const W = 640;

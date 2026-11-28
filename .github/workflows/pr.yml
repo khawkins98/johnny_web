@@ -2,9 +2,9 @@ name: CI
 
 on:
     pull_request:
-        branches: [main]
+        branches: [main, khawkins98/architecture]
     push:
-        branches: [main]
+        branches: [main, khawkins98/architecture]
 
 jobs:
     test:
@@ -21,8 +21,20 @@ jobs:
 
             - run: pnpm install --frozen-lockfile
 
+            - name: Typecheck
+              run: pnpm run typecheck
+
+            - name: Lint
+              run: pnpm run lint
+
+            - name: Format check
+              run: pnpm run format:check
+
             - name: Run unit tests
               run: pnpm test
+
+            - name: Run tool tests
+              run: pnpm run test:tools
 
             - name: Build
               run: pnpm run build

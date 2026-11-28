@@ -1,0 +1,322 @@
+import * as fflate from 'fflate';
+import { explode } from 'node-pkware/simple';
+
+export interface TscompCompressedEntry {
+    readonly archiveName: string;
+    readonly outputName: string;
+}
+
+export interface TscompArchiveSpec {
+    readonly expectedZipSha256?: string;
+    readonly strictHash: boolean;
+    readonly rawEntries: readonly string[];
+    readonly compressedEntries: readonly TscompCompressedEntry[];
+}
+
+export interface ExtractTscompHooks {
+    readonly onProgress?: (stage: string) => void;
+    readonly onHashWarning?: (expected: string, actual: string) => void;
+}
+
+export class ZipHashMismatchError extends Error {
+    readonly expected: string;
+    readonly actual: string;
+
+    constructor(expected: string, actual: string) {
+        super(`Unsupported or corrupted ZIP file. Expected SHA-256 ${expected}, got ${actual}.`);
+        this.name = 'ZipHashMismatchError';
+        this.expected = expected;
+        this.actual = actual;
+    }
+}
+
+/** Copy any buffer view into a standalone ArrayBuffer so pooled Node Buffers never leak extra bytes. */
+export const toArrayBuffer = (input: ArrayBuffer | ArrayBufferView): ArrayBuffer => {
+    if (input instanceof ArrayBuffer) return input;
+    const view = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+    return view.slice().buffer;
+};
+
+export const sha256Hex = async (buffer: ArrayBuffer | ArrayBufferView): Promise<string> => {
+    const hashBuffer = await crypto.subtle.digest('SHA-256', toArrayBuffer(buffer));
+    return Array.from(new Uint8Array(hashBuffer), (b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+interface Fat12Layout {
+    bytesPerSector: number;
+    sectorsPerCluster: number;
+    reservedSectors: number;
+    numFats: number;
+    rootEntries: number;
+    sectorsPerFat: number;
+    fatOffset: number;
+    rootDirOffset: number;
+    dataOffset: number;
+    clusterSize: number;
+}
+
+const DEFAULT_BYTES_PER_SECTOR = 512;
+const DEFAULT_SECTORS_PER_CLUSTER = 1;
+const DEFAULT_RESERVED_SECTORS = 1;
+const DEFAULT_NUM_FATS = 2;
+const DEFAULT_ROOT_ENTRIES = 224;
+const DEFAULT_SECTORS_PER_FAT = 9;
+const DIR_ENTRY_SIZE = 32;
+
+const isPowerOfTwo = (n: number): boolean => n > 0 && (n & (n - 1)) === 0;
+
+const readUint16LE = (bytes: Uint8Array, offset: number): number =>
+    (bytes[offset] ?? 0) | ((bytes[offset + 1] ?? 0) << 8);
+
+const readUint32LE = (bytes: Uint8Array, offset: number): number =>
+    ((bytes[offset] ?? 0) |
+        ((bytes[offset + 1] ?? 0) << 8) |
+        ((bytes[offset + 2] ?? 0) << 16) |
+        ((bytes[offset + 3] ?? 0) << 24)) >>>
+    0;
+
+const parseFat12Layout = (ima: Uint8Array): Fat12Layout => {
+    const bpbBytesPerSector = ima.length >= 24 ? readUint16LE(ima, 11) : 0;
+    const bpbSectorsPerCluster = ima.length >= 24 ? (ima[13] ?? 0) : 0;
+    const bpbReservedSectors = ima.length >= 24 ? readUint16LE(ima, 14) : 0;
+    const bpbNumFats = ima.length >= 24 ? (ima[16] ?? 0) : 0;
+    const bpbRootEntries = ima.length >= 24 ? readUint16LE(ima, 17) : 0;
+    const bpbSectorsPerFat = ima.length >= 24 ? readUint16LE(ima, 22) : 0;
+
+    const validBpb =
+        bpbBytesPerSector >= 128 &&
+        bpbBytesPerSector <= 4096 &&
+        isPowerOfTwo(bpbBytesPerSector) &&
+        bpbSectorsPerCluster >= 1 &&
+        bpbReservedSectors >= 1 &&
+        bpbNumFats >= 1 &&
+        bpbRootEntries >= 1 &&
+        bpbSectorsPerFat >= 1;
+
+    const bytesPerSector = validBpb ? bpbBytesPerSector : DEFAULT_BYTES_PER_SECTOR;
+    const sectorsPerCluster = validBpb ? bpbSectorsPerCluster : DEFAULT_SECTORS_PER_CLUSTER;
+    const reservedSectors = validBpb ? bpbReservedSectors : DEFAULT_RESERVED_SECTORS;
+    const numFats = validBpb ? bpbNumFats : DEFAULT_NUM_FATS;
+    const rootEntries = validBpb ? bpbRootEntries : DEFAULT_ROOT_ENTRIES;
+    const sectorsPerFat = validBpb ? bpbSectorsPerFat : DEFAULT_SECTORS_PER_FAT;
+
+    const fatOffset = reservedSectors * bytesPerSector;
+    const rootDirOffset = fatOffset + numFats * sectorsPerFat * bytesPerSector;
+    const rootDirSectors = Math.ceil((rootEntries * DIR_ENTRY_SIZE) / bytesPerSector);
+    const dataOffset = rootDirOffset + rootDirSectors * bytesPerSector;
+    const clusterSize = bytesPerSector * sectorsPerCluster;
+
+    return {
+        bytesPerSector,
+        sectorsPerCluster,
+        reservedSectors,
+        numFats,
+        rootEntries,
+        sectorsPerFat,
+        fatOffset,
+        rootDirOffset,
+        dataOffset,
+        clusterSize,
+    };
+};
+
+const readFat12Entry = (ima: Uint8Array, fatOffset: number, cluster: number): number => {
+    const entryByte = fatOffset + Math.floor((cluster * 3) / 2);
+    if (entryByte + 1 >= ima.length) {
+        throw new Error(`FAT12 table out of bounds reading cluster ${cluster}`);
+    }
+    const word = readUint16LE(ima, entryByte);
+    return (cluster & 1) === 0 ? word & 0x0fff : word >> 4;
+};
+
+const readClusterChain = (
+    ima: Uint8Array,
+    layout: Fat12Layout,
+    startCluster: number,
+    fileSize: number,
+    name: string,
+): Uint8Array => {
+    if (fileSize === 0) return new Uint8Array(0);
+    if (startCluster < 2) {
+        throw new Error(`Invalid FAT12 start cluster ${startCluster} for ${name}`);
+    }
+
+    const output = new Uint8Array(fileSize);
+    const visited = new Set<number>();
+    let cluster = startCluster;
+    let written = 0;
+
+    while (written < fileSize) {
+        if (visited.has(cluster)) {
+            throw new Error(`FAT12 cluster cycle detected at cluster ${cluster} for ${name}`);
+        }
+        visited.add(cluster);
+
+        const clusterOffset = layout.dataOffset + (cluster - 2) * layout.clusterSize;
+        if (clusterOffset < layout.dataOffset || clusterOffset + layout.clusterSize > ima.length) {
+            throw new Error(`FAT12 cluster ${cluster} out of bounds for ${name}`);
+        }
+
+        const chunkLen = Math.min(layout.clusterSize, fileSize - written);
+        output.set(ima.subarray(clusterOffset, clusterOffset + chunkLen), written);
+        written += chunkLen;
+
+        if (written >= fileSize) break;
+
+        const next = readFat12Entry(ima, layout.fatOffset, cluster);
+        if (next >= 0xff8) {
+            throw new Error(`FAT12 cluster chain ended prematurely for ${name} (${written}/${fileSize} bytes)`);
+        }
+        if (next === 0x000 || next === 0xff7 || (next >= 0xff0 && next <= 0xff6) || next < 2) {
+            throw new Error(`Invalid FAT12 cluster link 0x${next.toString(16)} for ${name}`);
+        }
+        cluster = next;
+    }
+
+    return output;
+};
+
+export const extractFromFat12 = (
+    imaInput: ArrayBuffer | ArrayBufferView,
+    wantedNames?: readonly string[],
+): Record<string, Uint8Array> => {
+    const ima = new Uint8Array(toArrayBuffer(imaInput));
+    const layout = parseFat12Layout(ima);
+    const wanted = wantedNames ? new Set(wantedNames.map((n) => n.toUpperCase())) : null;
+    const files: Record<string, Uint8Array> = {};
+
+    for (let i = 0; i < layout.rootEntries; i++) {
+        const entryOffset = layout.rootDirOffset + i * DIR_ENTRY_SIZE;
+        if (entryOffset + DIR_ENTRY_SIZE > ima.length) break;
+
+        const firstByte = ima[entryOffset] ?? 0;
+        if (firstByte === 0x00) break;
+        if (firstByte === 0xe5) continue;
+
+        const attr = ima[entryOffset + 11] ?? 0;
+        if (attr & 0x08 || attr & 0x10) continue;
+
+        let name = '';
+        for (let j = 0; j < 8; j++) name += String.fromCharCode(ima[entryOffset + j] ?? 0);
+        let ext = '';
+        for (let j = 0; j < 3; j++) ext += String.fromCharCode(ima[entryOffset + 8 + j] ?? 0);
+        const fullName = ext.trim() ? `${name.trim()}.${ext.trim()}` : name.trim();
+        const normalized = fullName.toUpperCase();
+
+        if (wanted && !wanted.has(normalized)) continue;
+
+        const startCluster = readUint16LE(ima, entryOffset + 26);
+        const fileSize = readUint32LE(ima, entryOffset + 28);
+        files[normalized] = readClusterChain(ima, layout, startCluster, fileSize, normalized);
+    }
+
+    return files;
+};
+
+/**
+ * Decompress a TSComp-wrapped PKWARE-implode file.
+ *
+ * TSComp header (magic 65 5D 13 8C):
+ *   0-3   magic
+ *   4-7   version/flags
+ *   8-11  file count (LE uint32)
+ *   12-27 per-archive metadata (unused here)
+ *   28    original filename length
+ *   29..  filename (ASCII) + null terminator
+ *   data  start of PKWARE implode compressed stream
+ */
+export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: ArrayBuffer; originalName: string } => {
+    const bytes = new Uint8Array(toArrayBuffer(input));
+    if (bytes.length < 30) {
+        throw new Error('Invalid TSComp archive: header too short');
+    }
+    if (bytes[0] !== 0x65 || bytes[1] !== 0x5d || bytes[2] !== 0x13 || bytes[3] !== 0x8c) {
+        throw new Error('Invalid TSComp archive: invalid magic');
+    }
+    const nameLen = bytes[28] ?? 0;
+    const dataStart = 29 + nameLen + 1;
+    if (dataStart > bytes.length) {
+        throw new Error('Invalid TSComp archive: filename exceeds buffer length');
+    }
+
+    let originalName = '';
+    for (let i = 29; i < 29 + nameLen; i++) {
+        originalName += String.fromCharCode(bytes[i] ?? 0);
+    }
+
+    const compressed = bytes.slice(dataStart);
+    const data = explode(compressed.buffer);
+    return { data, originalName };
+};
+
+export const extractTscompArchive = async (
+    buffer: ArrayBuffer | ArrayBufferView,
+    filename: string,
+    spec: TscompArchiveSpec,
+    hooks: ExtractTscompHooks = {},
+): Promise<Record<string, ArrayBuffer>> => {
+    const { onProgress, onHashWarning } = hooks;
+    let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
+    const isZip = filename.toLowerCase().endsWith('.zip');
+
+    if (isZip) {
+        if (spec.expectedZipSha256) {
+            onProgress?.('Verifying ZIP hash...');
+            const actualHash = await sha256Hex(buffer);
+            if (actualHash !== spec.expectedZipSha256) {
+                if (spec.strictHash) {
+                    throw new ZipHashMismatchError(spec.expectedZipSha256, actualHash);
+                }
+                onHashWarning?.(spec.expectedZipSha256, actualHash);
+            }
+        }
+
+        onProgress?.('Extracting floppy image from ZIP...');
+        const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)));
+        for (const [entryName, entryData] of Object.entries(unzipped)) {
+            const lower = entryName.toLowerCase();
+            if (lower.endsWith('.ima') || lower.endsWith('.img')) {
+                imaBuffer = entryData;
+                break;
+            }
+        }
+        if (!imaBuffer) {
+            throw new Error('No .ima/.img floppy image found inside ZIP.');
+        }
+    } else {
+        imaBuffer = buffer;
+    }
+
+    onProgress?.('Parsing FAT12 floppy image...');
+    const wantedNames = [...spec.rawEntries, ...spec.compressedEntries.map((entry) => entry.archiveName)];
+    const fatFiles = extractFromFat12(imaBuffer, wantedNames);
+
+    for (const required of wantedNames) {
+        if (!fatFiles[required.toUpperCase()]) {
+            throw new Error(`Could not find required file ${required} inside floppy image.`);
+        }
+    }
+
+    const outputs: Record<string, ArrayBuffer> = {};
+    for (const compressed of spec.compressedEntries) {
+        onProgress?.(`Decompressing ${compressed.outputName}...`);
+        const raw = fatFiles[compressed.archiveName.toUpperCase()];
+        if (!raw) {
+            throw new Error(`Missing compressed entry ${compressed.archiveName}`);
+        }
+        const { data } = decompressTscomp(raw);
+        outputs[compressed.outputName] = data;
+    }
+
+    for (const rawName of spec.rawEntries) {
+        onProgress?.(`Extracting ${rawName}...`);
+        const raw = fatFiles[rawName.toUpperCase()];
+        if (!raw) {
+            throw new Error(`Missing raw entry ${rawName}`);
+        }
+        outputs[rawName] = toArrayBuffer(raw);
+    }
+
+    onProgress?.('Done!');
+    return outputs;
+};

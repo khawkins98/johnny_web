@@ -2,7 +2,7 @@
 // one gag driven headless. Compare with delay-log.mjs on a capture of the original.
 // Needs the imported game data in public/data/.
 // usage: node measure-holds.mjs BUILDING.ADS 2 [seed=1]
-import { driveGag } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { driveGag } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 
 const [adsName, tagArg, seedArg] = process.argv.slice(2);
 if (!adsName || tagArg === undefined) {

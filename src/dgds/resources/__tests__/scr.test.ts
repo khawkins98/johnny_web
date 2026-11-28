@@ -1,0 +1,115 @@
+import { describe, it, expect } from 'vitest';
+import { loadSCRResourceEntry } from '../scr.ts';
+import { PALETTE } from '../../palette.ts';
+import type { ResourceEntry } from '../../resource.ts';
+
+function ws(arr: Uint8Array, off: number, str: string) {
+    for (let i = 0; i < str.length; i++) arr[off + i] = str.charCodeAt(i);
+}
+function u16(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+}
+function u32(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+    arr[off + 2] = (val >> 16) & 0xff;
+    arr[off + 3] = (val >> 24) & 0xff;
+}
+
+function makeSCREntry(): ResourceEntry {
+    const arr = new Uint8Array(36);
+    ws(arr, 0, 'SCR');
+    arr[3] = 0x00;
+    u16(arr, 4, 0);
+    u16(arr, 6, 0);
+    ws(arr, 8, 'DIM');
+    arr[11] = 0x00;
+    u32(arr, 12, 4);
+    u16(arr, 16, 2);
+    u16(arr, 18, 2);
+    ws(arr, 20, 'BIN');
+    arr[23] = 0x00;
+    u32(arr, 24, 8);
+    arr[28] = 1;
+    u32(arr, 29, 2);
+    arr[33] = 0x02;
+    arr[34] = 0xab;
+    arr[35] = 0xcd;
+    return {
+        name: 'TEST.SCR',
+        type: 'SCR',
+        size: arr.byteLength,
+        offset: 0,
+        compressedSize: arr.byteLength,
+        data: new DataView(arr.buffer),
+        buffer: arr.buffer,
+    };
+}
+
+describe('loadSCRResourceEntry', () => {
+    it('returns correct shape with name and type', () => {
+        const result = loadSCRResourceEntry(makeSCREntry());
+        expect(result.name).toBe('TEST.SCR');
+        expect(result.type).toBe('SCR');
+    });
+
+    it('returns width and height from the DIM block', () => {
+        const result = loadSCRResourceEntry(makeSCREntry());
+        expect(result.width).toBe(2);
+        expect(result.height).toBe(2);
+    });
+
+    it('numImages is always 1 for SCR files', () => {
+        const result = loadSCRResourceEntry(makeSCREntry());
+        expect(result.numImages).toBe(1);
+    });
+
+    it('images array has exactly one entry', () => {
+        const { images } = loadSCRResourceEntry(makeSCREntry());
+        expect(images).toHaveLength(1);
+    });
+
+    it('images[0] has correct width, height, and buffer length', () => {
+        const { images } = loadSCRResourceEntry(makeSCREntry());
+        expect(images[0]!.width).toBe(2);
+        expect(images[0]!.height).toBe(2);
+        expect(images[0]!.buffer).toHaveLength(4);
+    });
+
+    it('images[0].buffer[0] equals the high nibble of first pixel byte (0xA = 10)', () => {
+        const { images } = loadSCRResourceEntry(makeSCREntry());
+        expect(images[0]!.buffer[0]).toBe(0xa);
+    });
+
+    it('all pixel indices are correctly decoded from 4-bit packed bytes', () => {
+        const { images } = loadSCRResourceEntry(makeSCREntry());
+        expect(images[0]!.buffer).toEqual([0xa, 0xb, 0xc, 0xd]);
+    });
+
+    it('pixel objects at images[0].pixels have index, a, r, g, b from PALETTE', () => {
+        const { images } = loadSCRResourceEntry(makeSCREntry());
+        const p = images[0]!.pixels[0]!;
+        expect(p.index).toBe(0xa);
+        expect(p.a).toBe(PALETTE[0xa]!.a);
+        expect(p.r).toBe(PALETTE[0xa]!.r);
+        expect(p.g).toBe(PALETTE[0xa]!.g);
+        expect(p.b).toBe(PALETTE[0xa]!.b);
+    });
+
+    it('throws when the SCR header is wrong', () => {
+        const entry = makeSCREntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 0, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadSCRResourceEntry(bad)).toThrow();
+    });
+
+    it('throws when the DIM block tag is wrong', () => {
+        const entry = makeSCREntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 8, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadSCRResourceEntry(bad)).toThrow();
+    });
+});

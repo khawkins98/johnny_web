@@ -1,7 +1,7 @@
 import { setupGuestControls } from './guest-controls.mjs';
 import { drawCalibration } from './fixtures.mjs';
 import { setupVgaControls, setupLottesControls } from './vga-controls.mjs';
-import { presets } from '../../src/games/johnny/ui/crt/presets.mjs';
+import { presets } from '../../src/games/johnny/ui/crt/presets.ts';
 import { createStage } from './stage.mjs';
 import { setupCrtControls } from './crt-controls.mjs';
 const $ = id => document.getElementById(id);

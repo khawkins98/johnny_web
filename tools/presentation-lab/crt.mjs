@@ -1,1 +1,1 @@
-export { createCrt } from '../../src/games/johnny/ui/crt/renderer.mjs';
+export { createCrt } from '../../src/games/johnny/ui/crt/renderer.ts';

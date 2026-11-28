@@ -32,9 +32,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { buildSpriteCanvas } from '../../../src/dgds/graphics.mjs';
-import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
-import { johnnyCastaway } from '../../../src/games/johnny/manifest.mjs';
+import { buildSpriteCanvas } from '../../../src/dgds/hosts/canvas-graphics.ts';
+import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
+import { johnnyCastaway } from '../../../src/games/johnny/manifest.ts';
 import { detectClouds } from './cloud-detect.mjs';
 import { readFrame, sideBySide, writePng } from './images.mjs';
 import { batchTitleState, batchesFromHost, parseHostLog } from './normal-play.mjs';

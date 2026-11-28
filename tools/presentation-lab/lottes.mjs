@@ -1,1 +1,1 @@
-export * from '../../src/games/johnny/ui/crt/lottes.mjs';
+export * from '../../src/games/johnny/ui/crt/lottes.ts';

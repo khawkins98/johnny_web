@@ -186,10 +186,30 @@ body #settings-modal .settings-start-time output {
     background: var(--island-mint);
     border-color: #a9c9b7;
 }
-body .scene-flow-header{position:sticky;top:-12px;z-index:5;margin:-12px -14px 10px;padding:16px 14px 10px;background:var(--island-paper);border-bottom:2px solid #a9c9b7;box-shadow:0 3px 8px #234e5214}
-body .scene-flow-header .scene-flow-close{top:12px;right:14px}
-@media(max-width:730px){body .scene-flow-header{top:-14px;margin:-14px -12px 10px;padding-inline:12px}}
-:root{--island-orange-ink:#9b5b12}
+body .scene-flow-header {
+    position: sticky;
+    top: -12px;
+    z-index: 5;
+    margin: -12px -14px 10px;
+    padding: 16px 14px 10px;
+    background: var(--island-paper);
+    border-bottom: 2px solid #a9c9b7;
+    box-shadow: 0 3px 8px #234e5214;
+}
+body .scene-flow-header .scene-flow-close {
+    top: 12px;
+    right: 14px;
+}
+@media (max-width: 730px) {
+    body .scene-flow-header {
+        top: -14px;
+        margin: -14px -12px 10px;
+        padding-inline: 12px;
+    }
+}
+:root {
+    --island-orange-ink: #9b5b12;
+}
 
 /* Disclosure groups keep the everyday choices visible and deep controls reachable. */
 body #settings-modal .island-disclosure {
@@ -207,8 +227,17 @@ body #settings-modal .island-disclosure > summary {
     font: 700 16px/1.25 var(--island-body-font);
     color: var(--island-green);
 }
-body #settings-modal .island-disclosure[open] { padding-bottom: 12px; }
-body #settings-modal .island-disclosure .settings-shortcuts { margin: 0; }
-body #settings-modal .johnny-picture { margin-top: 12px; }
+body #settings-modal .island-disclosure[open] {
+    padding-bottom: 12px;
+}
+body #settings-modal .island-disclosure .settings-shortcuts {
+    margin: 0;
+}
+body #settings-modal .johnny-picture {
+    margin-top: 12px;
+}
 
-body #settings-modal .johnny-picture p { font: 14px/1.4 var(--island-body-font); color: var(--island-ink); }
+body #settings-modal .johnny-picture p {
+    font: 14px/1.4 var(--island-body-font);
+    color: var(--island-ink);
+}

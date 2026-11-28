@@ -1,0 +1,60 @@
+import { traceEvent } from './trace-event.ts';
+import type { TraceSink } from './trace-event.ts';
+import { debugLog, getTimestamp, isConsoleLogging, verboseLog } from './log.ts';
+import type { LoadedAdsResource } from '../resources/ads.ts';
+import type { LoadedTtmResource } from '../resources/ttm.ts';
+
+export { debugLog, verboseLog };
+
+export interface SceneLogStateLike {
+    gagId?: number | { id?: number } | string | null;
+    data?: Pick<LoadedAdsResource, 'scenes'> | null;
+    currentScene?: number;
+    runs?: number;
+    trace?: TraceSink | null;
+    getTraceTick?: () => number;
+    tick?: number | null;
+    sceneIdx?: number | null;
+    tagId?: number | null;
+}
+
+export const sceneLog = (state: SceneLogStateLike, action: string, target = ''): void => {
+    let gagId: number | string = typeof state.gagId === 'object' ? (state.gagId?.id ?? '?') : (state.gagId ?? '?');
+    const currentScene = state.currentScene;
+    if (currentScene !== undefined && state.data?.scenes?.[currentScene]) {
+        const tId = state.data.scenes[currentScene].tagId;
+        gagId = typeof tId === 'object' ? (tId?.id ?? '?') : (tId ?? '?');
+    }
+
+    traceEvent(state, 'scene-lifecycle', {
+        action,
+        target,
+        gagId,
+        runs: state.runs || 0,
+    });
+    if (!isConsoleLogging()) return;
+
+    let runStr = '';
+    if (state.runs !== undefined && state.runs > 0) runStr = `R:${state.runs}`;
+    const cycles = [runStr].filter(Boolean).join(' ');
+
+    const gagStr = `[Gag ${String(gagId).padEnd(2, ' ')}]`.padEnd(9, ' ');
+    const actStr = action.padEnd(12, ' ');
+    const tgtStr = target.padEnd(25, ' ');
+    const cycStr = cycles ? `(${cycles})` : '';
+
+    console.log(`[${getTimestamp()}] ${gagStr} | ${actStr} | ${tgtStr} | ${cycStr}`);
+};
+
+/**
+ * Build a human-readable label for a TTM child scene, including the tag
+ * description if available: e.g. "4:113(flip pages)" or "4:113".
+ */
+export const sceneLabel = (
+    scenesRes: readonly (Pick<LoadedTtmResource, 'tags'> | undefined)[] | undefined,
+    sceneIdx: number,
+    tagId: number,
+): string => {
+    const desc = scenesRes?.[sceneIdx]?.tags?.find((t) => t.id === tagId)?.description;
+    return desc ? `${sceneIdx}:${tagId}(${desc})` : `${sceneIdx}:${tagId}`;
+};

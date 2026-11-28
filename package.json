@@ -15,11 +15,16 @@
         "test": "vitest run",
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage",
-        "test:golden": "node test/render-goldens.mjs",
-        "test:golden:update": "node test/render-goldens.mjs --update",
-        "test:faithful": "vitest run test/faithfulness-diff.mjs",
-        "dump": "node src/dump.mjs",
-        "extract": "node src/extract.mjs"
+        "test:golden": "node test/render-goldens.ts",
+        "test:golden:update": "node test/render-goldens.ts --update",
+        "test:faithful": "vitest run test/faithfulness-diff.ts",
+        "test:tools": "node --test tools/presentation-lab/*.test.mjs && node tools/faithfulness-oracle/compare-lifespans.selftest.mjs",
+        "typecheck": "tsc --noEmit",
+        "lint": "eslint --no-error-on-unmatched-pattern src \"test/*.{mjs,ts}\" vite.config.ts eslint.config.mjs",
+        "format": "prettier --write --no-error-on-unmatched-pattern src \"test/*.{mjs,ts}\" vite.config.ts eslint.config.mjs",
+        "format:check": "prettier --check --no-error-on-unmatched-pattern src \"test/*.{mjs,ts}\" vite.config.ts eslint.config.mjs",
+        "dump": "node src/dump.ts",
+        "extract": "node src/extract.ts"
     },
     "dependencies": {
         "@fontsource/caveat": "^5.3.0",
@@ -28,8 +33,16 @@
         "node-pkware": "^6.0.0"
     },
     "devDependencies": {
+        "@types/node": "^26.6.11",
         "@vitest/coverage-v8": "^4.1.12",
+        "eslint": "^10.16.0",
+        "eslint-config-prettier": "^10.1.9",
+        "eslint-import-resolver-typescript": "^4.4.5",
+        "eslint-plugin-import-x": "^4.18.1",
         "jsdom": "^29.1.1",
+        "prettier": "^3.10.1",
+        "typescript": "^6.0.3",
+        "typescript-eslint": "^8.74.0",
         "vite": "^8.3.8",
         "vitest": "^4.1.12"
     },

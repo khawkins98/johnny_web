@@ -1,0 +1,135 @@
+import { describe, it, expect } from 'vitest';
+import { loadADSResourceEntry } from '../ads.ts';
+import type { ResourceEntry } from '../../resource.ts';
+
+function ws(arr: Uint8Array, off: number, str: string) {
+    for (let i = 0; i < str.length; i++) arr[off + i] = str.charCodeAt(i);
+}
+function u16(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+}
+function u32(arr: Uint8Array, off: number, val: number) {
+    arr[off] = val & 0xff;
+    arr[off + 1] = (val >> 8) & 0xff;
+    arr[off + 2] = (val >> 16) & 0xff;
+    arr[off + 3] = (val >> 24) & 0xff;
+}
+
+function makeADSEntry(): ResourceEntry {
+    const arr = new Uint8Array(78);
+
+    ws(arr, 0, 'VER');
+    arr[3] = 0x00;
+    u32(arr, 4, 5);
+    ws(arr, 8, '4.09');
+    arr[12] = 0x00;
+
+    ws(arr, 13, 'ADS');
+    arr[16] = 0x00;
+    u16(arr, 17, 0);
+    u16(arr, 19, 0);
+
+    ws(arr, 21, 'RES');
+    arr[24] = 0x00;
+    u32(arr, 25, 0);
+    u16(arr, 29, 1);
+    u16(arr, 31, 1);
+    ws(arr, 33, 'game.ttm');
+    arr[41] = 0x00;
+
+    ws(arr, 42, 'SCR');
+    arr[45] = 0x00;
+    u32(arr, 46, 10);
+    arr[50] = 1;
+    u32(arr, 51, 4);
+    arr[55] = 0x04;
+    arr[56] = 0x01;
+    arr[57] = 0x00;
+    arr[58] = 0xff;
+    arr[59] = 0xff;
+
+    ws(arr, 60, 'TAG');
+    arr[63] = 0x00;
+    u32(arr, 64, 0);
+    u16(arr, 68, 1);
+    u16(arr, 70, 1);
+    ws(arr, 72, 'start');
+    arr[77] = 0x00;
+
+    return {
+        name: 'TEST.ADS',
+        type: 'ADS',
+        size: arr.byteLength,
+        offset: 0,
+        compressedSize: arr.byteLength,
+        data: new DataView(arr.buffer),
+        buffer: arr.buffer,
+    };
+}
+
+describe('loadADSResourceEntry', () => {
+    it('returns an object with the expected top-level shape', () => {
+        const result = loadADSResourceEntry(makeADSEntry());
+        expect(result.name).toBe('TEST.ADS');
+        expect(result.type).toBe('ADS');
+        expect(Array.isArray(result.resources)).toBe(true);
+        expect(Array.isArray(result.tags)).toBe(true);
+        expect(Array.isArray(result.scripts)).toBe(true);
+        expect(Array.isArray(result.scenes)).toBe(true);
+    });
+
+    it('resources reflects the RES block', () => {
+        const { resources } = loadADSResourceEntry(makeADSEntry());
+        expect(resources).toHaveLength(1);
+        expect(resources[0]!.id).toBe(1);
+        expect(resources[0]!.name).toBe('game.ttm');
+    });
+
+    it('tags reflects the TAG block', () => {
+        const { tags } = loadADSResourceEntry(makeADSEntry());
+        expect(tags).toHaveLength(1);
+        expect(tags[0]!.id).toBe(1);
+        expect(tags[0]!.description).toBe('start');
+    });
+
+    it('scripts contains both the tag-reference and the END command', () => {
+        const { scripts } = loadADSResourceEntry(makeADSEntry());
+        expect(scripts).toHaveLength(2);
+    });
+
+    it('first script entry is the tag reference (opcode = tag id)', () => {
+        const { scripts, tags } = loadADSResourceEntry(makeADSEntry());
+        expect(scripts[0]!.opcode).toBe(1);
+        expect(scripts[0]!.tag).toBe(tags[0]);
+    });
+
+    it('second script entry is the END command (opcode 0xFFFF)', () => {
+        const { scripts } = loadADSResourceEntry(makeADSEntry());
+        expect(scripts[1]!.opcode).toBe(0xffff);
+        expect(scripts[1]!.line).toContain('END');
+    });
+
+    it('scenes contains the final scene block after the loop (last-scene bug fixed)', () => {
+        const { scenes } = loadADSResourceEntry(makeADSEntry());
+        expect(scenes).toHaveLength(1);
+        expect(scenes[0]!.script).toHaveLength(1);
+        expect(scenes[0]!.script[0]!.opcode).toBe(0xffff);
+    });
+
+    it('throws when the VER header is wrong', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 0, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow();
+    });
+
+    it('throws when the ADS block tag is wrong', () => {
+        const entry = makeADSEntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 13, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrow();
+    });
+});
