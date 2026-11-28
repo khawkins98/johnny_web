@@ -141,19 +141,20 @@ describe('playback toolbar and captain’s log', () => {
         ui.destroy();
     });
     it('closes the log with Escape from a form control, but leaves it alone while a modal is open', () => {
-        const ui = setupEnhancedUI();
+        const uiState = createJohnnyUIState();
+        const ui = setupEnhancedUI({ uiState });
         click('jc-deck-log');
         document
             .getElementById('jc-jump-day')!
             .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         expect(document.getElementById('jc-log')!.hidden).toBe(true);
         click('jc-deck-log');
-        const modal = document.createElement('div');
-        modal.id = 'settings-overlay';
-        modal.setAttribute('aria-hidden', 'false');
-        document.body.append(modal);
+        uiState.setActiveDialog('settings');
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         expect(document.getElementById('jc-log')!.hidden).toBe(false);
+        uiState.setActiveDialog('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(document.getElementById('jc-log')!.hidden).toBe(true);
         ui.destroy();
     });
 });
@@ -346,13 +347,12 @@ describe('receding shelf', () => {
     });
 
     it('leaves B to text fields, modal dialogs and modified keys', () => {
-        start();
+        const uiState = createJohnnyUIState();
+        start(uiState);
         const input = document.body.appendChild(document.createElement('input'));
         key('b', input);
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', metaKey: true }));
-        const modal = document.body.appendChild(document.createElement('div'));
-        modal.id = 'settings-overlay';
-        modal.setAttribute('aria-hidden', 'false');
+        uiState.setActiveDialog('settings');
         key('b');
         expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
         expect(localStorage.getItem(SHELF_SETTING_KEY)).toBeNull();
@@ -643,5 +643,91 @@ describe('receding shelf', () => {
         expect(control.value).toBe('hidden');
         expect(preferences.get('jc-tv-tab')).toBe('hidden');
         expect(uiState.getState().tvTab).toBe('hidden');
+    });
+
+    it('guards shortcuts strictly on uiState.activeDialog rather than uncoordinated DOM overlays', () => {
+        const uiState = createJohnnyUIState();
+        start(uiState);
+        browserPlayback.reset();
+
+        const rogueSettings = document.createElement('div');
+        rogueSettings.id = 'settings-overlay';
+        rogueSettings.setAttribute('aria-hidden', 'false');
+        const rogueTimeline = document.createElement('div');
+        rogueTimeline.id = 'scene-flow-overlay';
+        rogueTimeline.setAttribute('aria-hidden', 'false');
+        document.body.append(rogueSettings, rogueTimeline);
+
+        // Uncoordinated DOM overlays do NOT block when uiState.activeDialog === 'none'
+        key('h');
+        expect(ui!.hud.classList.contains('is-hidden')).toBe(true);
+        key('h');
+        expect(ui!.hud.classList.contains('is-hidden')).toBe(false);
+
+        // Coordinated dialog state blocks H, F, B, Space, and Escape
+        for (const dialog of ['settings', 'timeline'] as const) {
+            uiState.setActiveDialog(dialog);
+            key('h');
+            expect(ui!.hud.classList.contains('is-hidden')).toBe(false);
+            key('f');
+            expect(uiState.getState().fullView).toBe(false);
+            key('b');
+            expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+            expect(browserPlayback.paused).toBe(false);
+        }
+
+        uiState.setActiveDialog('none');
+        rogueSettings.remove();
+        rogueTimeline.remove();
+    });
+
+    it('tears down rAF, ResizeObserver, subscriptions, listeners, fullView, and playback on destroy', () => {
+        const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(99);
+        const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
+        const disconnectSpy = vi.fn();
+        class MockResizeObserver {
+            observe = vi.fn();
+            unobserve = vi.fn();
+            disconnect = disconnectSpy;
+        }
+        vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+        const uiState = createJohnnyUIState({ fullView: true });
+        browserPlayback.reset();
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(2);
+        start(uiState);
+
+        settings.refreshLayout.mockClear();
+        ui!.destroy();
+        ui = null;
+
+        expect(rafSpy).toHaveBeenCalled();
+        expect(cancelSpy).toHaveBeenCalledWith(99);
+        expect(disconnectSpy).toHaveBeenCalledOnce();
+        expect(uiState.getState().fullView).toBe(false);
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+        expect(settings.refreshLayout).toHaveBeenCalled();
+        expect(document.getElementById('enhanced-hud')).toBeNull();
+        expect(document.getElementById('jc-deck-restore-bar')).toBeNull();
+        expect(document.getElementById('jc-pause-overlay')).toBeNull();
+        expect(document.getElementById('jc-tv-osd')).toBeNull();
+
+        // Subsequent events after destroy are no-ops
+        settings.refreshLayout.mockClear();
+        window.dispatchEvent(new Event('resize'));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 60 }));
+        document.dispatchEvent(new Event('pointerdown'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        vi.advanceTimersByTime(5000);
+        expect(settings.refreshLayout).not.toHaveBeenCalled();
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+
+        vi.unstubAllGlobals();
     });
 });

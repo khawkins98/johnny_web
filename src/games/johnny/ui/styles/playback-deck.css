@@ -934,6 +934,7 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
     position: absolute;
     left: 0;
     right: 0;
+    top: -42px;
     margin-inline: auto;
     width: max-content;
     height: 40px;
@@ -941,9 +942,6 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
     flex-direction: row;
     align-items: flex-end;
     justify-content: center;
-}
-#jc-deck #jc-deck-tabs {
-    top: -42px;
     gap: 8px;
 }
 #jc-deck-tabs button {

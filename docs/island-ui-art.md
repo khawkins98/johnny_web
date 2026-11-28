@@ -1,6 +1,6 @@
 # Maintaining the illustrated Island UI
 
-Start here when changing Johnny's **Beachcomber / Castaway CRT** interface. The live UI is `src/games/johnny/ui/enhanced.mjs`, despite that historical filename: the single Play flow uses it. Run `pnpm dev`, press Play at `/`, then use **Log**, **Picture**, **Options**, **Timeline** and **H**. This is the real engine, not the earlier frozen-frame mockup.
+Start here when changing Johnny's **Beachcomber / Castaway CRT** interface. The live UI entry is `src/games/johnny/ui/enhanced.ts` (coordinating `src/games/johnny/ui/enhanced/{tv-cabinet,playback-shelf,island-log-drawer}.ts`); the single Play flow uses it. Run `pnpm dev`, press Play at `/`, then use **Log**, **Picture**, **Options**, **Timeline** and **H**. This is the real engine, not the earlier frozen-frame mockup.
 
 ## Direction and origins
 
@@ -14,7 +14,7 @@ The earlier Google Antigravity (`agy`) pixel-art pass remains documented in [his
 
 | Change | File |
 | --- | --- |
-| Buttons, accessible names, real story/session data, keyboard and cleanup | [`enhanced.mjs`](../src/games/johnny/ui/enhanced.mjs) |
+| Buttons, accessible names, real story/session data, keyboard and cleanup | [`enhanced.ts`](../src/games/johnny/ui/enhanced.ts) facade and [`enhanced/`](../src/games/johnny/ui/enhanced/) (`tv-cabinet.ts`, `playback-shelf.ts`, `island-log-drawer.ts`) |
 | Splash cabinet, launch shelf, help note and title styling | [`styles/splash.css`](../src/games/johnny/ui/styles/splash.css), [`index.html`](../index.html) |
 | Original title drawing and source bounds | [`browser-presentation.mjs`](../src/bottle/browser-presentation.mjs), `titleArtworkBounds()` |
 | Shared palette tokens, dialog typography, focus and sticky Settings header | [`styles/tokens.css`](../src/games/johnny/ui/styles/tokens.css), [`styles/island-theme.css`](../src/games/johnny/ui/styles/island-theme.css) |
@@ -62,7 +62,7 @@ Log remains an overlay over the right control cheek (its left edge at 71% is bey
 
 ### Receding shelf (B)
 
-`body.jc-shelf-receded` (preference `jc-shelf`, owned by `enhanced.mjs`) slides `#jc-deck` down with a transform until only its top is in view. `applyScaling()` then passes `shelfTopFor()` from `island-layout.mjs` to `islandLayout()`: the viewport height less `RECEDED_SHELF_RESERVE` (48px for the part of the shelf still showing) instead of the deck's top, and publishes the same value as `--jc-deck-top`. The deck's resting top is measured without its current vertical transform, so neither the slide nor a raise feeds back into the cabinet size. Raising only adds `#enhanced-hud.is-shelf-peeking`; it must not call `refreshLayout()`. While tucked the deck is at z-index 920, above the Log (910), so a raised shelf overlays it. `#jc-shelf-handle` (930) is an unpainted button over the visible strip: hover, tap or focus on it raises the shelf, and it ignores the pointer while the shelf is up. `#jc-shelf-edge` (899) keeps the pointer “on the shelf” in the margin beneath a raised shelf. Tucked shelf controls stay in the Tab order, and focusing one raises the shelf. Focus left behind by a click moves to the handle when the shelf tucks away. The tabs are CSS paper tabs in the existing palette, with 40px targets, hidden while the shelf is tucked; the shelf tab carries an arrow and the TV tabs a small full-view glyph (inline SVG). No artwork was added. The floating Log and the clock notice sit slightly higher on narrow windows to clear the tabs, and sit just above the strip when the shelf is tucked. `prefers-reduced-motion` removes the slide.
+`body.jc-shelf-receded` (preference `jc-shelf`, owned by `enhanced/playback-shelf.ts` via `enhanced.ts`) slides `#jc-deck` down with a transform until only its top is in view. `applyScaling()` then passes `shelfTopFor()` from `island-layout.mjs` to `islandLayout()`: the viewport height less `RECEDED_SHELF_RESERVE` (48px for the part of the shelf still showing) instead of the deck's top, and publishes the same value as `--jc-deck-top`. The deck's resting top is measured without its current vertical transform, so neither the slide nor a raise feeds back into the cabinet size. Raising only adds `#enhanced-hud.is-shelf-peeking`; it must not call `refreshLayout()`. While tucked the deck is at z-index 920, above the Log (910), so a raised shelf overlays it. `#jc-shelf-handle` (930) is an unpainted button over the visible strip: hover, tap or focus on it raises the shelf, and it ignores the pointer while the shelf is up. `#jc-shelf-edge` (899) keeps the pointer “on the shelf” in the margin beneath a raised shelf. Tucked shelf controls stay in the Tab order, and focusing one raises the shelf. Focus left behind by a click moves to the handle when the shelf tucks away. The tabs are CSS paper tabs in the existing palette, with 40px targets, hidden while the shelf is tucked; the shelf tab carries an arrow and the TV tabs a small full-view glyph (inline SVG). No artwork was added. The floating Log and the clock notice sit slightly higher on narrow windows to clear the tabs, and sit just above the strip when the shelf is tucked. `prefers-reduced-motion` removes the slide.
 
 ## Editing or regenerating artwork
 
@@ -142,7 +142,7 @@ Check: game remains 4:3; opening Log leaves the game rectangle identical; roomy 
 
 Also check the receded shelf (`B`) at each size: larger cabinet, identical picture rectangle while peeking, Log and dialogs reachable, H/F round-trips.
 
-Geometry regressions live in `island-layout.test.ts`, `settings.test.ts`, `settings-sizing.test.ts`, `settings/__tests__/*.test.ts`, `scene-flow-panel.test.ts`, and `timeline/__tests__/*.test.ts`; playback wiring, state and hide/restore tests live in `enhanced.test.mjs`. Unit checks complement screenshots: they cannot judge crop seams, lettering or alpha visually.
+Geometry regressions live in `island-layout.test.ts`, `settings.test.ts`, `settings-sizing.test.ts`, `settings/__tests__/*.test.ts`, `scene-flow-panel.test.ts`, and `timeline/__tests__/*.test.ts`; playback wiring, state and hide/restore tests live in `enhanced.test.ts` and `enhanced/__tests__/*.test.ts`. Unit checks complement screenshots: they cannot judge crop seams, lettering or alpha visually.
 
 ## Integration validation (2026-10-24)
 
