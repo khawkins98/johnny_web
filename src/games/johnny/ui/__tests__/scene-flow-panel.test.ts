@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupSceneFlowPanel } from '../scene-flow-panel.ts';
 import { placeForGag } from '../../island-places.ts';
+import { createJohnnyUIState } from '../../state/ui-events.ts';
 
 // Synthetic ADS bytecode ops, matching the shape scene-flow.test.ts uses. Real
 // ADS ops carry a numeric `opcode` (which the outline grouping in scene-flow.ts reads
@@ -157,13 +158,26 @@ const timeChips = (scope: string) =>
     Array.from(document.querySelectorAll<HTMLButtonElement>(`${scope} .story-steps-chip[data-band]`));
 
 describe('scene-flow panel', () => {
+    const activePanels: Array<ReturnType<typeof setupSceneFlowPanel>> = [];
+    const createPanel = (options?: Parameters<typeof setupSceneFlowPanel>[0]) => {
+        const panel = setupSceneFlowPanel(options);
+        activePanels.push(panel);
+        return panel;
+    };
+
     beforeEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    afterEach(() => {
+        while (activePanels.length) activePanels.pop()!.destroy();
+        vi.restoreAllMocks();
         document.body.innerHTML = '';
     });
 
     it("renders the current gag's outline, guards, and RANDOM pick on open", () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -192,7 +206,7 @@ describe('scene-flow panel', () => {
 
     it('links to the committed diagram doc, the extractor source, and the methodology writeup', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -207,7 +221,7 @@ describe('scene-flow panel', () => {
 
     it('opens and closes', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -224,7 +238,7 @@ describe('scene-flow panel', () => {
 
     it('shows a friendly empty state when no gag is active', () => {
         const sequenceTools = makeSequenceTools(null);
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -238,7 +252,7 @@ describe('scene-flow panel', () => {
 
     it('does not crash when resources are not loaded yet', () => {
         const sequenceTools = makeSequenceTools({ script: 'MISSING.ADS', tagId: 1 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -250,7 +264,7 @@ describe('scene-flow panel', () => {
 
     it('updates live when the running gag changes while open', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -296,7 +310,7 @@ describe('scene-flow panel', () => {
 
     it('does not re-render while closed, but reflects the latest gag on next open', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -1195,7 +1209,7 @@ describe('scene-flow panel', () => {
 
     it('tidies the script outline: hides loaders and merges steps that wait on the same scene', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 7 });
-        const panel = setupSceneFlowPanel({
+        const panel = createPanel({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -1252,5 +1266,41 @@ describe('scene-flow panel', () => {
             }),
         );
         panel.destroy();
+    });
+
+    it('coordinates modal mutual exclusion via uiState without querying #settings-overlay', () => {
+        const uiState = createJohnnyUIState();
+        const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
+        const panel = createPanel({
+            resolveEntry: resolveEntry as never,
+            sequenceTools: sequenceTools as never,
+            uiState,
+        });
+        const overlay = document.getElementById('scene-flow-overlay')!;
+
+        // Uncoordinated DOM #settings-overlay does not block when uiState is 'none'.
+        const fakeSettings = document.createElement('div');
+        fakeSettings.id = 'settings-overlay';
+        fakeSettings.setAttribute('aria-hidden', 'false');
+        document.body.appendChild(fakeSettings);
+
+        panel.open();
+        expect(overlay.style.display).toBe('flex');
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        panel.close();
+        expect(uiState.getState().activeDialog).toBe('none');
+        fakeSettings.remove();
+
+        // uiState.activeDialog === 'settings' blocks open() and T shortcut.
+        uiState.setActiveDialog('settings');
+        panel.open();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(overlay.style.display).toBe('none');
+        expect(uiState.getState().activeDialog).toBe('settings');
+
+        uiState.setActiveDialog('none');
+        panel.open();
+        expect(overlay.style.display).toBe('flex');
+        expect(uiState.getState().activeDialog).toBe('timeline');
     });
 });

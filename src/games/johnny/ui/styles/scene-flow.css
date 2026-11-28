@@ -144,9 +144,6 @@
     font-weight: normal;
     font-size: 20px;
 }
-.scene-flow-outline {
-    margin-top: 8px;
-}
 @media (max-width: 730px) {
     #scene-flow-modal {
         padding: 14px 12px;
@@ -399,106 +396,6 @@
     outline: 3px solid rgba(244, 228, 200, 0.86);
     outline-offset: 3px;
 }
-.scene-flow-day-strip {
-    margin: 6px 0 4px;
-}
-.scene-flow-day-buttons {
-    display: grid;
-    grid-template-columns: repeat(11, minmax(0, 1fr));
-    border: 2px solid #8bb9a8;
-}
-.scene-flow-day-buttons button {
-    min-height: 52px;
-    padding: 5px 4px;
-    border: 0;
-    border-right: 1px solid #8bb9a8;
-    background: #c7e4df;
-    color: #234e52;
-    cursor: pointer;
-    text-align: center;
-    overflow: hidden;
-}
-.scene-flow-day-buttons button:last-child {
-    border-right: 0;
-}
-.scene-flow-day-buttons button strong {
-    display: block;
-    font:
-        700 18px/1.2 Georgia,
-        serif;
-    font-variant-numeric: tabular-nums;
-}
-.scene-flow-day-buttons button small {
-    display: block;
-    margin-top: 2px;
-    font:
-        12px/1.3 'Trebuchet MS',
-        Arial,
-        sans-serif;
-    color: #53736a;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.scene-flow-day-buttons button[aria-current='date'] {
-    background: #f2cc91;
-    color: #234e52;
-}
-.scene-flow-day-buttons button[aria-current='date'] small {
-    color: #234e52;
-}
-.scene-flow-day-buttons button[aria-pressed='true'] {
-    box-shadow: inset 0 0 0 3px #fffbe2;
-}
-.scene-flow-day-buttons button:hover {
-    background: #b4d9ce;
-}
-.scene-flow-day-buttons button[aria-current='date']:hover {
-    background: #f6e2ae;
-}
-.scene-flow-day-buttons button:focus-visible {
-    outline: 3px solid #f2cc91;
-    outline-offset: -3px;
-}
-.scene-flow-day-pick {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    border: 2px solid #8bb9a8;
-    border-top: 0;
-    background: #c7e4df;
-    color: #234e52;
-}
-.scene-flow-day-pick[hidden] {
-    display: none;
-}
-.scene-flow-day-pick button {
-    min-height: 40px;
-    padding: 4px 14px;
-    border: 2px solid #22553b;
-    background: #f2cc91;
-    color: #234e52;
-    font:
-        700 14px/1.35 'Trebuchet MS',
-        Arial,
-        sans-serif;
-    cursor: pointer;
-}
-.scene-flow-day-pick button:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-@media (max-width: 720px) {
-    .scene-flow-day-buttons {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-    .scene-flow-day-buttons button small {
-        display: none;
-    }
-}
 .scene-flow-gag {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -569,8 +466,7 @@
     outline: 3px solid #e99a32;
     outline-offset: 2px;
 }
-.scene-flow-play-button,
-.scene-flow-day-pick button {
+.scene-flow-play-button {
     border-radius: 7px 4px;
 }
 .scene-flow-matrix-detail-heading {

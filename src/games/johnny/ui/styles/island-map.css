@@ -433,12 +433,6 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     grid-template-columns: minmax(0, 130px) !important;
     justify-content: center;
 }
-.island-map-panel-art {
-    display: block;
-    width: 84px;
-    height: auto;
-    margin: 0 auto 4px;
-}
 /* A long list scrolls inside the page, so the book keeps its size and the map stays beside it. */
 .island-map-panel .story-steps-grid {
     grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));

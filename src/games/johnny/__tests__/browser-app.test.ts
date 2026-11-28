@@ -244,5 +244,66 @@ describe('Johnny Castaway composition root', () => {
         await expect(appPromise).rejects.toThrow('end test run');
         expect(document.getElementById('settings-overlay')).toBeNull();
         expect(document.getElementById('debug-menu')).toBeNull();
+        expect(document.getElementById('scene-flow-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-cog')).toBeNull();
+        expect(document.getElementById('timeline-clock-notice')).toBeNull();
+    });
+
+    it('shares uiState between Settings and Timeline for mutual exclusion and destroys timeline DOM on exit', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        await vi.waitFor(() => {
+            expect(document.getElementById('settings-overlay')).not.toBeNull();
+            expect(document.getElementById('scene-flow-overlay')).not.toBeNull();
+            expect(document.getElementById('timeline-clock-notice')).not.toBeNull();
+        });
+
+        const settingsOverlay = document.getElementById('settings-overlay')!;
+        const timelineOverlay = document.getElementById('scene-flow-overlay')!;
+
+        // Open Settings via 'S': blocks Timeline via 'T'
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(uiState.getState().activeDialog).toBe('settings');
+        expect(settingsOverlay.getAttribute('aria-hidden')).toBe('false');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(uiState.getState().activeDialog).toBe('settings');
+        expect(timelineOverlay.getAttribute('aria-hidden')).toBe('true');
+
+        // Close Settings, open Timeline via 'T': blocks Settings via 'S'
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect(uiState.getState().activeDialog).toBe('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        expect(timelineOverlay.getAttribute('aria-hidden')).toBe('false');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(uiState.getState().activeDialog).toBe('timeline');
+        expect(settingsOverlay.getAttribute('aria-hidden')).toBe('true');
+
+        // Clean teardown via finally
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(appPromise).rejects.toThrow('end test run');
+        expect(document.getElementById('settings-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-overlay')).toBeNull();
+        expect(document.getElementById('scene-flow-cog')).toBeNull();
+        expect(document.getElementById('timeline-clock-notice')).toBeNull();
     });
 });

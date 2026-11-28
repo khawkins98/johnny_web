@@ -138,6 +138,7 @@ export const runJohnnyCastaway = ({
                 resolveEntry: options.resolveEntry,
                 sequenceTools: options.sequenceTools,
                 preferences,
+                uiState,
             });
             const share = setupShareLink({
                 sequenceTools: options.sequenceTools,
