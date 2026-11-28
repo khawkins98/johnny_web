@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { waitForStart } from '../browser-presentation.ts';
-import type { BottleMountTargets, BottleOverlayKind } from '../game-package.ts';
+import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
+import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
 
 interface MockAudioManager {
     context: {
@@ -164,5 +164,154 @@ describe('starting playback', () => {
         window.dispatchEvent(new Event('pointerdown'));
         expect(audioManager.stopAll).not.toHaveBeenCalled();
         expect(audioManager.context.resume).not.toHaveBeenCalled();
+    });
+
+    it('continues muted without throwing when AudioContext is missing during auto-start or play', async () => {
+        const originalAudioContext = window.AudioContext;
+        const originalWebkitAudioContext = window.webkitAudioContext;
+        Object.defineProperty(window, 'AudioContext', { value: undefined, configurable: true, writable: true });
+        Object.defineProperty(window, 'webkitAudioContext', { value: undefined, configurable: true, writable: true });
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+            const { overlay, playButton, mountTargets } = page();
+            const baseOpts = {
+                mountTargets,
+                settings: { open: vi.fn(), refreshLayout: vi.fn() },
+                existingAudioManager: null,
+                game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } },
+                isSoundEnabled: () => true,
+                archiveBuffer: new ArrayBuffer(0),
+            } as unknown as Parameters<typeof waitForStart>[0];
+
+            const autoResult = await waitForStart({ ...baseOpts, autoStart: true });
+            expect(autoResult.audioManager).toBeNull();
+
+            const manualPromise = waitForStart({ ...baseOpts, autoStart: false });
+            await Promise.resolve();
+            expect(overlay.classList.contains('visible')).toBe(true);
+            playButton.click();
+            const manualResult = await manualPromise;
+            expect(manualResult.audioManager).toBeNull();
+            expect(warnSpy).toHaveBeenCalled();
+        } finally {
+            warnSpy.mockRestore();
+            Object.defineProperty(window, 'AudioContext', {
+                value: originalAudioContext,
+                configurable: true,
+                writable: true,
+            });
+            Object.defineProperty(window, 'webkitAudioContext', {
+                value: originalWebkitAudioContext,
+                configurable: true,
+                writable: true,
+            });
+        }
+    });
+
+    it('defaults sound to enabled without throwing when storage.getItem throws SecurityError', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const { overlay, mountTargets } = page();
+            const audioManager = manager('running');
+            const throwingStorage = {
+                getItem: vi.fn(() => {
+                    throw new DOMException('storage blocked', 'SecurityError');
+                }),
+                setItem: vi.fn(),
+                removeItem: vi.fn(),
+            };
+
+            const result = await waitForStart({
+                mountTargets,
+                settings: { open: vi.fn(), refreshLayout: vi.fn() },
+                existingAudioManager: audioManager as unknown as Parameters<
+                    typeof waitForStart
+                >[0]['existingAudioManager'],
+                game: {
+                    audio: { archive: 'TEST.SCR', sampleOffsets: [-1] },
+                } as unknown as Parameters<typeof waitForStart>[0]['game'],
+                storage: throwingStorage,
+                soundSettingKey: 'jc-sound',
+                archiveBuffer: new ArrayBuffer(0),
+                autoStart: true,
+            });
+
+            expect(result.audioManager).toBe(audioManager);
+            expect(overlay.classList.contains('visible')).toBe(false);
+            expect(throwingStorage.getItem).toHaveBeenCalledWith('jc-sound');
+            expect(audioManager.setEnabled).toHaveBeenCalledWith(true);
+            expect(warnSpy).toHaveBeenCalled();
+        } finally {
+            warnSpy.mockRestore();
+        }
+    });
+
+    it('surfaces data-error overlay when RESOURCE.MAP omits the configured archive entry', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const origFetch = globalThis.fetch;
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg" width="640" height="480"></canvas>
+                <canvas id="fg" width="640" height="480"></canvas>
+                <div id="err-overlay"><div id="err-card"><p id="err-detail"></p></div></div>`;
+            for (const canvas of document.querySelectorAll('canvas')) {
+                vi.spyOn(canvas, 'getContext').mockReturnValue({
+                    clearRect: vi.fn(),
+                    drawImage: vi.fn(),
+                } as unknown as CanvasRenderingContext2D);
+            }
+
+            const emptyMap = new Uint8Array(6).buffer;
+            const emptyBytes = new Uint8Array(0).buffer;
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async (url: string) => ({
+                    ok: true,
+                    headers: new Headers({ 'content-type': 'application/octet-stream' }),
+                    arrayBuffer: async () => (url.endsWith('WORLD.MAP') ? emptyMap : emptyBytes),
+                })),
+            );
+
+            const overlays: BottleOverlayKind[] = [];
+            const game = defineGamePackage({
+                id: 'missing-archive-entry-test',
+                title: 'Missing Archive Test',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'TITLE.SCR',
+                    activity: 'BRIDGE.SCN',
+                    archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
+                },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            await expect(
+                runBrowserPresentation({
+                    game,
+                    mountTargets: {
+                        mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                        canvas: document.getElementById('fg') as HTMLCanvasElement,
+                        dataErrorOverlay: document.getElementById('err-overlay'),
+                        dataErrorCard: document.getElementById('err-card'),
+                        dataErrorDetail: document.getElementById('err-detail'),
+                        onOverlayChange: (overlay) => overlays.push(overlay),
+                    },
+                    setupSettingsUI: () => ({ open: vi.fn() }),
+                }),
+            ).resolves.toBeUndefined();
+
+            expect(overlays).toEqual(['data-error']);
+            expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+            expect(document.getElementById('err-detail')!.textContent).toBe(
+                'Could not parse game data: missing archive entry in RESOURCE.MAP.',
+            );
+        } finally {
+            globalThis.fetch = origFetch;
+            errSpy.mockRestore();
+        }
     });
 });

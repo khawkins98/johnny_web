@@ -37,7 +37,7 @@ export interface AudioContextLike {
         audioData: ArrayBuffer,
         successCallback: (decodedData: AudioBuffer) => void,
         errorCallback?: (error: unknown) => void,
-    ) => void;
+    ) => Promise<AudioBuffer> | void;
     suspend?: () => Promise<void> | void;
     resume?: () => Promise<void> | void;
 }
@@ -143,26 +143,50 @@ const getSoundFxSource = (
                 callback?.();
             } else {
                 const loadFromBuffer = (fileBuffer: ArrayBuffer) => {
+                    if (sampleOffset < 0 || sampleOffset + 8 > fileBuffer.byteLength) {
+                        browserLogger.error(
+                            new RangeError(
+                                `Audio sample ${index} offset ${sampleOffset} is outside buffer bounds (${fileBuffer.byteLength})`,
+                            ),
+                        );
+                        return;
+                    }
                     const data = new DataView(fileBuffer);
-                    const size = data.getInt32(sampleOffset + 4, true) + 8;
+                    const chunkSize = data.getInt32(sampleOffset + 4, true);
+                    const size = chunkSize + 8;
+                    if (chunkSize < 0 || sampleOffset + size > fileBuffer.byteLength) {
+                        browserLogger.error(
+                            new RangeError(
+                                `Audio sample ${index} size ${size} at offset ${sampleOffset} is outside buffer bounds (${fileBuffer.byteLength})`,
+                            ),
+                        );
+                        return;
+                    }
                     const buffer = data.buffer.slice(sampleOffset, sampleOffset + size);
 
-                    context.decodeAudioData?.(
-                        buffer,
-                        (decodeBuffer) => {
-                            if (!samplesSourceCache.has(cacheKey)) {
-                                if (!bufferSource.buffer) {
-                                    bufferSource.buffer = decodeBuffer;
-                                    samplesSourceCache.set(cacheKey, decodeBuffer);
-                                    source.connect();
-                                    callback?.();
+                    try {
+                        const result = context.decodeAudioData?.(
+                            buffer,
+                            (decodeBuffer) => {
+                                if (!samplesSourceCache.has(cacheKey)) {
+                                    if (!bufferSource.buffer) {
+                                        bufferSource.buffer = decodeBuffer;
+                                        samplesSourceCache.set(cacheKey, decodeBuffer);
+                                        source.connect();
+                                        callback?.();
+                                    }
                                 }
-                            }
-                        },
-                        (err) => {
+                            },
+                            (err) => {
+                                browserLogger.error(err);
+                            },
+                        );
+                        void Promise.resolve(result).catch((err) => {
                             browserLogger.error(err);
-                        },
-                    );
+                        });
+                    } catch (err) {
+                        browserLogger.error(err);
+                    }
                 };
 
                 if (config.archiveBuffer) {

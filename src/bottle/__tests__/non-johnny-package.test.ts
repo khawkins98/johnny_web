@@ -483,4 +483,28 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(debugDestroySpy).toHaveBeenCalledOnce();
         expect(document.querySelector('#debug-menu')).toBeNull();
     });
+
+    it('surfaces data-error overlay when the intro screen resource is missing or empty', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [],
+                loadEntry: () => null,
+            }),
+        });
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).resolves.toBeUndefined();
+
+        expect(overlays).toEqual(['data-error']);
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
+        expect(document.getElementById('sq-detail')!.textContent).toContain('TITLE.SCR');
+    });
 });

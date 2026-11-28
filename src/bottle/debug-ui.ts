@@ -532,42 +532,66 @@ export function setupDebugUI({
     const startBtn = makeActionButton(sequenceTools ? 'Start Debug Run' : 'Jump to Script/Gag', () => {
         if (!sequenceTools) return legacyJump();
         const { script, tagId, storyDay } = selectedScene();
-        onStageHashChange?.(formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value }));
-        if (sequenceTools.startRun) {
-            sequenceTools.startRun({
-                mode: playbackModeSelect.value as 'sequence' | 'preview',
-                script,
-                tagId,
-                storyDay,
-            });
-            showActionFeedback(
-                playbackModeSelect.value === 'preview'
-                    ? 'Selected-scene run started; the current chapter will resume afterward.'
-                    : 'Complete-chapter run started.',
-            );
-            renderSequenceStatus();
+        if (!script || !Number.isInteger(tagId) || tagId < 1) {
+            showActionFeedback('Choose a valid script and scene first.');
             return;
         }
-        if (playbackModeSelect.value === 'preview') {
-            session?.setNextSelectionOverride(sequenceTools.preview(script, tagId, { storyDay }));
-            showActionFeedback('Selected-scene run started; the current chapter will resume afterward.');
-        } else {
-            session?.setNextSelectionOverride(null);
-            sequenceTools.planFrom(script, tagId, { storyDay });
-            showActionFeedback('Complete-chapter run started.');
+        try {
+            if (sequenceTools.startRun) {
+                sequenceTools.startRun({
+                    mode: playbackModeSelect.value as 'sequence' | 'preview',
+                    script,
+                    tagId,
+                    storyDay,
+                });
+                onStageHashChange?.(formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value }));
+                showActionFeedback(
+                    playbackModeSelect.value === 'preview'
+                        ? 'Selected-scene run started; the current chapter will resume afterward.'
+                        : 'Complete-chapter run started.',
+                );
+                renderSequenceStatus();
+                return;
+            }
+            if (playbackModeSelect.value === 'preview') {
+                session?.setNextSelectionOverride(sequenceTools.preview(script, tagId, { storyDay }));
+                showActionFeedback('Selected-scene run started; the current chapter will resume afterward.');
+            } else {
+                session?.setNextSelectionOverride(null);
+                sequenceTools.planFrom(script, tagId, { storyDay });
+                showActionFeedback('Complete-chapter run started.');
+            }
+            onStageHashChange?.(formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value }));
+            if (session) session.stopRuntime('script_override');
+            else stopProcess('script_override');
+            renderSequenceStatus();
+        } catch (error) {
+            const message = (error as Error)?.message ?? String(error);
+            browserLogger.warn('[debug run] ignored:', message);
+            showActionFeedback(message);
         }
-        if (session) session.stopRuntime('script_override');
-        else stopProcess('script_override');
-        renderSequenceStatus();
     });
 
     const copyStageBtn = makeActionButton('Copy Stage Link', async () => {
         const { script, tagId, storyDay } = selectedScene();
+        if (!script || !Number.isInteger(tagId) || tagId < 1) {
+            showActionFeedback('Choose a valid script and scene first.');
+            return;
+        }
         const hash = formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value });
         onStageHashChange?.(hash);
         const baseHref = window.location.href.split('#')[0] ?? '';
-        await navigator.clipboard?.writeText?.(`${baseHref}${hash}`);
-        showActionFeedback('Stage link copied.');
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(`${baseHref}${hash}`);
+                showActionFeedback('Stage link copied.');
+            } else {
+                showActionFeedback('Stage link updated in URL.');
+            }
+        } catch (error) {
+            browserLogger.warn('[stage link] clipboard write failed:', (error as Error)?.message ?? error);
+            showActionFeedback('Could not copy stage link to clipboard.');
+        }
     });
 
     scriptsRow.appendChild(scriptLabel);

@@ -878,4 +878,108 @@ describe('developer sequence controls', () => {
         expect(panel.style.left).toBe('170px');
         expect(panel.style.top).toBe('80px');
     });
+
+    it('handles empty or invalid scene selection on Start Debug Run without throwing', () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const startRun = vi.fn(() => {
+            throw new RangeError('Unknown scene');
+        });
+        mountDebugUI({
+            sequenceTools: {
+                preview: vi.fn(),
+                planFrom: vi.fn(),
+                describe: vi.fn(() => null),
+                status: vi.fn(() => null),
+                startRun,
+            } as never,
+            resourceProvider: {
+                names: () => ['ACTIVITY.ADS'],
+                resolve: () => ({ scenes: [{ tagId: { id: 1, description: 'Scene 1' } }] }) as never,
+            },
+            storage,
+        });
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        const startBtn = [...document.querySelectorAll('#debug-menu button')].find(
+            (btn) => (btn as HTMLButtonElement).innerText === 'Start Debug Run',
+        ) as HTMLButtonElement;
+        const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
+
+        // 1. Empty scene selection
+        sceneSelect.replaceChildren();
+        expect(() => startBtn.click()).not.toThrow();
+        expect(startRun).not.toHaveBeenCalled();
+        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
+            'valid script and scene',
+        );
+
+        // 2. Unknown scene throws inside startRun -> caught cleanly
+        sceneSelect.replaceChildren(new Option('Bad', '999'));
+        sceneSelect.value = '999';
+        expect(() => startBtn.click()).not.toThrow();
+        expect(startRun).toHaveBeenCalledOnce();
+        expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
+            'Unknown scene',
+        );
+        warnSpy.mockRestore();
+    });
+
+    it('guards invalid tagId and catches clipboard rejection on Copy Stage Link', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+        const writeText = vi.fn(async () => {
+            throw new DOMException('Clipboard denied', 'NotAllowedError');
+        });
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText },
+        });
+        const onStageHashChange = vi.fn();
+
+        try {
+            mountDebugUI({
+                sequenceTools: {
+                    preview: vi.fn(),
+                    planFrom: vi.fn(),
+                    describe: vi.fn(() => null),
+                    status: vi.fn(() => null),
+                } as never,
+                resourceProvider: {
+                    names: () => ['ACTIVITY.ADS'],
+                    resolve: () => ({ scenes: [{ tagId: { id: 4, description: 'Scene 4' } }] }) as never,
+                },
+                storage,
+                onStageHashChange,
+            });
+
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+            const copyBtn = [...document.querySelectorAll('#debug-menu button')].find(
+                (btn) => (btn as HTMLButtonElement).innerText === 'Copy Stage Link',
+            ) as HTMLButtonElement;
+            const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
+            const feedback = document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement;
+
+            // 1. Empty / tagId < 1 does not emit #stage=... or touch clipboard
+            sceneSelect.replaceChildren();
+            copyBtn.click();
+            await Promise.resolve();
+            expect(onStageHashChange).not.toHaveBeenCalled();
+            expect(writeText).not.toHaveBeenCalled();
+            expect(feedback.innerText).toContain('valid script and scene');
+
+            // 2. Valid scene updates hash and catches rejected clipboard write cleanly
+            sceneSelect.replaceChildren(new Option('Scene 4', '4'));
+            sceneSelect.value = '4';
+            copyBtn.click();
+            await vi.waitFor(() => {
+                expect(feedback.innerText).toBe('Could not copy stage link to clipboard.');
+            });
+            expect(onStageHashChange).toHaveBeenCalledWith('#stage=ACTIVITY.ADS:4&day=1&mode=sequence');
+            expect(writeText).toHaveBeenCalledOnce();
+        } finally {
+            if (origClipboard) Object.defineProperty(navigator, 'clipboard', origClipboard);
+            else Reflect.deleteProperty(navigator, 'clipboard');
+            warnSpy.mockRestore();
+        }
+    });
 });

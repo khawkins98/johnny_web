@@ -270,7 +270,17 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         return;
     }
 
-    const resource = res.getResource(game.resources.archive)!;
+    const resource = res.getResource(game.resources.archive);
+    if (!resource) {
+        showDataError({
+            game,
+            mountTargets,
+            missing: [game.resources.archive],
+            detail: 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
+            onOverlayChange: notifyOverlay,
+        });
+        return;
+    }
     const resourceProvider = createEntryResourceProvider(resource.entries);
 
     // One faithful stream shared across the whole session (matches the binary's
@@ -295,8 +305,30 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     const presentationPolicy = createBrowserPresentationPolicy({ storage: resolvedStorage });
     const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
     const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
-    const introRes = resource.loadEntry(game.resources.intro!) as LoadedScrResource;
-    const title = introRes.images[0]!;
+    let introRes: LoadedScrResource | null = null;
+    try {
+        introRes = resource.loadEntry(game.resources.intro!) as LoadedScrResource | null;
+    } catch (err) {
+        showDataError({
+            game,
+            mountTargets,
+            missing: [game.resources.intro!],
+            detail: `Could not parse game data: ${(err as Error).message}`,
+            onOverlayChange: notifyOverlay,
+        });
+        return;
+    }
+    const title = introRes?.images?.[0] ?? null;
+    if (!introRes || !title) {
+        showDataError({
+            game,
+            mountTargets,
+            missing: [game.resources.intro!],
+            detail: `Could not parse game data: missing ${game.resources.intro}`,
+            onOverlayChange: notifyOverlay,
+        });
+        return;
+    }
     // Title presentation only: remove unused black surround, preserving every
     // visible source pixel and keeping native 640×480 buffers for live playback.
     const titleBounds = titleArtworkBounds(title);
@@ -633,7 +665,7 @@ export function waitForStart({
     archiveBuffer,
     baseUrl,
     autoStart = false,
-}: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager }> {
+}: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager | null }> {
     const resolvedStorage = storage ?? mountTargets?.storage ?? null;
     const soundEnabled =
         isSoundEnabled ??
@@ -644,19 +676,31 @@ export function waitForStart({
         onPlaybackChange ?? mountTargets?.onPlaybackChange ?? mountTargets?.titleShell?.onPlaybackChange;
 
     return new Promise((resolve) => {
-        const audioManagerForStart = () => {
-            const enabled = Boolean(soundEnabled());
-            const nextAudioManager =
-                existingAudioManager ||
-                createAudioManager({
+        const audioManagerForStart = (): BrowserAudioManager | null => {
+            let enabled = true;
+            try {
+                enabled = Boolean(soundEnabled());
+            } catch (err) {
+                browserLogger.warn('[DGDS] Sound preference unavailable, defaulting to enabled:', err);
+            }
+            if (existingAudioManager) {
+                existingAudioManager.setEnabled(enabled);
+                return existingAudioManager;
+            }
+            try {
+                const nextAudioManager = createAudioManager({
                     soundFxVolume: 0.5,
                     enabled,
                     sampleCatalog: game.audio!,
                     archiveBuffer,
                     baseUrl,
                 });
-            nextAudioManager.setEnabled(enabled);
-            return nextAudioManager;
+                nextAudioManager.setEnabled(enabled);
+                return nextAudioManager;
+            } catch (err) {
+                browserLogger.warn('[DGDS] Audio unavailable, continuing muted:', err);
+                return null;
+            }
         };
         if (autoStart) {
             const audioManager = audioManagerForStart();
@@ -713,7 +757,7 @@ export function waitForStart({
  * as an interaction, and the resume it asks for is left waiting. So keep listening until
  * the context has really started.
  */
-function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager): void {
+function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null): void {
     if (audioManager?.context?.state !== 'suspended') return;
     const stopListening = () => {
         window.removeEventListener('pointerdown', resume, true);
@@ -786,11 +830,30 @@ function showDataError({
         },
         { signal },
     );
+    const filePicker = mountTargets.filePicker ?? null;
+    const instructionBox = mountTargets.uploadInstruction ?? null;
+
+    const setInstructionHtml = (html: string) => {
+        const inst = mountTargets.dataErrorInstruction ?? null;
+        if (!inst) return;
+        const hadPicker = Boolean(filePicker && inst.contains(filePicker));
+        inst.innerHTML = html;
+        if (hadPicker && filePicker) inst.appendChild(filePicker);
+    };
+
+    const setInstructionText = (text: string, color?: string) => {
+        const inst = mountTargets.dataErrorInstruction ?? null;
+        if (!inst) return;
+        const hadPicker = Boolean(filePicker && inst.contains(filePicker));
+        inst.textContent = text;
+        if (color) inst.style.color = color;
+        if (hadPicker && filePicker) inst.appendChild(filePicker);
+    };
+
     const processFile = async (file: File | undefined | null, url: string | null) => {
         if (card.dataset.isExtracting) return;
         card.dataset.isExtracting = 'true';
 
-        const inst = mountTargets.dataErrorInstruction ?? null;
         let buffer: ArrayBuffer;
         let filename = '';
 
@@ -803,17 +866,14 @@ function showDataError({
             buffer = await file.arrayBuffer();
             filename = file.name;
         } else if (url && isSupportedExt(url)) {
-            if (inst) inst.innerHTML = 'Downloading from Internet Archive...<br/><small>Please wait</small>';
+            setInstructionHtml('Downloading from Internet Archive...<br/><small>Please wait</small>');
             try {
                 const response = await fetch(url);
                 if (!response.ok) throw new Error('Download failed');
                 buffer = await response.arrayBuffer();
                 filename = url;
             } catch (err) {
-                if (inst) {
-                    inst.textContent = `Could not download: ${(err as Error).message}`;
-                    inst.style.color = '#e07070';
-                }
+                setInstructionText(`Could not download: ${(err as Error).message}`, '#e07070');
                 card.dataset.isExtracting = '';
                 return;
             }
@@ -828,16 +888,13 @@ function showDataError({
                 filename,
                 game,
                 onProgress: (msg) => {
-                    if (inst) inst.innerHTML = `<strong>Extracting...</strong><br/>${msg}`;
+                    setInstructionHtml(`<strong>Extracting...</strong><br/>${msg}`);
                 },
             });
-            if (inst) inst.innerHTML = '<strong>All set!</strong><br/>Reloading...';
+            setInstructionHtml('<strong>All set!</strong><br/>Reloading...');
             setTimeout(() => window.location.reload(), 500);
         } catch (err) {
-            if (inst) {
-                inst.textContent = `Error: ${(err as Error).message}`;
-                inst.style.color = '#e07070';
-            }
+            setInstructionText(`Error: ${(err as Error).message}`, '#e07070');
             card.dataset.isExtracting = '';
         }
     };
@@ -855,9 +912,6 @@ function showDataError({
         },
         { signal },
     );
-
-    const filePicker = mountTargets.filePicker ?? null;
-    const instructionBox = mountTargets.uploadInstruction ?? null;
 
     if (instructionBox && filePicker) {
         instructionBox.addEventListener(
