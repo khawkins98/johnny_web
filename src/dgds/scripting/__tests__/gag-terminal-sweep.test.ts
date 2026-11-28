@@ -67,4 +67,4 @@ describe.skipIf(!hasData)('gag terminal-drain seed sweep', () => {
     });
 });
 
-// (FISHING.ADS #2 -> 1:39 terminal drain is covered by fishing-return-walk.test.mjs.)
+// (FISHING.ADS #2 -> 1:39 terminal drain is covered by fishing-return-walk.test.ts.)

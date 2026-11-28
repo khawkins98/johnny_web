@@ -6,7 +6,7 @@ import { TtmRunMode, TtmRunState, isTtmRunning } from '../ttm-run-state.ts';
 import { clearPulses, count, find, finishNode, makeAdsState, makeProgram, op } from './support/ads-stub-state.ts';
 
 // Unit tests for the ADS interpreter, each pinned to the disassembled handler it
-// reproduces (SCRANTIC.SCR segment 1048; see the module header of ads-walker.mjs).
+// reproduces (SCRANTIC.SCR segment 1048; see the module header of ads-walker.ts).
 
 const IF_NOT_PLAYED = 0x1330;
 const IF_PLAYED = 0x1350;

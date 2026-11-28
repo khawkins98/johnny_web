@@ -1,6 +1,5 @@
 import { createDiagnosticsController, parseDiagnostics } from '../scripting/diagnostics.ts';
 
-export { createDiagnosticsController, parseDiagnostics } from '../scripting/diagnostics.ts';
 export type {
     DiagnosticsChangeListener,
     DiagnosticsController,

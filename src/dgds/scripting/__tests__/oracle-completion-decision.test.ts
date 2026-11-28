@@ -4,7 +4,7 @@ import { driveGag, hasData, loadAds } from './support/drive-gag.ts';
 
 // DEFINITIVE completion diff (issue #11, Phase 1). Slice 1 could only diff the
 // post-tick state, which production has already cleared on the completing tick.
-// The inert 'ads-completion-decision' hook (runtime.mjs #runAdsController) now emits
+// The inert 'ads-completion-decision' hook (runtime.ts #runAdsController) now emits
 // the completion DECISION at the decision point -- the live-thread set + whether the
 // port's KEEP_GOING/unbounded-loop exclusion excluded a still-live thread.
 //

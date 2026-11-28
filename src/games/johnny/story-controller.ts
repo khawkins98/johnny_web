@@ -5,7 +5,7 @@ export { accumulateIslandLayout, isLayoutCompatible, resolveIslandOrigin } from 
 
 export { DEFAULT_START_TIME } from './story/story-progress.ts';
 
-export { TIDE_PHASES, inTideWindow, isNightPhase, isStoryEligible, tidePhaseFor } from './story/story-planner.ts';
+export { TIDE_PHASES, isNightPhase, isStoryEligible, tidePhaseFor } from './story/story-planner.ts';
 export type {
     IslandTitleState,
     StoryPoseSpec,

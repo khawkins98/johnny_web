@@ -95,7 +95,7 @@ const leadingGuard = (script: readonly SceneFlowOpLike[], start: number, end: nu
     return null;
 };
 
-export const buildAdsSlots = (
+const buildAdsSlots = (
     script: readonly SceneFlowOpLike[],
 ): { script: readonly SceneFlowOpLike[]; slots: AdsSlot[] } => {
     const slots: AdsSlot[] = [];

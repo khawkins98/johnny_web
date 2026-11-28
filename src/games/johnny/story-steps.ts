@@ -176,7 +176,7 @@ export function storyScenes(): DescribedGag[] {
  * Everyday gags (those not locked to a story day) in the groups people look for. The groups
  * are the original's own script files under plainer names; within a group, likeliest first.
  */
-export const GAG_FAMILIES = Object.freeze([
+const GAG_FAMILIES = Object.freeze([
     Object.freeze({ id: 'FISHING', label: 'Fishing' }),
     Object.freeze({ id: 'ACTIVITY', label: 'Around the island' }),
     Object.freeze({ id: 'BUILDING', label: 'Camp life' }),

@@ -1,6 +1,6 @@
 # johnny_web
 
-[Johnny Castaway](https://en.wikipedia.org/wiki/Johnny_Castaway), the 1992 screensaver, running in a browser. This project is a fork of [xesf/castaway](https://github.com/xesf/castaway), modernized with ES modules and Vite. Its experimental JavaScript engine, **Bottle DGDS**, reads the original game data.
+[Johnny Castaway](https://en.wikipedia.org/wiki/Johnny_Castaway), the 1992 screensaver, running in a browser. This project is a fork of [xesf/castaway](https://github.com/xesf/castaway), modernized with TypeScript, ES modules, and Vite. Its experimental JavaScript engine, **Bottle DGDS**, reads the original game data.
 
 <p align="center">
   <img src="docs/images/gag-dives.webp" width="464" alt="Johnny's dive being scored by animals on the island">
@@ -38,9 +38,14 @@ Johnny's [11-day story](docs/story-over-time.md) unfolds across visits, with pro
 ## Development
 
 ```bash
-pnpm test          # Vitest suite
-pnpm run build    # Production build in dist/
-pnpm run preview  # Serve the production build locally
+pnpm run typecheck     # TypeScript check (tsc --noEmit)
+pnpm run lint          # ESLint checks
+pnpm run format:check  # Prettier formatting check
+pnpm test              # Vitest unit/integration suite
+pnpm run test:tools    # Tooling self-tests (presentation lab & oracle)
+pnpm run build         # Production build in dist/
+pnpm run test:e2e      # Opaque-box E2E suite (CLI, build, and browser)
+pnpm run preview       # Serve the production build locally
 ```
 
 Start with [Contributing](CONTRIBUTING.md) for the source layout, local data setup, and checks to run before a PR. The [architecture guide](docs/architecture.md) explains how the engine fits together.

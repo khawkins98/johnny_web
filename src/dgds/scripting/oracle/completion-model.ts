@@ -17,8 +17,7 @@ export interface CompletionView {
     liveThreads: string[];
 }
 
-export const isLiveThread = (scene: TtmRunStateLike | null | undefined): boolean =>
-    scene != null && !isTtmFinished(scene);
+const isLiveThread = (scene: TtmRunStateLike | null | undefined): boolean => scene != null && !isTtmFinished(scene);
 
 export const isGagComplete = (state: CompletionStateLike): boolean => {
     const liveThreads = (state.scenes || []).filter(isLiveThread);

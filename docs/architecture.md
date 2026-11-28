@@ -226,11 +226,11 @@ replaced by the model above ([findings Part C](scrantic-re-findings.md#part-c--b
 | Frame scheduling                             | browser scheduler → fixed-step clock → `DgdsRuntime.tick()`                            |
 | Resource decoding                            | archive entries → named-resource provider → runtime                                    |
 | Drawing                                      | frame operations → shared software raster → RGBA upload by browser frame presenter |
-| Enhancement settings                         | browser presentation policy → `localStorage`                                           |
+| Enhancement settings                         | browser presentation policy → injected `StorageReader` (`PreferencesStore` in Johnny), `localStorage` fallback |
 | Randomness                                   | injected random function                                                               |
 | Optional wall time and enhancement animation | browser presentation policy                                                            |
 | Audio                                        | `play-sample` operation → game sample catalogue → Web Audio adapter                    |
-| Playback controls                            | runtime control API → scene navigation, playback rate, HUD, screensaver-only Full view                |
+| Playback controls                            | runtime control API → scene navigation, playback rate, HUD, Full view (`F` or `?saver`) |
 | Diagnostics export                           | JSONL recorder → browser download; optional Vite endpoint for automation               |
 | Title scene/story policy                     | game-owned selector or scheduler → ADS resource and tag                                |
 | Title background overlays                    | game-owned decorator → browser background presenter                                   |

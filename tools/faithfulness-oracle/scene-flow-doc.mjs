@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * scene-flow-doc.mjs — generates docs/scene-flows/<ADSNAME>.md from the real
- * ADS bytecode, using the pure extractor at src/dgds/scripting/scene-flow.mjs.
+ * ADS bytecode, using the pure extractor at src/dgds/scripting/scene-flow.ts.
  *
  * Each gag scene's authored logic (IF_NOT_PLAYED/IF_PLAYED/IF_RUNNING guards,
  * ADD_SCENE/STOP_SCENE actions, RANDOM_START..RANDOM_END picks) is rendered as

@@ -4,7 +4,7 @@
 // compare the original's cloud mix with ours.
 //
 // The original lays clouds out once per bake (FUN_1010_0a38) and never moves them
-// within the batch (src/games/johnny/clouds.mjs), so one clean frame per batch
+// within the batch (src/games/johnny/clouds.ts), so one clean frame per batch
 // is enough. Clouds sit in rows 1..139. A mirrored cloud shows one pixel right of
 // its slot x; `x` here is the slot x (what titleState.clouds holds).
 //

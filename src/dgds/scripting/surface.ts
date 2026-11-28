@@ -4,8 +4,8 @@
 import type { PaletteColor } from '../palette.ts';
 import type { SpriteImage } from '../resources/bmp.ts';
 
-export const SURFACE_WIDTH = 640;
-export const SURFACE_HEIGHT = 480;
+const SURFACE_WIDTH = 640;
+const SURFACE_HEIGHT = 480;
 const MAX_DRAWN_RECTS = 64;
 
 export interface Rect {

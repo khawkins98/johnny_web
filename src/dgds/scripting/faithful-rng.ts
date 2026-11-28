@@ -1,7 +1,7 @@
 // Bit-faithful port of the original 1993 DGDS "Johnny Castaway" binary RNG.
 
 export const FAITHFUL_RNG_SEED_OFFSET = 0x19ae2;
-export const FAITHFUL_RNG_TABLE_SIZE = 56;
+const FAITHFUL_RNG_TABLE_SIZE = 56;
 
 export interface FaithfulSeed {
     i: number;

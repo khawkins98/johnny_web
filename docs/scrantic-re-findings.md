@@ -264,7 +264,7 @@ current spot, roulette-pick a `(segId,weight)`; segment attributes come from the
 file `0x180de` (`+0` startHeading, `+1` endHeading, `+2` endSpot), and its animation frames from the
 walk table row `(FUN_1018_03ea(segId) − 0xaea)/6`. Chain segments until `endSpot == dest`, rotating
 heading one step/frame (opposite = random shortest). Parsed data (30 routes + 34 segments) is
-hardcoded static in `walking.mjs` (`WALK_ROUTES`/`WALK_SEGMENTS`).
+hardcoded static in `walking.ts` (`WALK_ROUTES`/`WALK_SEGMENTS`).
 
 ### Open items (not yet ground-truthed)
 
@@ -364,7 +364,7 @@ or it was baked into `eb0`.** This is the "age-0/age-1 triple" of the tracker.
 
 Columns: where the op draws; what rect it hands the registrar (so present@0, present@1
 and restore@0 are all registered for that rect unless stated); whether it writes `eb0`.
-Port names are from `src/dgds/data/scripting.mjs`. "generic" means the op is not in the
+Port names are from `src/dgds/data/scripting.ts`. "generic" means the op is not in the
 `1058:1275` post-table, so the interpreter calls the registrar with `(x, y, w+8, h+2)`.
 
 | Op | Port name | Draws into | Registered rect | Writes `eb0` | Notes | Conf. |

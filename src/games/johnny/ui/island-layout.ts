@@ -1,8 +1,8 @@
 /** Cabinet artwork coordinates in its original 1536×1024 image. See docs/island-ui-art.md. */
 // Recompose the original PNG in two horizontal slices: 1160 source px become
 // 1023 layout px, with the 376px control cheek kept round. Layout is 1399×1024.
-export const CABINET_ASPECT = 1399 / 1024;
-export const CABINET_APERTURE = Object.freeze({
+const CABINET_ASPECT = 1399 / 1024;
+const CABINET_APERTURE = Object.freeze({
     x: 199 / 1399,
     y: 240 / 1024,
     width: 776 / 1399,
@@ -92,7 +92,7 @@ export function deviceStepScale(
 export const RESAMPLE_MIN_DEVICE_PIXELS = 2;
 
 /** Automatic sizing takes a clean step only when it keeps this share of the fitted size. */
-export const AUTO_SHARP_MIN_FILL = 0.8;
+const AUTO_SHARP_MIN_FILL = 0.8;
 
 /** Whether Automatic should use the whole-device-pixel step rather than a smooth fit. */
 export function prefersDeviceStep(

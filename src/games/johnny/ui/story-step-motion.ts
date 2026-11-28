@@ -8,7 +8,7 @@
  * motion, or when the browser can't animate elements.
  */
 
-export const STEP_LEVELS = Object.freeze(['home', 'detail'] as const);
+const STEP_LEVELS = Object.freeze(['home', 'detail'] as const);
 export type StepLevel = (typeof STEP_LEVELS)[number];
 export type StepDirection = 'forward' | 'back';
 

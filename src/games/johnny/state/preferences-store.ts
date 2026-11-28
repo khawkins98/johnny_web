@@ -232,7 +232,7 @@ const HOLIDAY_THEMES: ReadonlySet<HolidayThemePreference> = new Set([
     'new-year',
 ]);
 
-export const UI_SEEDED_PREFERENCES: Readonly<
+const UI_SEEDED_PREFERENCES: Readonly<
     Pick<PreferenceMap, 'jc-scale-mode' | 'jc-clouds' | 'jc-waves' | 'jc-time' | 'jc-shelf' | 'jc-tv-tab'>
 > = Object.freeze({
     'jc-scale-mode': 'auto',

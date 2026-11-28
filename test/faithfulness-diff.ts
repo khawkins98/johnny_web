@@ -4,7 +4,7 @@
 // fingerprints in test/faithfulness-refs/*.json.
 //
 // NO EMULATOR: this drives only our JS engine (via the sanctioned driveGag()
-// helper, same path as building8-double-johnny.test.mjs) and diffs against
+// helper, same path as building8-double-johnny.test.ts) and diffs against
 // already-committed JSON produced (in an earlier task) from the original binary.
 // Safe for CI -- no dosbox, no game-data dependency beyond the same gitignored
 // public/data assets the rest of the suite already guards with hasData.

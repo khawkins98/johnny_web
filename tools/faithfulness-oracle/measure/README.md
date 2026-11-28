@@ -11,7 +11,7 @@ Inputs and outputs that come from the game (captures, extracted sprites, JSON du
 | `capture-delay-set.sh` | Captures a set of gags in parallel with the `DBX_DELAY` game-clock log. Needs `SP_DOSBOX` and `DBX` as for `capture-original-gag.mjs`. |
 | `delay-log.mjs <delay.log> <slot:tag>` | How many 16 ms game-clock ticks pass per present, and how long each frame of one thread is held, grouped by authored delay. |
 | `clock-jumps.mjs <delay.log> <timeline.jsonl>` | Where the game clock jumps, and which threads started or stopped there (the load-time jumps in METHODOLOGY.md). |
-| `measure-holds.mjs <ADS> <tag>` | The same holds in **our** engine, driven headless through `drive-gag.mjs`. Needs `public/data/`. |
+| `measure-holds.mjs <ADS> <tag>` | The same holds in **our** engine, driven headless through `drive-gag.ts`. Needs `public/data/`. |
 
 ## Island and walk placement
 

@@ -5,7 +5,7 @@ import { driveGag, hasData } from './support/drive-gag.ts';
 // and 11-16, but WOULDBE's LOAD_SCREEN ISLETEMP.SCR lives in tag 3's frame.
 // The gag never loads a screen, ocean, or island sprites of its own. It relies
 // on the host-drawn island, the way the original relies on the host writing
-// ISLETEMP.SCR. The browser host's fallback (src/bottle/host-background.mjs)
+// ISLETEMP.SCR. The browser host's fallback (src/bottle/host-background.ts)
 // supplies that island.
 describe.skipIf(!hasData)('WOULDBEAS background ownership', () => {
     it('never loads a background of its own, so the host must keep its island', () => {

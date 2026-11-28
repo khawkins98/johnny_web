@@ -7,7 +7,7 @@ import { driveGag, hasData, loadAds } from './support/drive-gag.ts';
 import { faithfulRandomFromArchive } from '../faithful-rng.ts';
 
 // The faithful RNG is now the engine's DEFAULT story random source: ADS RANDOM is
-// driven by the original binary's baked lagged-Fibonacci stream (faithful-rng.mjs
+// driven by the original binary's baked lagged-Fibonacci stream (faithful-rng.ts
 // pick(), the one validated LFG consumer -- jump-table 0x3010 -> FUN_1048_0cda).
 // This suite proves the faithful STORY is sound: every gag still runs to completion
 // and FISHING #2 still winds down through its return-walk, so enabling the experiment

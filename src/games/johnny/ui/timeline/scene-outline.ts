@@ -63,7 +63,7 @@ export interface SceneOutlineHandle {
 
 export const isLoaderName = (name: string | undefined): boolean => /^load\b/i.test(name || '');
 
-export function findAdsScene(ads: LoadedAdsResource | null | undefined, tagId: number): AdsScene | undefined {
+function findAdsScene(ads: LoadedAdsResource | null | undefined, tagId: number): AdsScene | undefined {
     return (ads?.scenes || []).find((s) => s.tagId?.id === tagId);
 }
 
