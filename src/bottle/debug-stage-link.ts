@@ -18,7 +18,12 @@ export interface DebugStageInput {
     band?: string | null;
 }
 
-export const parseDebugStageHash = (hash = ''): DebugStageLink | null => {
+export interface DebugStageLinkOptions {
+    readonly dayCount?: number;
+    readonly extensions?: readonly string[];
+}
+
+export const parseDebugStageHash = (hash = '', options: DebugStageLinkOptions = {}): DebugStageLink | null => {
     const params = new URLSearchParams(String(hash).replace(/^#/, ''));
     const stage = params.get('stage');
     const separator = stage?.lastIndexOf(':') ?? -1;
@@ -27,8 +32,25 @@ export const parseDebugStageHash = (hash = ''): DebugStageLink | null => {
     const tagId = Number(stage.slice(separator + 1));
     const storyDay = Number(params.get('day') || 1);
     const mode = params.get('mode') || 'preview';
-    if (!script.endsWith('.ADS') || !Number.isInteger(tagId) || tagId < 1) return null;
-    if (!Number.isInteger(storyDay) || storyDay < 1 || storyDay > 11 || !MODES.has(mode as DebugStageMode)) {
+
+    const normalizedExtensions =
+        options.extensions !== undefined
+            ? options.extensions.map((ext) => (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase())
+            : null;
+    const validScript = normalizedExtensions
+        ? normalizedExtensions.some(
+              (ext) => ext.length > 1 && script.endsWith(ext) && script.length > ext.length && script[0] !== '.',
+          )
+        : /^[^.].*\.[A-Z0-9]+$/.test(script);
+    if (!validScript || !Number.isInteger(tagId) || tagId < 1) return null;
+
+    const maxDay = options.dayCount;
+    if (
+        !Number.isInteger(storyDay) ||
+        storyDay < 1 ||
+        (maxDay !== undefined && storyDay > maxDay) ||
+        !MODES.has(mode as DebugStageMode)
+    ) {
         return null;
     }
     // Optional time of day (a game-defined band id such as "night"); left out when absent or malformed.

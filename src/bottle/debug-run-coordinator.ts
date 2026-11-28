@@ -1,74 +1,20 @@
-import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
-import type { PreviewRouteStep } from '../dgds/scripting/runtime.ts';
+import type {
+    StorySequenceActiveRef,
+    StorySequenceApi,
+    StorySequenceRunRequest,
+    StorySequenceSelection,
+    StorySequenceStatus,
+    StorySequenceTitleState,
+} from './game-package.ts';
 
-export interface DebugSequenceActiveRef {
-    readonly script: string;
-    readonly tagId: number;
-}
-
-export interface DebugSequenceTitleState {
-    readonly storyDay?: number;
-    readonly band?: string | null;
-    readonly lowTide?: boolean;
-    readonly night?: boolean;
-    readonly tidePhase?: number;
-    readonly startTime?: number;
-    readonly island?: boolean;
-    readonly forceNight?: boolean;
-    readonly forceHighTide?: boolean;
-    readonly [key: string]: unknown;
-}
-
-export interface DebugSequenceSelection {
-    readonly script?: string;
-    readonly tagId?: number | null;
-    readonly preview?: boolean;
-    readonly titleState?: DebugSequenceTitleState | null;
-    readonly previewRoute?: ChildScenePreviewRoute;
-    readonly [key: string]: unknown;
-}
-
-export interface DebugSequenceStatus {
-    readonly storyDay: number;
-    readonly band?: string | null;
-    readonly lowTide?: boolean;
-    readonly preview?: boolean;
-    readonly active?: DebugSequenceActiveRef | null;
-    readonly next?: DebugSequenceActiveRef | null;
-    readonly final?: DebugSequenceActiveRef | null;
-    readonly current?: number;
-    readonly total?: number;
-    readonly remaining?: number;
-    readonly resume?: DebugSequenceStatus | null;
-    readonly [key: string]: unknown;
-}
-
-export interface DebugSequenceTools {
-    preview: (script: string, tagId: number, options: { storyDay?: number; band?: string }) => DebugSequenceSelection;
-    planFrom: (script: string, tagId: number, options: { storyDay?: number; band?: string }) => void;
-    returnToLive?: () => void;
-    clearRun?: () => void;
-    holdPlace?: (reason: string) => void;
-    keepVisit?: (visit: { storyDay: number; band: string; preview: boolean }) => void;
-    status?: () => DebugSequenceStatus | null;
-    subscribeStatus?: (listener: () => void) => (() => void) | void;
-    describe?: (script: string, tagId: number) => Record<string, unknown> | null;
-    getStoryDay?: () => number;
-    setStoryDay?: (day: number) => number;
-    advanceStoryDay?: () => number;
-    startRun?: (request: DebugRunRequest) => unknown;
-}
-
-export interface DebugRunRequest {
-    mode: 'live' | 'preview' | 'preview-child' | 'sequence';
-    script?: string;
-    tagId?: number;
-    storyDay?: number;
-    band?: string | null;
-    slot?: number;
-    childTag?: number;
-    route?: readonly PreviewRouteStep[];
-}
+export type DebugSequenceActiveRef = StorySequenceActiveRef;
+export type RunTitleState = StorySequenceTitleState;
+export type DebugSequenceTitleState = StorySequenceTitleState;
+export type DebugSequenceSelection = StorySequenceSelection;
+export type RunStatus = StorySequenceStatus;
+export type DebugSequenceStatus = StorySequenceStatus;
+export type DebugSequenceTools = StorySequenceApi;
+export type DebugRunRequest = StorySequenceRunRequest;
 
 export interface DebugRunAttempt {
     readonly generation: number;
@@ -80,8 +26,8 @@ export interface DebugRunCoordinator {
     request: (req: DebugRunRequest) => DebugSequenceSelection | null;
     keep: () => boolean;
     reset: () => void;
-    status: () => DebugSequenceStatus | null;
-    subscribeStatus: (listener: (status: DebugSequenceStatus | null) => void) => () => void;
+    status: () => RunStatus | null;
+    subscribeStatus: (listener: (status: RunStatus | null) => void) => () => void;
     activate: (selection: DebugSequenceSelection) => void;
     beginAttempt: () => DebugRunAttempt;
     endAttempt: (attempt: DebugRunAttempt) => void;
@@ -111,37 +57,42 @@ export const createDebugRunCoordinator = ({
     let keptSelection: DebugSequenceSelection | null = null;
     let generation = 0;
     let interruptionReason = 'script_override';
-    const statusListeners = new Set<(status: DebugSequenceStatus | null) => void>();
+    const statusListeners = new Set<(status: RunStatus | null) => void>();
 
-    const status = (): DebugSequenceStatus | null => {
+    const status = (): RunStatus | null => {
         const resumedSequence = sequenceTools.status?.() ?? null;
         if (!activeSelection?.preview) return resumedSequence;
 
         const script = activeSelection.script ?? '';
         const tagId = activeSelection.tagId ?? 0;
+        const titleState = activeSelection.titleState;
+        const hasBand = Boolean(titleState && typeof titleState === 'object' && 'band' in titleState);
+        const titleStoryDay =
+            titleState &&
+            typeof titleState === 'object' &&
+            'storyDay' in titleState &&
+            typeof titleState.storyDay === 'number'
+                ? titleState.storyDay
+                : undefined;
+
         return Object.freeze({
-            storyDay: activeSelection.titleState?.storyDay ?? resumedSequence?.storyDay ?? 1,
+            ...(titleState && typeof titleState === 'object' ? titleState : {}),
+            storyDay: titleStoryDay ?? resumedSequence?.storyDay ?? 1,
             current: 1,
             total: 1,
             remaining: 0,
             active: Object.freeze({ script, tagId }),
             next: null,
             final: Object.freeze({ script, tagId }),
-            ...Object.fromEntries(
-                ['band', 'night', 'tidePhase', 'startTime', 'island', 'forceNight', 'forceHighTide'].map((key) => [
-                    key,
-                    activeSelection?.titleState?.[key],
-                ]),
-            ),
-            lowTide: activeSelection.titleState?.lowTide ?? false,
             preview: true,
             resume: resumedSequence,
-            ...(keptSelection === activeSelection ? { band: null, preview: false } : {}),
+            ...(keptSelection === activeSelection ? { ...(hasBand ? { band: null } : {}), preview: false } : {}),
         });
     };
 
     const publishStatus = (): void => {
-        for (const listener of statusListeners) listener(status());
+        const current = status();
+        for (const listener of statusListeners) listener(current);
     };
 
     sequenceTools.subscribeStatus?.(publishStatus);
@@ -179,6 +130,7 @@ export const createDebugRunCoordinator = ({
         activeAttempt?.controller.abort('script_override');
         stopRuntime('script_override');
         activeSelection = null;
+        keptSelection = null;
         publishStatus();
         return override;
     };
@@ -186,13 +138,21 @@ export const createDebugRunCoordinator = ({
     /** Keep the temporary day and time of day as the saved position, without a cut. */
     const keep = (): boolean => {
         const current = status();
-        if (!current?.band) return false;
-        sequenceTools.keepVisit?.({
-            storyDay: current.storyDay,
-            band: current.band,
-            preview: Boolean(current.preview),
-        });
+        if (!current) return false;
+        const canKeep = sequenceTools.canKeep ? sequenceTools.canKeep(current) : Boolean(current.band);
+        if (!canKeep) return false;
+        const previousKept = keptSelection;
         if (current.preview) keptSelection = activeSelection;
+        try {
+            sequenceTools.keepVisit?.({
+                storyDay: current.storyDay,
+                band: current.band ?? null,
+                preview: Boolean(current.preview),
+            });
+        } catch (error) {
+            keptSelection = previousKept;
+            throw error;
+        }
         publishStatus();
         return true;
     };
@@ -205,6 +165,7 @@ export const createDebugRunCoordinator = ({
             interruptionReason = 'restart';
             pendingOverride = null;
             activeSelection = null;
+            keptSelection = null;
             activeAttempt?.controller.abort('restart');
             stopAudio();
             stopRuntime('restart');
@@ -212,7 +173,7 @@ export const createDebugRunCoordinator = ({
             publishStatus();
         },
         status,
-        subscribeStatus(listener: (status: DebugSequenceStatus | null) => void) {
+        subscribeStatus(listener: (status: RunStatus | null) => void) {
             statusListeners.add(listener);
             listener(status());
             return () => statusListeners.delete(listener);

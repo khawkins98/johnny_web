@@ -19,6 +19,14 @@ export const johnnyCastaway = defineGamePackage({
             'FLAME.BMP': 'FIRE1.BMP',
             'FLURRY.BMP': 'FIRE1.BMP',
         }),
+        archiveSpec: Object.freeze({
+            expectedZipSha256: 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c',
+            rawEntries: Object.freeze(['RESOURCE.MAP']),
+            compressedEntries: Object.freeze([
+                Object.freeze({ archiveName: 'SCRANTIC.SC$', outputName: 'SCRANTIC.SCR' }),
+                Object.freeze({ archiveName: 'RESOURCE.00$', outputName: 'RESOURCE.001' }),
+            ]),
+        }),
     }),
     background: Object.freeze({
         screens: Object.freeze({
@@ -92,5 +100,9 @@ export const johnnyCastaway = defineGamePackage({
             0x32e00, 0x39c00, 0x43400, 0x37200, 0x37e00, 0x45a00, 0x3ae00, 0x3e600, 0x3f400, 0x41200, 0x42600, 0x42c00,
             0x43400,
         ]),
+    }),
+    debug: Object.freeze({
+        dayCount: 11,
+        scriptExtensions: Object.freeze(['.ADS']),
     }),
 });

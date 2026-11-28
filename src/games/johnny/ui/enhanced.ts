@@ -11,13 +11,13 @@ import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 interface DebugSequenceStatus {
     readonly storyDay: number;
     readonly band?: string | null;
+    readonly lowTide?: boolean;
     readonly preview?: boolean;
     readonly active?: { readonly script: string; readonly tagId: number } | null;
     readonly current?: number;
     readonly total?: number;
     readonly tidePhase?: number;
     readonly startTime?: number;
-    readonly [key: string]: unknown;
 }
 
 interface DebugRunRequest {
@@ -747,8 +747,8 @@ export function setupEnhancedUI({
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(refreshLayout) : null;
     observer?.observe($('jc-deck'));
     setShelfReceded(shelfReceded, { persist: false });
-    setHudVisible(true);
     if (uiState.getState().fullView) applyFullView(true);
+    else setHudVisible(true);
     renderStatus();
     animationFrame = requestAnimationFrame(render);
     const destroy = (): void => {

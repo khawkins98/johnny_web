@@ -1,0 +1,377 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    defineGamePackage,
+    type BottleMountTargets,
+    type BottleOverlayKind,
+    type BottleStorageAdapter,
+} from '../game-package.ts';
+
+const mocks = vi.hoisted(() => ({
+    callOrder: [] as string[],
+    getDB: vi.fn(async (options?: { reset?: boolean }) => {
+        mocks.callOrder.push(`getDB:${Boolean(options?.reset)}`);
+        return {} as IDBDatabase;
+    }),
+    loadFile: vi.fn<(name: string) => Promise<ArrayBuffer | undefined>>(async (name: string) => {
+        mocks.callOrder.push(`loadFile:${name}`);
+        return undefined;
+    }),
+    extractArchiveToIndexedDB: vi.fn(async () => ({})),
+    loadResources: vi.fn(),
+    drawScreen: vi.fn(),
+    buildSpriteCanvas: vi.fn(() => null),
+    startProcess: vi.fn(),
+    stopProcess: vi.fn(() => true),
+    createAudioManager: vi.fn(() => ({
+        context: { state: 'running', resume: vi.fn(async () => {}) },
+        setEnabled: vi.fn(),
+        setPaused: vi.fn(),
+        stopAll: vi.fn(),
+    })),
+}));
+
+vi.mock('../idb.ts', () => ({
+    getDB: mocks.getDB,
+    loadFile: mocks.loadFile,
+    saveFile: vi.fn(async () => {}),
+}));
+
+vi.mock('../extractor.ts', () => ({
+    extractArchiveToIndexedDB: mocks.extractArchiveToIndexedDB,
+}));
+
+vi.mock('../../dgds/resource.ts', () => ({
+    loadResources: mocks.loadResources,
+    loadResourceEntry: vi.fn((entry: { data?: unknown }) => entry.data),
+}));
+
+vi.mock('../../dgds/hosts/canvas-graphics.ts', () => ({
+    drawScreen: mocks.drawScreen,
+    buildSpriteCanvas: mocks.buildSpriteCanvas,
+}));
+
+vi.mock('../../dgds/hosts/browser-audio-manager.ts', () => ({
+    createAudioManager: mocks.createAudioManager,
+}));
+
+vi.mock('../../dgds/hosts/browser-process.ts', () => ({
+    startProcess: mocks.startProcess,
+    stopProcess: mocks.stopProcess,
+    __DEBUG__: {
+        getState: vi.fn(() => null),
+        jumpToScene: vi.fn(),
+        setNightMode: vi.fn(),
+        refreshBackground: vi.fn(),
+        saveTrace: vi.fn(),
+    },
+}));
+
+import { runBrowserPresentation } from '../browser-presentation.ts';
+import { setupDebugUI } from '../debug-ui.ts';
+
+const spaceQuestMini = defineGamePackage({
+    id: 'space-quest-mini',
+    title: 'Space Quest Mini',
+    version: '2.0',
+    resources: {
+        map: 'WORLD.MAP',
+        archive: 'GAME.PAK',
+        intro: 'TITLE.SCR',
+        activity: 'BRIDGE.SCN',
+        archiveSpec: {
+            rawEntries: ['WORLD.MAP'],
+            compressedEntries: [
+                { archiveName: 'GAME.PA$', outputName: 'GAME.PAK' },
+                { archiveName: 'AUDIO.SN$', outputName: 'AUDIO.SND' },
+            ],
+        },
+    },
+    background: {},
+    audio: {
+        archive: 'AUDIO.SND',
+        sampleOffsets: [-1],
+    },
+    debug: {
+        dayCount: 5,
+        scriptExtensions: ['.SCN', '.CMD'],
+    },
+});
+
+const createMountDom = (): {
+    mountTargets: BottleMountTargets;
+    overlays: BottleOverlayKind[];
+    playingStates: boolean[];
+    stageHashes: string[];
+    storage: BottleStorageAdapter;
+    memoryMap: Map<string, string>;
+} => {
+    document.body.innerHTML = `
+        <canvas id="sq-bg" width="640" height="480"></canvas>
+        <canvas id="sq-fg" width="640" height="480"></canvas>
+        <div id="sq-start">
+            <canvas id="sq-title-art"></canvas>
+            <button id="sq-play"></button>
+            <button id="sq-pic"></button>
+            <button id="sq-help-btn"></button>
+            <div id="sq-help"></div>
+            <button id="sq-settings-btn"></button>
+        </div>
+        <div id="sq-err">
+            <div id="sq-card">
+                <p id="sq-detail"></p>
+                <div id="sq-inst"></div>
+                <div id="sq-upload"><input id="sq-picker" type="file" /></div>
+            </div>
+        </div>
+    `;
+    for (const canvas of document.querySelectorAll('canvas')) {
+        vi.spyOn(canvas, 'getContext').mockReturnValue({
+            clearRect: vi.fn(),
+            drawImage: vi.fn(),
+        } as unknown as CanvasRenderingContext2D);
+    }
+
+    const memoryMap = new Map<string, string>();
+    const storage: BottleStorageAdapter = {
+        getItem: (key) => memoryMap.get(key) ?? null,
+        setItem: (key, value) => {
+            memoryMap.set(key, value);
+        },
+        removeItem: (key) => {
+            memoryMap.delete(key);
+        },
+    };
+    const overlays: BottleOverlayKind[] = [];
+    const playingStates: boolean[] = [];
+    const stageHashes: string[] = [];
+
+    return {
+        overlays,
+        playingStates,
+        stageHashes,
+        storage,
+        memoryMap,
+        mountTargets: {
+            mainCanvas: document.getElementById('sq-bg') as HTMLCanvasElement,
+            canvas: document.getElementById('sq-fg') as HTMLCanvasElement,
+            startOverlay: document.getElementById('sq-start'),
+            titlePicture: document.getElementById('sq-title-art') as HTMLCanvasElement,
+            startPlayButton: document.getElementById('sq-play'),
+            startPictureButton: document.getElementById('sq-pic'),
+            startHelpButton: document.getElementById('sq-help-btn'),
+            startHelp: document.getElementById('sq-help'),
+            startSettingsButton: document.getElementById('sq-settings-btn'),
+            dataErrorOverlay: document.getElementById('sq-err'),
+            dataErrorCard: document.getElementById('sq-card'),
+            dataErrorDetail: document.getElementById('sq-detail'),
+            dataErrorInstruction: document.getElementById('sq-inst'),
+            uploadInstruction: document.getElementById('sq-upload'),
+            filePicker: document.getElementById('sq-picker') as HTMLInputElement,
+            onOverlayChange: (overlay) => overlays.push(overlay),
+            onPlaybackChange: (playing) => playingStates.push(playing),
+            onStageHashChange: (hash) => stageHashes.push(hash),
+            storage,
+            isSoundEnabled: () => storage.getItem('sq-sound') !== 'off',
+        },
+    };
+};
+
+describe('non-Johnny Bottle game package integration', () => {
+    const nativeSetTimeout = globalThis.setTimeout;
+    const scheduledTimers = new Set<number | ReturnType<typeof setTimeout>>();
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.callOrder.length = 0;
+        mocks.loadFile.mockImplementation(async (name: string) => {
+            mocks.callOrder.push(`loadFile:${name}`);
+            return undefined;
+        });
+        vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+            fn: TimerHandler,
+            delay?: number,
+            ...args: unknown[]
+        ) => {
+            const id = nativeSetTimeout(fn, delay, ...args);
+            scheduledTimers.add(id);
+            return id;
+        }) as typeof setTimeout);
+        document.body.innerHTML = '';
+    });
+
+    afterEach(() => {
+        for (const id of scheduledTimers) clearTimeout(id as ReturnType<typeof setTimeout>);
+        scheduledTimers.clear();
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    it('boots a non-Johnny package with custom mount targets, resetStorage before IDB open, immediate data-error overlay, and archive drop', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => {
+                throw new Error('offline');
+            }),
+        );
+
+        await runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            resetStorage: true,
+            setupSettingsUI: () => ({ open: vi.fn() }),
+        });
+
+        expect(mocks.callOrder).toEqual([
+            'getDB:true',
+            'loadFile:WORLD.MAP',
+            'loadFile:GAME.PAK',
+            'loadFile:AUDIO.SND',
+        ]);
+        expect(overlays).toEqual(['data-error']);
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
+        expect((window as unknown as Record<string, unknown>).__bottleDropWired).toBeUndefined();
+
+        const file = new File([new Uint8Array([1, 2, 3])], 'space-quest.zip', { type: 'application/zip' });
+        Object.defineProperty(file, 'arrayBuffer', {
+            value: async () => new Uint8Array([1, 2, 3]).buffer,
+        });
+        const dropEvent = new Event('drop') as Event & { dataTransfer: unknown };
+        dropEvent.dataTransfer = { getData: () => '', files: [file] };
+        window.dispatchEvent(dropEvent);
+        await vi.waitFor(() => {
+            expect(mocks.extractArchiveToIndexedDB).toHaveBeenCalledOnce();
+        });
+        expect(mocks.extractArchiveToIndexedDB).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filename: 'space-quest.zip',
+                game: spaceQuestMini,
+            }),
+        );
+    });
+
+    it('discovers custom script extensions via resourceProvider.names(), honors dayCount, routes stage hashes, and avoids localStorage and globals', async () => {
+        const { mountTargets, overlays, playingStates, stageHashes, storage } = createMountDom();
+        storage.setItem('sq-sound', 'off');
+        const localStorageSpy = vi.spyOn(Storage.prototype, 'getItem');
+        const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { scenes: [{ tagId: { id: 1, description: 'Bridge' } }] } },
+                    { name: 'CARGO.CMD', data: { scenes: [{ tagId: { id: 2, description: 'Cargo' } }] } },
+                    { name: 'LOGO.BMP', data: { images: [] } },
+                ],
+                loadEntry: (name: string) =>
+                    name === 'TITLE.SCR' ? { images: [{ width: 4, height: 4, pixels: [] }] } : { scenes: [] },
+            }),
+        });
+
+        let stopLoop = false;
+        mocks.startProcess.mockImplementation(({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+            stopLoop = true;
+            onComplete({ reason: 'stopped' });
+        });
+
+        const debugSequence = {
+            preview: vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true })),
+            planFrom: vi.fn(),
+            status: vi.fn(() => null),
+            describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+            getStoryDay: vi.fn(() => 2),
+        };
+
+        const runPromise = runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            setupDebugUI,
+            debugSequence,
+            debugStoryDayKey: 'sq-debug-day',
+            setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            selectScene: () => ({ script: 'BRIDGE.SCN', tagId: 1 }),
+        });
+
+        await vi.waitFor(() => {
+            expect(overlays).toEqual(['title']);
+        });
+        expect(document.getElementById('sq-start')!.classList.contains('visible')).toBe(true);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        const scriptSelect = document.querySelectorAll('#debug-menu select')[0] as HTMLSelectElement;
+        expect([...scriptSelect.options].map((option) => option.value)).toEqual(['BRIDGE.SCN', 'CARGO.CMD']);
+
+        const daySelect = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
+        expect([...daySelect.options].map((option) => option.value)).toEqual(['1', '2', '3', '4', '5']);
+
+        const startDebugBtn = [...document.querySelectorAll('#debug-menu button')].find(
+            (btn) => (btn as HTMLButtonElement).innerText === 'Start Debug Run',
+        ) as HTMLButtonElement;
+        startDebugBtn.click();
+        expect(stageHashes).toEqual(['#stage=BRIDGE.SCN:1&day=2&mode=sequence']);
+        expect(replaceStateSpy).not.toHaveBeenCalled();
+
+        document.getElementById('sq-play')!.click();
+        await vi.waitFor(() => {
+            expect(stopLoop).toBe(true);
+            expect(playingStates).toContain(true);
+        });
+        expect(overlays).toContain('none');
+        expect(localStorageSpy).not.toHaveBeenCalled();
+        expect((window as unknown as Record<string, unknown>).__DGDS__).toBeUndefined();
+        expect((window as unknown as Record<string, unknown>).__NEXT_SCRIPT_OVERRIDE__).toBeUndefined();
+        expect((window as unknown as Record<string, unknown>).__bottleDropWired).toBeUndefined();
+
+        // Trigger a second play click so the loop exits cleanly when our test ends, or verify runPromise is settled at next title
+        await vi.waitFor(() => {
+            expect(playingStates).toEqual([true, false]);
+        });
+        void runPromise;
+    });
+
+    it('aborts stale drop-zone listeners when showDataError is re-invoked on the same dataErrorCard for a different game', async () => {
+        const { mountTargets } = createMountDom();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => {
+                throw new Error('offline');
+            }),
+        );
+
+        const gameA = defineGamePackage({ ...spaceQuestMini, id: 'game-a', title: 'Game A' });
+        const gameB = defineGamePackage({ ...spaceQuestMini, id: 'game-b', title: 'Game B' });
+
+        await runBrowserPresentation({
+            game: gameA,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn() }),
+        });
+        await runBrowserPresentation({
+            game: gameB,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn() }),
+        });
+
+        const file = new File([new Uint8Array([1, 2, 3])], 'game-b.zip', { type: 'application/zip' });
+        Object.defineProperty(file, 'arrayBuffer', {
+            value: async () => new Uint8Array([1, 2, 3]).buffer,
+        });
+        const dropEvent = new Event('drop') as Event & { dataTransfer: unknown };
+        dropEvent.dataTransfer = { getData: () => '', files: [file] };
+        window.dispatchEvent(dropEvent);
+
+        await vi.waitFor(() => {
+            expect(mocks.extractArchiveToIndexedDB).toHaveBeenCalledOnce();
+        });
+        expect(mocks.extractArchiveToIndexedDB).toHaveBeenCalledWith(
+            expect.objectContaining({
+                filename: 'game-b.zip',
+                game: gameB,
+            }),
+        );
+    });
+});

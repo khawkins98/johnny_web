@@ -3,7 +3,7 @@ import { drawScreen, buildSpriteCanvas } from '../dgds/hosts/canvas-graphics.ts'
 import { loadResources } from '../dgds/resource.ts';
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
 import type { SpriteImage } from '../dgds/resources/bmp.ts';
-import { loadFile } from './idb.ts';
+import { getDB, loadFile } from './idb.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import { createAudioManager, type BrowserAudioManager } from '../dgds/hosts/browser-audio-manager.ts';
 import { startProcess, stopProcess } from '../dgds/hosts/browser-process.ts';
@@ -11,26 +11,36 @@ import { createSoftwareSurface } from '../dgds/scripting/surface.ts';
 import { createEntryResourceProvider } from '../dgds/resource-provider.ts';
 import type { ResourceProvider } from '../dgds/resource-provider.ts';
 import { createBrowserPresentationPolicy } from '../dgds/hosts/browser-presentation-policy.ts';
-import { createDebugRunCoordinator, type DebugRunAttempt, type DebugSequenceTools } from './debug-run-coordinator.ts';
+import {
+    createDebugRunCoordinator,
+    type DebugRunAttempt,
+    type DebugSequenceSelection,
+    type DebugSequenceTools,
+} from './debug-run-coordinator.ts';
 import { withHostBackground } from './host-background.ts';
 import { diagnostics } from '../dgds/hosts/browser-diagnostics.ts';
 import { faithfulRandomFromArchive, type FaithfulRng } from '../dgds/scripting/faithful-rng.ts';
 import type { BackgroundDecorator } from '../dgds/hosts/browser-frame-presenter.ts';
-import type { DgdsGameConfig } from '../dgds/scripting/runtime.ts';
-import type { GamePackageDefinition } from './game-package.ts';
-import type { DebugThemeConfig } from './debug-ui.ts';
+import type { DgdsGameConfig, DgdsTitleState } from '../dgds/scripting/runtime.ts';
+import {
+    createBottleSessionController,
+    type BottleMountTargets,
+    type BottleOverlayKind,
+    type BottleStorageAdapter,
+    type GamePackageDefinition,
+} from './game-package.ts';
+import type { DebugThemeConfig, SetupDebugUIOptions } from './debug-ui.ts';
 import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
 
 export interface BrowserSelection {
-    script?: string;
-    tagId?: number | null;
-    titleState?: (Record<string, unknown> & { storyDay?: number }) | null;
-    walk?: Record<string, unknown>;
-    pose?: Record<string, unknown>;
-    sequenceEnd?: boolean;
-    transition?: unknown;
-    previewRoute?: ChildScenePreviewRoute;
-    [key: string]: unknown;
+    readonly script?: string;
+    readonly tagId?: number | null;
+    readonly titleState?: DgdsTitleState | Record<string, unknown> | null;
+    readonly walk?: object | null;
+    readonly pose?: object | null;
+    readonly sequenceEnd?: boolean;
+    readonly transition?: number | null;
+    readonly previewRoute?: ChildScenePreviewRoute;
 }
 
 export interface BrowserPresentationSettingsHandle {
@@ -38,13 +48,55 @@ export interface BrowserPresentationSettingsHandle {
     refreshLayout?: () => void;
 }
 
-export interface BrowserPresentationOptions {
+export interface BrowserSceneFlowHandle {
+    open: () => void;
+    destroy?: () => void;
+}
+
+export interface BrowserSequenceTransitionOptions {
+    type?: number;
+    context: CanvasRenderingContext2D;
+    mainContext: CanvasRenderingContext2D;
+    signal?: AbortSignal | null;
+}
+
+export interface BrowserInterludeOptions<TSelection extends BrowserSelection = BrowserSelection> {
+    script?: TSelection['script'];
+    tagId?: TSelection['tagId'];
+    titleState?: TSelection['titleState'];
+    walk?: TSelection['walk'];
+    pose?: TSelection['pose'];
+    sequenceEnd?: TSelection['sequenceEnd'];
+    transition?: TSelection['transition'];
+    previewRoute?: TSelection['previewRoute'];
+    archiveBuffer: ArrayBuffer;
+    resourceProvider: ResourceProvider;
+    context: CanvasRenderingContext2D;
+    mainContext: CanvasRenderingContext2D;
+    presentBackground: () => boolean;
+    signal: AbortSignal | null;
+    record: (type: string, data?: Record<string, unknown>) => void;
+    storyRandom?: FaithfulRng | null;
+}
+
+export interface BrowserPresentationOptions<TSelection extends BrowserSelection = BrowserSelection> {
     game: GamePackageDefinition;
-    setupDebugUI?: (options: { themes: DebugThemeConfig | null; sequenceTools?: DebugSequenceTools | null }) => void;
+    mountTargets: BottleMountTargets;
+    resetStorage?: boolean;
+    storage?: BottleStorageAdapter | null;
+    isSoundEnabled?: () => boolean;
+    soundSettingKey?: string;
+    onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    onPlaybackChange?: (playing: boolean) => void;
+    onStageHashChange?: (hash: string) => void;
+    initialStageHash?: string;
+    debugStoryDayKey?: string;
+    onDebugAdapterReady?: ((adapter: unknown) => void) | null;
+    setupDebugUI?: (options: SetupDebugUIOptions) => void;
     setupEnhancedUI?: (options: {
         settings: BrowserPresentationSettingsHandle;
         sequenceTools?: DebugSequenceTools | null;
-        sceneFlow?: unknown;
+        sceneFlow?: BrowserSceneFlowHandle | null;
         resolveEntry: (name: string) => unknown;
     }) => { destroy: () => void } | null;
     setupSettingsUI: (options: {
@@ -55,19 +107,18 @@ export interface BrowserPresentationOptions {
     setupSceneFlowUI?: (options: {
         resolveEntry: (name: string) => unknown;
         sequenceTools?: DebugSequenceTools | null;
-    }) => unknown;
-    soundSettingKey: string;
+    }) => BrowserSceneFlowHandle | null;
     createBackgroundDecorator?: (options: { resourceProvider: ResourceProvider }) => BackgroundDecorator | null;
-    selectScene?: ((options: { resourceProvider: ResourceProvider }) => BrowserSelection) | null;
-    runSequenceTransition?: ((options: Record<string, unknown>) => Promise<unknown>) | null;
-    runInterlude?: ((options: Record<string, unknown>) => Promise<unknown>) | null;
-    runPose?: ((options: Record<string, unknown>) => Promise<unknown>) | null;
+    selectScene?: ((options: { resourceProvider: ResourceProvider }) => TSelection) | null;
+    runSequenceTransition?: ((options: BrowserSequenceTransitionOptions) => Promise<unknown>) | null;
+    runInterlude?: ((options: BrowserInterludeOptions<TSelection>) => Promise<unknown>) | null;
+    runPose?: ((options: BrowserInterludeOptions<TSelection>) => Promise<unknown>) | null;
     createSelectionPresenter?:
         | ((options: {
               resourceProvider: ResourceProvider;
               game: GamePackageDefinition;
               presentationPolicy: ReturnType<typeof createBrowserPresentationPolicy>;
-          }) => (selection: BrowserSelection, context: CanvasRenderingContext2D) => unknown)
+          }) => (selection: TSelection, context: CanvasRenderingContext2D) => unknown)
         | null;
     configureStoryRandom?: (rng: FaithfulRng) => void;
     debugThemes?: DebugThemeConfig | null;
@@ -99,13 +150,23 @@ const faithfulRngEnabled = () => {
  * injected because settings and enhancements belong to the title/application,
  * not to the faithful DGDS machine.
  */
-export const runBrowserPresentation = async ({
+export const runBrowserPresentation = async <TSelection extends BrowserSelection = BrowserSelection>({
     game,
+    mountTargets,
+    resetStorage = false,
+    storage,
+    isSoundEnabled,
+    soundSettingKey,
+    onOverlayChange,
+    onPlaybackChange,
+    onStageHashChange,
+    initialStageHash,
+    debugStoryDayKey,
+    onDebugAdapterReady = null,
     setupDebugUI = () => {},
     setupEnhancedUI = () => null,
     setupSettingsUI,
     setupSceneFlowUI = () => null,
-    soundSettingKey,
     createBackgroundDecorator = () => null,
     selectScene = null,
     runSequenceTransition = null,
@@ -116,14 +177,28 @@ export const runBrowserPresentation = async ({
     debugThemes = null,
     debugSequence = null,
     autoStart = () => false,
-}: BrowserPresentationOptions): Promise<void> => {
+}: BrowserPresentationOptions<TSelection>): Promise<void> => {
     if (!game) throw new TypeError('Bottle browser host requires a game package');
     if (typeof setupSettingsUI !== 'function') {
         throw new TypeError('Bottle browser host requires a settings UI factory');
     }
-    requireBrowserPresentationPackage(game, soundSettingKey);
+    if (!mountTargets?.mainCanvas || !mountTargets?.canvas) {
+        throw new TypeError('Bottle browser host requires mountTargets.mainCanvas and mountTargets.canvas');
+    }
+    requireBrowserPresentationPackage(game);
 
-    const mainCanvas = document.getElementById('mainCanvas') as HTMLCanvasElement;
+    const resolvedStorage = storage !== undefined ? storage : (mountTargets.storage ?? null);
+    const notifyOverlay = onOverlayChange ?? mountTargets.onOverlayChange ?? mountTargets.titleShell?.onOverlayChange;
+    const notifyPlayback =
+        onPlaybackChange ?? mountTargets.onPlaybackChange ?? mountTargets.titleShell?.onPlaybackChange;
+    const resolvedOnStageHashChange = onStageHashChange ?? mountTargets.onStageHashChange ?? null;
+    const resolvedInitialStageHash = initialStageHash ?? mountTargets.initialStageHash;
+    const resolvedIsSoundEnabled =
+        isSoundEnabled ??
+        mountTargets.isSoundEnabled ??
+        (resolvedStorage && soundSettingKey ? () => resolvedStorage.getItem(soundSettingKey) !== 'off' : () => true);
+
+    const mainCanvas = mountTargets.mainCanvas;
     const mainContext = mainCanvas.getContext('2d')!;
     mainContext.clearRect(0, 0, 640, 480);
 
@@ -134,6 +209,7 @@ export const runBrowserPresentation = async ({
     let arcBuf: ArrayBuffer | undefined;
     let sndBuf: ArrayBuffer | undefined;
     try {
+        await getDB({ reset: resetStorage });
         mapBuf = await loadFile(game.resources.map);
         arcBuf = await loadFile(game.resources.archive);
         sndBuf = await loadFile(game.audio!.archive);
@@ -151,7 +227,12 @@ export const runBrowserPresentation = async ({
                 fetch(`${base}data/${game.audio!.archive}`),
             ]);
         } catch {
-            showDataError(game, [game.resources.map, game.resources.archive, game.audio!.archive]);
+            showDataError({
+                game,
+                mountTargets,
+                missing: [game.resources.map, game.resources.archive, game.audio!.archive],
+                onOverlayChange: notifyOverlay,
+            });
             return;
         }
 
@@ -163,7 +244,7 @@ export const runBrowserPresentation = async ({
         ].filter((name): name is string => Boolean(name));
 
         if (missing.length) {
-            showDataError(game, missing);
+            showDataError({ game, mountTargets, missing, onOverlayChange: notifyOverlay });
             return;
         }
 
@@ -176,11 +257,13 @@ export const runBrowserPresentation = async ({
     try {
         res = loadResources(mapBuf, arcBuf);
     } catch (err) {
-        showDataError(
+        showDataError({
             game,
-            [game.resources.map, game.resources.archive],
-            `Could not parse game data: ${(err as Error).message}`,
-        );
+            mountTargets,
+            missing: [game.resources.map, game.resources.archive],
+            detail: `Could not parse game data: ${(err as Error).message}`,
+            onOverlayChange: notifyOverlay,
+        });
         return;
     }
 
@@ -206,7 +289,7 @@ export const runBrowserPresentation = async ({
             console.warn('[DGDS] Faithful RNG unavailable, using default random sources', err);
         }
     }
-    const presentationPolicy = createBrowserPresentationPolicy();
+    const presentationPolicy = createBrowserPresentationPolicy({ storage: resolvedStorage });
     const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
     const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
     const introRes = resource.loadEntry(game.resources.intro!) as LoadedScrResource;
@@ -219,6 +302,7 @@ export const runBrowserPresentation = async ({
         void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
     });
     let enhancedUI: { destroy: () => void } | null = null;
+    const session = createBottleSessionController<DebugSequenceSelection>({ stopRuntime: stopProcess });
     const debugRuns = createDebugRunCoordinator({
         sequenceTools: debugSequence,
         stopRuntime: stopProcess,
@@ -233,7 +317,19 @@ export const runBrowserPresentation = async ({
               subscribeStatus: (listener) => debugRuns.subscribeStatus(listener),
           }
         : debugSequence;
-    setupDebugUI({ themes: debugThemes, sequenceTools });
+    setupDebugUI({
+        themes: debugThemes,
+        sequenceTools,
+        resourceProvider,
+        storage: resolvedStorage,
+        onStageHashChange: resolvedOnStageHashChange,
+        initialStageHash: resolvedInitialStageHash,
+        dayCount: game.debug?.dayCount,
+        scriptExtensions: game.debug?.scriptExtensions,
+        debugStoryDayKey,
+        session,
+        onDebugAdapterReady,
+    });
     // "How it works": a live view of the CURRENT gag's authored scene flow.
     // Uses the same resourceProvider the runtime itself resolves ADS/TTM
     // entries through, and the same sequenceTools (story controller) the
@@ -254,7 +350,7 @@ export const runBrowserPresentation = async ({
         storyController: debugSequence,
     });
 
-    const canvasEl = document.getElementById('canvas') as HTMLCanvasElement;
+    const canvasEl = mountTargets.canvas;
     const context = canvasEl.getContext('2d')!;
     // Only the first arrival can skip the title screen; "Return to title" always shows it.
     let autoStartPending = true;
@@ -262,7 +358,7 @@ export const runBrowserPresentation = async ({
         context.clearRect(0, 0, 640, 480);
         mainContext.clearRect(0, 0, 640, 480);
         drawScreen(introRes, mainContext);
-        const titlePicture = document.getElementById('start-title-picture') as HTMLCanvasElement | null;
+        const titlePicture = mountTargets.titlePicture ?? null;
         if (titlePicture) {
             const titleCanvas = buildSpriteCanvas(title);
             const { x, y, width, height } = titleBounds || { x: 0, y: 0, width: title.width, height: title.height };
@@ -276,10 +372,15 @@ export const runBrowserPresentation = async ({
         // Gate first-time audio creation behind a user gesture. Returning to
         // the title reuses the existing AudioContext instead of leaking one.
         const start = await waitForStart({
+            mountTargets,
             settings,
             existingAudioManager: audioManager,
             game,
+            isSoundEnabled: resolvedIsSoundEnabled,
+            storage: resolvedStorage,
             soundSettingKey,
+            onOverlayChange: notifyOverlay,
+            onPlaybackChange: notifyPlayback,
             archiveBuffer: sndBuf,
             baseUrl: base,
             autoStart: autoStartPending && Boolean(autoStart()),
@@ -305,17 +406,23 @@ export const runBrowserPresentation = async ({
         let outcome: { reason: string } | undefined;
         do {
             const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
-            const override = debugRuns?.takeOverride() || (window.__NEXT_SCRIPT_OVERRIDE__ as BrowserSelection | null);
-            window.__NEXT_SCRIPT_OVERRIDE__ = null;
-            const selection: BrowserSelection = override || selectScene?.({ resourceProvider }) || {};
+            const override = debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
+            const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
             debugRuns?.activate(selection);
             const script = selection.script || game.resources.activity!;
             const tagId = selection.tagId ?? null;
+            const storyDay =
+                selection.titleState &&
+                typeof selection.titleState === 'object' &&
+                'storyDay' in selection.titleState &&
+                typeof selection.titleState.storyDay === 'number'
+                    ? selection.titleState.storyDay
+                    : null;
             diagnostics.record('host-event', {
                 phase: 'selected',
                 script,
                 tagId,
-                storyDay: selection.titleState?.storyDay ?? null,
+                storyDay,
                 hasWalk: Boolean(selection.walk),
                 sequenceEnd: Boolean(selection.sequenceEnd),
             });
@@ -329,7 +436,11 @@ export const runBrowserPresentation = async ({
             const hasPersistentBackground = presentSelectionBackground();
 
             if (selection.walk && runInterlude) {
-                diagnostics.record('host-interlude', { phase: 'start', interlude: 'walk', ...selection.walk });
+                diagnostics.record('host-interlude', {
+                    phase: 'start',
+                    interlude: 'walk',
+                    ...(selection.walk as Record<string, unknown>),
+                });
                 await runInterlude({
                     ...selection,
                     archiveBuffer: sndBuf,
@@ -359,7 +470,10 @@ export const runBrowserPresentation = async ({
             // A pure-pose scene (binary adsId 0xFF) has no ADS runtime: stand Johnny
             // at the spot/heading from the walk sheet for an idle, then continue.
             if (selection.pose && runPose) {
-                diagnostics.record('host-event', { phase: 'pose', ...selection.pose });
+                diagnostics.record('host-event', {
+                    phase: 'pose',
+                    ...(selection.pose as Record<string, unknown>),
+                });
                 const done = await runPose({
                     ...selection,
                     archiveBuffer: sndBuf,
@@ -371,7 +485,11 @@ export const runBrowserPresentation = async ({
                     record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
                 });
                 outcome = { reason: done ? 'completed' : 'aborted' };
-                diagnostics.record('host-event', { phase: 'pose-stop', ...selection.pose, reason: outcome.reason });
+                diagnostics.record('host-event', {
+                    phase: 'pose-stop',
+                    ...(selection.pose as Record<string, unknown>),
+                    reason: outcome.reason,
+                });
             } else {
                 const data = resourceProvider.resolve(script);
 
@@ -412,7 +530,7 @@ export const runBrowserPresentation = async ({
             ) {
                 diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
                 await runSequenceTransition({
-                    type: selection.transition,
+                    type: typeof selection.transition === 'number' ? selection.transition : undefined,
                     context,
                     mainContext,
                     signal: attempt?.signal ?? null,
@@ -438,10 +556,11 @@ export const runBrowserPresentation = async ({
 
         enhancedUI?.destroy();
         enhancedUI = null;
+        notifyPlayback?.(false);
     }
 };
 
-const requireBrowserPresentationPackage = (game: GamePackageDefinition, soundSettingKey: string): void => {
+const requireBrowserPresentationPackage = (game: GamePackageDefinition): void => {
     const requireString = (value: unknown, path: string): void => {
         if (typeof value !== 'string' || value.length === 0) {
             throw new TypeError(`Bottle browser presentation requires ${path}`);
@@ -450,7 +569,6 @@ const requireBrowserPresentationPackage = (game: GamePackageDefinition, soundSet
     requireString(game.resources?.intro, 'resources.intro');
     requireString(game.resources?.activity, 'resources.activity');
     requireString(game.audio?.archive, 'audio.archive');
-    requireString(soundSettingKey, 'soundSettingKey');
     if (!Array.isArray(game.audio?.sampleOffsets)) {
         throw new TypeError('Bottle browser presentation requires audio.sampleOffsets');
     }
@@ -460,10 +578,15 @@ const requireBrowserPresentationPackage = (game: GamePackageDefinition, soundSet
 };
 
 export interface WaitForStartOptions {
+    mountTargets?: BottleMountTargets | null;
     settings: BrowserPresentationSettingsHandle;
     existingAudioManager?: BrowserAudioManager | null;
     game: GamePackageDefinition;
-    soundSettingKey: string;
+    isSoundEnabled?: () => boolean;
+    storage?: BottleStorageAdapter | null;
+    soundSettingKey?: string;
+    onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    onPlaybackChange?: (playing: boolean) => void;
     archiveBuffer?: ArrayBuffer | null;
     baseUrl?: string;
     autoStart?: boolean;
@@ -479,64 +602,86 @@ export interface WaitForStartOptions {
  * first click or key press.
  */
 export function waitForStart({
+    mountTargets = null,
     settings,
     existingAudioManager = null,
     game,
+    isSoundEnabled,
+    storage = null,
     soundSettingKey,
+    onOverlayChange,
+    onPlaybackChange,
     archiveBuffer,
     baseUrl,
     autoStart = false,
 }: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager }> {
+    const resolvedStorage = storage ?? mountTargets?.storage ?? null;
+    const soundEnabled =
+        isSoundEnabled ??
+        mountTargets?.isSoundEnabled ??
+        (resolvedStorage && soundSettingKey ? () => resolvedStorage.getItem(soundSettingKey) !== 'off' : () => true);
+    const notifyOverlay = onOverlayChange ?? mountTargets?.onOverlayChange ?? mountTargets?.titleShell?.onOverlayChange;
+    const notifyPlayback =
+        onPlaybackChange ?? mountTargets?.onPlaybackChange ?? mountTargets?.titleShell?.onPlaybackChange;
+
     return new Promise((resolve) => {
         const audioManagerForStart = () => {
+            const enabled = Boolean(soundEnabled());
             const nextAudioManager =
                 existingAudioManager ||
                 createAudioManager({
                     soundFxVolume: 0.5,
-                    enabled: localStorage.getItem(soundSettingKey) !== 'off',
+                    enabled,
                     sampleCatalog: game.audio!,
                     archiveBuffer,
                     baseUrl,
                 });
-            nextAudioManager.setEnabled(localStorage.getItem(soundSettingKey) !== 'off');
+            nextAudioManager.setEnabled(enabled);
             return nextAudioManager;
         };
         if (autoStart) {
             const audioManager = audioManagerForStart();
             resumeAudioOnFirstGesture(audioManager);
+            notifyOverlay?.('none');
+            notifyPlayback?.(true);
             resolve({ audioManager });
             return;
         }
-        const overlay = document.getElementById('start-overlay')!;
-        const playBtn = document.getElementById('start-play-btn')!;
-        const pictureBtn = document.getElementById('start-picture-btn')!;
-        const helpBtn = document.getElementById('start-help-btn')!;
-        const help = document.getElementById('start-help')!;
-        const settingsBtn = document.getElementById('start-settings-btn')!;
-        overlay.classList.add('visible');
+        const overlay = mountTargets?.startOverlay ?? null;
+        const playBtn = mountTargets?.startPlayButton ?? null;
+        const pictureBtn = mountTargets?.startPictureButton ?? null;
+        const helpBtn = mountTargets?.startHelpButton ?? null;
+        const help = mountTargets?.startHelp ?? null;
+        const settingsBtn = mountTargets?.startSettingsButton ?? null;
+
+        overlay?.classList.add('visible');
+        notifyOverlay?.('title');
         settings.refreshLayout?.();
-        help.classList.remove('visible');
-        helpBtn.setAttribute('aria-expanded', 'false');
+        help?.classList.remove('visible');
+        helpBtn?.setAttribute('aria-expanded', 'false');
         const openSettings = () => settings.open();
         const toggleHelp = () => {
+            if (!help) return;
             const visible = help.classList.toggle('visible');
-            helpBtn.setAttribute('aria-expanded', String(visible));
+            helpBtn?.setAttribute('aria-expanded', String(visible));
         };
-        settingsBtn.addEventListener('click', openSettings);
-        helpBtn.addEventListener('click', toggleHelp);
+        settingsBtn?.addEventListener('click', openSettings);
+        helpBtn?.addEventListener('click', toggleHelp);
         const start = () => {
-            playBtn.removeEventListener('click', start);
-            pictureBtn.removeEventListener('click', start);
-            settingsBtn.removeEventListener('click', openSettings);
-            helpBtn.removeEventListener('click', toggleHelp);
-            overlay.classList.remove('visible');
+            playBtn?.removeEventListener('click', start);
+            pictureBtn?.removeEventListener('click', start);
+            settingsBtn?.removeEventListener('click', openSettings);
+            helpBtn?.removeEventListener('click', toggleHelp);
+            overlay?.classList.remove('visible');
+            notifyOverlay?.('none');
+            notifyPlayback?.(true);
             settings.refreshLayout?.();
             resolve({
                 audioManager: audioManagerForStart(),
             });
         };
-        playBtn.addEventListener('click', start);
-        pictureBtn.addEventListener('click', start);
+        playBtn?.addEventListener('click', start);
+        pictureBtn?.addEventListener('click', start);
     });
 }
 
@@ -567,12 +712,27 @@ function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager): void {
     window.addEventListener('keydown', resume, true);
 }
 
-function showDataError(game: GamePackageDefinition, missing: string[], detail?: string): void {
-    const overlay = document.getElementById('data-error');
+const wiredDropCards = new WeakMap<HTMLElement, AbortController>();
+
+function showDataError({
+    game,
+    mountTargets,
+    missing,
+    detail,
+    onOverlayChange,
+}: {
+    game: GamePackageDefinition;
+    mountTargets: BottleMountTargets;
+    missing: string[];
+    detail?: string;
+    onOverlayChange?: (overlay: BottleOverlayKind) => void;
+}): void {
+    onOverlayChange?.('data-error');
+    const overlay = mountTargets.dataErrorOverlay ?? null;
     if (!overlay) return;
 
     if (detail) {
-        const detailEl = overlay.querySelector('.detail');
+        const detailEl = mountTargets.dataErrorDetail ?? null;
         if (detailEl) detailEl.textContent = detail;
     }
 
@@ -580,28 +740,38 @@ function showDataError(game: GamePackageDefinition, missing: string[], detail?: 
     console.error(`[bottle-dgds:${game.id}]`, missing.join(', '), detail ?? '');
 
     // Setup drag and drop on the entire window to prevent accidental navigation
-    const card = document.getElementById('data-error-card');
+    const card = mountTargets.dataErrorCard ?? null;
     if (!card) return;
 
-    if (window.__bottleDropWired) return;
-    window.__bottleDropWired = true;
+    wiredDropCards.get(card)?.abort();
+    const dropController = new AbortController();
+    wiredDropCards.set(card, dropController);
+    const { signal } = dropController;
 
-    window.addEventListener('dragenter', (e) => e.preventDefault());
-    window.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        card.classList.add('dragover');
-    });
-    window.addEventListener('dragleave', (e) => {
-        e.preventDefault();
-        if (e.target === overlay || e.target === document.body) {
-            card.classList.remove('dragover');
-        }
-    });
+    window.addEventListener('dragenter', (e) => e.preventDefault(), { signal });
+    window.addEventListener(
+        'dragover',
+        (e) => {
+            e.preventDefault();
+            card.classList.add('dragover');
+        },
+        { signal },
+    );
+    window.addEventListener(
+        'dragleave',
+        (e) => {
+            e.preventDefault();
+            if (e.target === overlay || e.target === document.body) {
+                card.classList.remove('dragover');
+            }
+        },
+        { signal },
+    );
     const processFile = async (file: File | undefined | null, url: string | null) => {
         if (card.dataset.isExtracting) return;
         card.dataset.isExtracting = 'true';
 
-        const inst = overlay.querySelector('.instruction') as HTMLElement;
+        const inst = mountTargets.dataErrorInstruction ?? null;
         let buffer: ArrayBuffer;
         let filename = '';
 
@@ -614,15 +784,17 @@ function showDataError(game: GamePackageDefinition, missing: string[], detail?: 
             buffer = await file.arrayBuffer();
             filename = file.name;
         } else if (url && isSupportedExt(url)) {
-            inst.innerHTML = 'Downloading from Internet Archive...<br/><small>Please wait</small>';
+            if (inst) inst.innerHTML = 'Downloading from Internet Archive...<br/><small>Please wait</small>';
             try {
                 const response = await fetch(url);
                 if (!response.ok) throw new Error('Download failed');
                 buffer = await response.arrayBuffer();
                 filename = url;
             } catch (err) {
-                inst.textContent = `Could not download: ${(err as Error).message}`;
-                inst.style.color = '#e07070';
+                if (inst) {
+                    inst.textContent = `Could not download: ${(err as Error).message}`;
+                    inst.style.color = '#e07070';
+                }
                 card.dataset.isExtracting = '';
                 return;
             }
@@ -632,44 +804,63 @@ function showDataError(game: GamePackageDefinition, missing: string[], detail?: 
         }
 
         try {
-            await extractArchiveToIndexedDB(buffer, filename, (msg) => {
-                inst.innerHTML = `<strong>Extracting...</strong><br/>${msg}`;
+            await extractArchiveToIndexedDB({
+                buffer,
+                filename,
+                game,
+                onProgress: (msg) => {
+                    if (inst) inst.innerHTML = `<strong>Extracting...</strong><br/>${msg}`;
+                },
             });
-            inst.innerHTML = '<strong>All set!</strong><br/>Reloading...';
+            if (inst) inst.innerHTML = '<strong>All set!</strong><br/>Reloading...';
             setTimeout(() => window.location.reload(), 500);
         } catch (err) {
-            inst.textContent = `Error: ${(err as Error).message}`;
-            inst.style.color = '#e07070';
+            if (inst) {
+                inst.textContent = `Error: ${(err as Error).message}`;
+                inst.style.color = '#e07070';
+            }
             card.dataset.isExtracting = '';
         }
     };
 
-    window.addEventListener('drop', async (e) => {
-        e.preventDefault();
-        card.classList.remove('dragover');
+    window.addEventListener(
+        'drop',
+        async (e) => {
+            e.preventDefault();
+            card.classList.remove('dragover');
 
-        const url = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain') || null;
-        const file = e.dataTransfer?.files[0];
+            const url = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain') || null;
+            const file = e.dataTransfer?.files[0];
 
-        await processFile(file, url);
-    });
+            await processFile(file, url);
+        },
+        { signal },
+    );
 
-    const filePicker = document.getElementById('file-picker') as HTMLInputElement | null;
-    const instructionBox = document.getElementById('upload-instruction');
+    const filePicker = mountTargets.filePicker ?? null;
+    const instructionBox = mountTargets.uploadInstruction ?? null;
 
     if (instructionBox && filePicker) {
-        instructionBox.addEventListener('click', (e) => {
-            // Prevent clicking the anchor tag from opening the file picker
-            if ((e.target as HTMLElement).tagName.toLowerCase() !== 'a') {
-                filePicker.click();
-            }
-        });
-        filePicker.addEventListener('change', async (e) => {
-            const file = (e.target as HTMLInputElement).files?.[0];
-            if (file) {
-                await processFile(file, null);
-            }
-        });
+        instructionBox.addEventListener(
+            'click',
+            (e) => {
+                // Prevent clicking the anchor tag from opening the file picker
+                if ((e.target as HTMLElement).tagName.toLowerCase() !== 'a') {
+                    filePicker.click();
+                }
+            },
+            { signal },
+        );
+        filePicker.addEventListener(
+            'change',
+            async (e) => {
+                const file = (e.target as HTMLInputElement).files?.[0];
+                if (file) {
+                    await processFile(file, null);
+                }
+            },
+            { signal },
+        );
     }
 }
 

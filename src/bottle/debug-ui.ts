@@ -2,8 +2,10 @@ import { __DEBUG__, stopProcess } from '../dgds/hosts/browser-process.ts';
 import { diagnostics, type DiagnosticsMode } from '../dgds/hosts/browser-diagnostics.ts';
 import { applicationInfo } from '../dgds/hosts/browser-session-info.ts';
 import { formatDebugStageHash, parseDebugStageHash } from './debug-stage-link.ts';
-import type { DebugSequenceStatus, DebugSequenceTools } from './debug-run-coordinator.ts';
+import type { DebugSequenceSelection, DebugSequenceStatus, DebugSequenceTools } from './debug-run-coordinator.ts';
 import type { LoadedAdsResource } from '../dgds/resources/ads.ts';
+import type { ResourceProvider } from '../dgds/resource-provider.ts';
+import type { BottleSessionController, BottleStorageAdapter } from './game-package.ts';
 
 export interface DebugThemeOption {
     value: string;
@@ -19,12 +21,52 @@ export interface DebugThemeConfig {
 export interface SetupDebugUIOptions {
     themes?: DebugThemeConfig | null;
     sequenceTools?: DebugSequenceTools | null;
+    resourceProvider?: ResourceProvider | null;
+    storage?: BottleStorageAdapter | null;
+    onStageHashChange?: ((hash: string) => void) | null;
+    initialStageHash?: string;
+    dayCount?: number;
+    scriptExtensions?: readonly string[];
+    debugStoryDayKey?: string;
+    session?: BottleSessionController<DebugSequenceSelection> | null;
+    onDebugAdapterReady?: ((adapter: typeof __DEBUG__) => void) | null;
 }
 
-export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebugUIOptions = {}): void {
-    // Stable automation hook for Playwright/headless browser diagnostics.
-    window.__DGDS__ = __DEBUG__;
-    const linkedStage = sequenceTools ? parseDebugStageHash(window.location.hash) : null;
+const createMemoryStorage = (): BottleStorageAdapter => {
+    const entries = new Map<string, string>();
+    return {
+        getItem: (key) => entries.get(key) ?? null,
+        setItem: (key, value) => {
+            entries.set(key, value);
+        },
+        removeItem: (key) => {
+            entries.delete(key);
+        },
+    };
+};
+
+export function setupDebugUI({
+    themes = null,
+    sequenceTools = null,
+    resourceProvider = null,
+    storage = null,
+    onStageHashChange = null,
+    initialStageHash,
+    dayCount,
+    scriptExtensions,
+    debugStoryDayKey = 'bottle-debug-story-day',
+    session = null,
+    onDebugAdapterReady = null,
+}: SetupDebugUIOptions = {}): void {
+    onDebugAdapterReady?.(__DEBUG__);
+    const resolvedStorage = storage ?? createMemoryStorage();
+    const resolvedExtensions = (scriptExtensions?.length ? scriptExtensions : ['.ADS']).map((ext) =>
+        (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase(),
+    );
+    const stageHash = initialStageHash ?? (typeof window !== 'undefined' ? window.location.hash : '');
+    const linkedStage = sequenceTools
+        ? parseDebugStageHash(stageHash, { dayCount, extensions: resolvedExtensions })
+        : null;
     const container = document.createElement('div');
     container.id = 'debug-menu';
     container.style.position = 'fixed';
@@ -214,7 +256,7 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     storyRow.style.alignItems = 'stretch';
     const storyDayLabel = document.createElement('span');
     storyDayLabel.innerText = 'Simulated day for this run';
-    storyDayLabel.title = 'The original 11-day story counter; it gates special finales and advances the raft.';
+    storyDayLabel.title = 'The story day counter used for this debug run.';
     storyRow.appendChild(storyDayLabel);
     const storyDayHelp = document.createElement('span');
     storyDayHelp.dataset.debugStatus = 'fixed-chapter';
@@ -243,25 +285,57 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     const scriptLabel = document.createElement('span');
     scriptLabel.innerText = 'Script';
 
-    const adsFiles = [
-        'ACTIVITY.ADS',
-        'BUILDING.ADS',
-        'FISHING.ADS',
-        'JOHNNY.ADS',
-        'MARY.ADS',
-        'MISCGAG.ADS',
-        'STAND.ADS',
-        'SUZY.ADS',
-        'VISITOR.ADS',
-        'WALKSTUF.ADS',
-    ];
-    adsFiles.forEach((file) => {
-        const opt = document.createElement('option');
-        opt.value = file;
-        opt.innerText = file;
-        scriptSelect.appendChild(opt);
-    });
-    if (linkedStage && adsFiles.includes(linkedStage.script)) scriptSelect.value = linkedStage.script;
+    const matchesScriptExtension = (name: string): boolean => {
+        const upper = name.toUpperCase();
+        return resolvedExtensions.some((ext) => upper.endsWith(ext));
+    };
+
+    const findScriptOption = (scripts: readonly string[], target: string | null | undefined): string | undefined => {
+        if (!target) return undefined;
+        const upper = target.toUpperCase();
+        return scripts.find((name) => name.toUpperCase() === upper);
+    };
+
+    const discoverScripts = (): string[] => {
+        const provider = resourceProvider ?? __DEBUG__.getState()?.resourceProvider ?? null;
+        const names = provider?.names?.() ?? [];
+        const filtered = names.filter(matchesScriptExtension);
+        if (filtered.length > 0) {
+            return [...new Set(filtered)].sort((a, b) => a.localeCompare(b));
+        }
+        const activeName = __DEBUG__.getState()?.data?.name;
+        if (typeof activeName === 'string' && activeName.length > 0 && matchesScriptExtension(activeName)) {
+            return [activeName];
+        }
+        return [];
+    };
+
+    const populateScripts = (): void => {
+        const previous = scriptSelect.value;
+        const scripts = discoverScripts();
+        const currentValues = [...scriptSelect.options].map((option) => option.value);
+        if (scripts.length === currentValues.length && scripts.every((name, index) => name === currentValues[index])) {
+            return;
+        }
+        scriptSelect.innerHTML = '';
+        for (const file of scripts) {
+            const opt = document.createElement('option');
+            opt.value = file;
+            opt.innerText = file;
+            scriptSelect.appendChild(opt);
+        }
+        const linkedMatch = linkedStage ? findScriptOption(scripts, linkedStage.script) : undefined;
+        const previousMatch = findScriptOption(scripts, previous);
+        if (linkedMatch) {
+            scriptSelect.value = linkedMatch;
+        } else if (previousMatch) {
+            scriptSelect.value = previousMatch;
+        } else if (scripts.length > 0) {
+            scriptSelect.value = scripts[0]!;
+        }
+    };
+
+    populateScripts();
 
     const sceneSelect = document.createElement('select');
     sceneSelect.style.cssText = controlStyle;
@@ -272,11 +346,12 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     const populateScenes = () => {
         const previousTag = sceneSelect.value;
         sceneSelect.innerHTML = ''; // clear
-        const state = __DEBUG__.getState();
-        if (!state || !state.resourceProvider) return;
+        const activeResourceProvider = __DEBUG__.getState()?.resourceProvider ?? resourceProvider;
+        if (!activeResourceProvider) return;
 
         const scriptName = scriptSelect.value;
-        const scriptData = state.resourceProvider.resolve(scriptName) as LoadedAdsResource | undefined;
+        if (!scriptName) return;
+        const scriptData = activeResourceProvider.resolve(scriptName) as LoadedAdsResource | undefined;
         if (!scriptData || !scriptData.scenes) return;
 
         const sortedScenes = [...scriptData.scenes].sort((a, b) => {
@@ -305,8 +380,16 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
         });
         if ([...sceneSelect.options].some((option) => option.value === previousTag && !option.disabled)) {
             sceneSelect.value = previousTag;
+        } else if (
+            linkedStage &&
+            scriptName.toUpperCase() === linkedStage.script.toUpperCase() &&
+            [...sceneSelect.options].some((option) => Number(option.value) === linkedStage.tagId && !option.disabled)
+        ) {
+            sceneSelect.value = String(linkedStage.tagId);
         }
     };
+
+    if (resourceProvider) populateScenes();
 
     scriptSelect.addEventListener('change', populateScenes);
 
@@ -314,26 +397,49 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     storyDaySelect.dataset.debugControl = 'story-day';
     storyDaySelect.style.cssText = controlStyle;
     storyDaySelect.style.flex = '1';
-    for (let day = 1; day <= 11; day++) {
+    const maxDay = typeof dayCount === 'number' && Number.isInteger(dayCount) && dayCount >= 1 ? dayCount : undefined;
+    const ensureStoryDayOption = (day: number): void => {
+        if (!Number.isInteger(day) || day < 1 || (maxDay !== undefined && day > maxDay)) return;
+        const value = String(day);
+        if ([...storyDaySelect.options].some((option) => option.value === value)) return;
         const option = document.createElement('option');
-        option.value = String(day);
+        option.value = value;
         option.innerText = `Day ${day}`;
-        storyDaySelect.appendChild(option);
+        const insertBefore = [...storyDaySelect.options].find((existing) => Number(existing.value) > day) ?? null;
+        storyDaySelect.insertBefore(option, insertBefore);
+    };
+    const initialDayCount = maxDay ?? 1;
+    for (let day = 1; day <= initialDayCount; day++) {
+        ensureStoryDayOption(day);
     }
     const savedStoryDayAtInit = sequenceTools?.getStoryDay?.() ?? 1;
+    let storedStoryDayRaw: string | null = null;
     try {
-        storyDaySelect.value = String(
-            linkedStage?.storyDay ?? localStorage.getItem('jc-debug-story-day') ?? savedStoryDayAtInit,
-        );
+        storedStoryDayRaw = resolvedStorage.getItem(debugStoryDayKey);
     } catch {
-        storyDaySelect.value = '1';
+        storedStoryDayRaw = null;
     }
+    const parsedStoredDay =
+        storedStoryDayRaw !== null && storedStoryDayRaw.trim() !== '' ? Number(storedStoryDayRaw) : NaN;
+    const storedStoryDay =
+        Number.isInteger(parsedStoredDay) && parsedStoredDay >= 1 && (maxDay === undefined || parsedStoredDay <= maxDay)
+            ? parsedStoredDay
+            : undefined;
+    const initialDay = Number(linkedStage?.storyDay ?? storedStoryDay ?? savedStoryDayAtInit);
+    const safeInitialDay =
+        Number.isInteger(initialDay) && initialDay >= 1
+            ? maxDay !== undefined
+                ? Math.min(initialDay, maxDay)
+                : initialDay
+            : 1;
+    ensureStoryDayOption(safeInitialDay);
+    storyDaySelect.value = String(safeInitialDay);
     let preferredStoryDay = storyDaySelect.value;
     let updateSavedDayAction = () => {};
     storyDaySelect.addEventListener('change', () => {
         preferredStoryDay = storyDaySelect.value;
         try {
-            localStorage.setItem('jc-debug-story-day', storyDaySelect.value);
+            resolvedStorage.setItem(debugStoryDayKey, storyDaySelect.value);
         } catch {
             // The selected value still applies for this page session.
         }
@@ -382,6 +488,7 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
         }
 
         if (metadata.fixedDay) {
+            ensureStoryDayOption(metadata.fixedDay);
             storyDaySelect.value = String(metadata.fixedDay);
             storyDaySelect.disabled = true;
             storyRow.style.display = 'none';
@@ -389,6 +496,7 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
         } else {
             storyRow.style.display = 'flex';
             storyDaySelect.disabled = false;
+            ensureStoryDayOption(Number(preferredStoryDay));
             storyDaySelect.value = preferredStoryDay;
             storyDayHelp.style.display = 'none';
         }
@@ -431,18 +539,30 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
 
     const syncTargetToPlayback = (status: DebugSequenceStatus | null | undefined) => {
         if (!followPlaybackCheckbox.checked || !status?.active) return;
+        populateScripts();
         const { script, tagId } = status.active;
-        if (![...scriptSelect.options].some((option) => option.value === script)) return;
+        const matchedScript = findScriptOption(
+            [...scriptSelect.options].map((option) => option.value),
+            script,
+        );
+        if (!matchedScript) return;
 
         syncingPlaybackTarget = true;
-        if (scriptSelect.value !== script) {
-            scriptSelect.value = script;
+        if (scriptSelect.value !== matchedScript) {
+            scriptSelect.value = matchedScript;
             populateScenes();
         }
         if ([...sceneSelect.options].some((option) => Number(option.value) === Number(tagId))) {
             sceneSelect.value = String(tagId);
         }
-        preferredStoryDay = String(status.storyDay);
+        const playbackDay =
+            Number.isInteger(status.storyDay) && status.storyDay >= 1
+                ? maxDay !== undefined
+                    ? Math.min(status.storyDay, maxDay)
+                    : status.storyDay
+                : 1;
+        ensureStoryDayOption(playbackDay);
+        preferredStoryDay = String(playbackDay);
         storyDaySelect.value = preferredStoryDay;
         updateSavedDayAction();
         syncSelectedSceneContext();
@@ -492,11 +612,12 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
         const script = scriptSelect.value;
         const tagId = Number(sceneSelect.value);
         const state = __DEBUG__.getState();
-        if (state && state.data && state.data.name === script) {
+        if (state && state.data && state.data.name?.toUpperCase() === script.toUpperCase()) {
             __DEBUG__.jumpToScene(tagId);
         } else {
-            window.__NEXT_SCRIPT_OVERRIDE__ = { script, tagId };
-            stopProcess('script_override');
+            session?.setNextSelectionOverride({ script, tagId });
+            if (session) session.stopRuntime('script_override');
+            else stopProcess('script_override');
         }
     };
 
@@ -516,11 +637,7 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     const startBtn = makeActionButton(sequenceTools ? 'Start Debug Run' : 'Jump to Script/Gag', () => {
         if (!sequenceTools) return legacyJump();
         const { script, tagId, storyDay } = selectedScene();
-        window.history.replaceState(
-            null,
-            '',
-            formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value }),
-        );
+        onStageHashChange?.(formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value }));
         if (sequenceTools.startRun) {
             sequenceTools.startRun({
                 mode: playbackModeSelect.value as 'sequence' | 'preview',
@@ -536,21 +653,23 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
             return;
         }
         if (playbackModeSelect.value === 'preview') {
-            window.__NEXT_SCRIPT_OVERRIDE__ = sequenceTools.preview(script, tagId, { storyDay });
+            session?.setNextSelectionOverride(sequenceTools.preview(script, tagId, { storyDay }));
             showActionFeedback('Selected-scene run started; the current chapter will resume afterward.');
         } else {
-            window.__NEXT_SCRIPT_OVERRIDE__ = null;
+            session?.setNextSelectionOverride(null);
             sequenceTools.planFrom(script, tagId, { storyDay });
             showActionFeedback('Complete-chapter run started.');
         }
-        stopProcess('script_override');
+        if (session) session.stopRuntime('script_override');
+        else stopProcess('script_override');
     });
 
     const copyStageBtn = makeActionButton('Copy Stage Link', async () => {
         const { script, tagId, storyDay } = selectedScene();
         const hash = formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value });
-        window.history.replaceState(null, '', hash);
-        await navigator.clipboard.writeText(window.location.href);
+        onStageHashChange?.(hash);
+        const baseHref = window.location.href.split('#')[0] ?? '';
+        await navigator.clipboard?.writeText?.(`${baseHref}${hash}`);
         showActionFeedback('Stage link copied.');
     });
 
@@ -625,8 +744,8 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
 
     // Real story-day controls: unlike the per-run simulated selector above
     // (a per-run preview value passed to preview/planFrom), these read/write the
-    // persisted jc-story-day/target/date state itself via the controller API
-    // (story-controller.mjs getStoryDay/setStoryDay/advanceStoryDay), so a change here
+    // persisted story progress state itself via StorySequenceApi
+    // (getStoryDay/setStoryDay/advanceStoryDay), so a change here
     // sticks across sequences -- taking effect on the next gag.
     const storyDayControlRow = document.createElement('div');
     storyDayControlRow.dataset.debugRow = 'story-day-control';
@@ -635,24 +754,27 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
     storyDayControlRow.style.gap = '3px';
     const storyDayControlLabel = document.createElement('span');
     storyDayControlLabel.innerText = 'Saved day for normal playback';
-    storyDayControlLabel.title = 'Sets the real 11-day story counter. Takes effect on the next gag.';
+    storyDayControlLabel.title = 'Sets the saved story day counter. Takes effect starting the next scene.';
     const storyDayControls = document.createElement('div');
     storyDayControls.style.display = 'flex';
     storyDayControls.style.gap = '6px';
     const storyDayInput = document.createElement('input');
     storyDayInput.type = 'number';
     storyDayInput.min = '1';
-    storyDayInput.max = '11';
+    if (typeof dayCount === 'number' && Number.isInteger(dayCount) && dayCount >= 1) {
+        storyDayInput.max = String(dayCount);
+    }
     storyDayInput.dataset.debugControl = 'story-day-value';
     storyDayInput.style.cssText = controlStyle;
     storyDayInput.style.width = '64px';
     storyDayInput.value = String(sequenceTools?.getStoryDay?.() ?? 1);
     storyDayInput.style.fontVariantNumeric = 'tabular-nums';
     const useSavedDayBtn = makeActionButton('Use saved day', () => {
+        ensureStoryDayOption(Number(storyDayInput.value));
         preferredStoryDay = storyDayInput.value;
         storyDaySelect.value = preferredStoryDay;
         try {
-            localStorage.removeItem('jc-debug-story-day');
+            resolvedStorage.removeItem?.(debugStoryDayKey);
         } catch {
             // The page-session value is still synchronized.
         }
@@ -708,6 +830,7 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
 
     // Patch original populateSelect call
     const originalPopulateSelect = () => {
+        populateScripts();
         populateScenes();
         syncSelectedSceneContext();
         renderSequenceStatus();
@@ -805,9 +928,19 @@ export function setupDebugUI({ themes = null, sequenceTools = null }: SetupDebug
             option.innerText = theme.label;
             themeSelect.appendChild(option);
         }
-        themeSelect.value = localStorage.getItem(themes.storageKey) || themes.options[0]?.value || '';
+        let initialTheme = themes.options[0]?.value || '';
+        try {
+            initialTheme = resolvedStorage.getItem(themes.storageKey) || initialTheme;
+        } catch {
+            // Default theme remains active if storage read fails.
+        }
+        themeSelect.value = initialTheme;
         themeSelect.addEventListener('change', () => {
-            localStorage.setItem(themes.storageKey, themeSelect.value);
+            try {
+                resolvedStorage.setItem(themes.storageKey, themeSelect.value);
+            } catch {
+                // Ignore storage write failure.
+            }
             __DEBUG__.refreshBackground();
         });
         themeRow.appendChild(themeSelect);

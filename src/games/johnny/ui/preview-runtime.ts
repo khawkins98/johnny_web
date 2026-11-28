@@ -1,4 +1,9 @@
-import { DgdsRuntime, type DgdsGameConfig, type DgdsRuntimeState } from '../../../dgds/scripting/runtime.ts';
+import {
+    DgdsRuntime,
+    type DgdsGameConfig,
+    type DgdsRuntimeState,
+    type DgdsTitleState,
+} from '../../../dgds/scripting/runtime.ts';
 import { createSoftwareSurface } from '../../../dgds/scripting/surface.ts';
 import { createTimingCompatibility } from '../../../dgds/scripting/timing-compatibility.ts';
 import {
@@ -54,7 +59,7 @@ export interface CreateJohnnyPreviewRuntimeOptions {
     resolveEntry: (name: string) => unknown;
     script: string;
     adsSceneTag: number;
-    titleState?: Record<string, unknown> | null;
+    titleState?: DgdsTitleState | Record<string, unknown> | null;
     backgroundContext: CanvasRenderingContext2D;
     foregroundContext: CanvasRenderingContext2D;
     previewRoute?: ChildScenePreviewRoute | null;
@@ -88,7 +93,7 @@ export const createJohnnyPreviewRuntime = ({
     const island = createJohnnyIslandPresentationState({
         game: johnnyCastaway,
         resourceProvider,
-    }) as { titleState: Record<string, unknown> | null };
+    }) as { titleState: DgdsTitleState | Record<string, unknown> | null };
     island.titleState = titleState;
 
     const paintHost = createPreviewHostPainter({

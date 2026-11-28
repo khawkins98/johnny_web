@@ -20,7 +20,6 @@ interface DebugSequenceStatus {
     readonly preview?: boolean;
     readonly active?: { readonly script: string; readonly tagId: number } | null;
     readonly tidePhase?: number;
-    readonly [key: string]: unknown;
 }
 
 interface DebugRunRequest {
@@ -76,7 +75,7 @@ export function setupShareLink({
         if (hash) urlSync.setStageHash(hash);
     });
     const unsubscribeHash = urlSync.subscribeStageHashChange((hash) => {
-        const stage = parseDebugStageHash(hash);
+        const stage = parseDebugStageHash(hash, { dayCount: 11, extensions: ['.ADS'] });
         if (!stage || !findRecord(stage)) return;
         try {
             sequenceTools?.startRun?.(stage);

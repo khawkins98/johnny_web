@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    callOrder: [] as string[],
+    getDB: vi.fn(async (options?: { reset?: boolean }) => {
+        mocks.callOrder.push(`getDB:${Boolean(options?.reset)}:search=${window.location.search}`);
+        return {} as IDBDatabase;
+    }),
+    loadFile: vi.fn<(name: string) => Promise<ArrayBuffer | undefined>>(async (name: string) => {
+        mocks.callOrder.push(`loadFile:${name}`);
+        return undefined;
+    }),
+    loadResources: vi.fn(),
+    startProcess: vi.fn(),
+    stopProcess: vi.fn(() => true),
+}));
+
+vi.mock('../../../bottle/idb.ts', () => ({
+    getDB: mocks.getDB,
+    loadFile: mocks.loadFile,
+    saveFile: vi.fn(async () => {}),
+}));
+
+vi.mock('../../../dgds/resource.ts', () => ({
+    loadResources: mocks.loadResources,
+    loadResourceEntry: vi.fn((entry: { data?: unknown }) => entry.data),
+}));
+
+vi.mock('../../../dgds/hosts/canvas-graphics.ts', () => ({
+    drawScreen: vi.fn(),
+    buildSpriteCanvas: vi.fn(() => null),
+}));
+
+vi.mock('../../../dgds/hosts/browser-audio-manager.ts', () => ({
+    createAudioManager: vi.fn(() => ({
+        context: { state: 'running', resume: vi.fn(async () => {}) },
+        setEnabled: vi.fn(),
+        setPaused: vi.fn(),
+        stopAll: vi.fn(),
+    })),
+}));
+
+vi.mock('../../../dgds/hosts/browser-process.ts', () => ({
+    startProcess: mocks.startProcess,
+    stopProcess: mocks.stopProcess,
+    __DEBUG__: {
+        getState: vi.fn(() => null),
+        getPresentation: vi.fn(() => ({ scene: 1, name: 'TEST', playbackRate: 1 })),
+        stepScene: vi.fn(),
+        setPlaybackRate: vi.fn(),
+        jumpToScene: vi.fn(),
+        setNightMode: vi.fn(),
+        refreshBackground: vi.fn(),
+        saveTrace: vi.fn(),
+    },
+}));
+
+vi.mock('../walking.ts', () => ({
+    runJohnnyWalk: vi.fn(async () => {}),
+    runJohnnyPose: vi.fn(async () => true),
+}));
+
+import { runJohnnyCastaway } from '../browser-app.ts';
+import { createMemoryStorage, createPreferencesStore } from '../state/preferences-store.ts';
+import { createJohnnyUIState } from '../state/ui-events.ts';
+import { createUrlSyncService } from '../state/url-sync.ts';
+import { runLoadingScreen } from '../ui/loading-screen.ts';
+
+const mountJohnnyDom = () => {
+    document.body.innerHTML = `
+        <div id="jc-loading" role="status"><div class="jc-loading-bar"></div></div>
+        <canvas id="mainCanvas" width="640" height="480"></canvas>
+        <canvas id="canvas" width="640" height="480"></canvas>
+        <div id="data-error">
+            <div id="data-error-card">
+                <p class="detail"></p>
+                <div class="instruction" id="upload-instruction">
+                    <input type="file" id="file-picker" />
+                </div>
+            </div>
+        </div>
+        <div id="start-overlay">
+            <button id="start-picture-btn"><canvas id="start-title-picture"></canvas></button>
+            <button id="start-play-btn"></button>
+            <button id="start-settings-btn"></button>
+            <button id="start-help-btn"></button>
+            <div id="start-help"></div>
+        </div>
+    `;
+    for (const canvas of document.querySelectorAll('canvas')) {
+        vi.spyOn(canvas, 'getContext').mockReturnValue({
+            clearRect: vi.fn(),
+            drawImage: vi.fn(),
+        } as unknown as CanvasRenderingContext2D);
+    }
+};
+
+describe('Johnny Castaway composition root', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.callOrder.length = 0;
+        mountJohnnyDom();
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        document.body.innerHTML = '';
+    });
+
+    it('consumes ?reset before opening IDB while preserving other params, and sets data-error overlay immediately to lift #jc-loading', async () => {
+        window.history.replaceState(null, '', '/?reset=1&faithfulRng=on#stage=ACTIVITY.ADS:1&day=2&mode=preview');
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => ({ ok: false, headers: new Headers() })),
+        );
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const loadingPromise = runLoadingScreen({ uiState, art: [], maxWait: 10000 });
+        await runJohnnyCastaway({ uiState, urlSync, preferences });
+
+        expect(mocks.callOrder[0]).toBe('getDB:true:search=?faithfulRng=on');
+        expect(window.location.search).toBe('?faithfulRng=on');
+        expect(window.location.hash).toBe('#stage=ACTIVITY.ADS:1&day=2&mode=preview');
+        expect(uiState.getState().overlay).toBe('data-error');
+        expect(document.getElementById('data-error')!.classList.contains('visible')).toBe(true);
+        expect((window as unknown as Record<string, unknown>).__DGDS__).toBeUndefined();
+        expect((window as unknown as Record<string, unknown>).__NEXT_SCRIPT_OVERRIDE__).toBeUndefined();
+        expect((window as unknown as Record<string, unknown>).__bottleDropWired).toBeUndefined();
+
+        await loadingPromise;
+        expect(document.getElementById('jc-loading')).toBeNull();
+    });
+
+    it('does not re-enable fullView on replay after exiting ?saver mode and returning to title', async () => {
+        window.history.replaceState(null, '', '/?saver');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        let processRuns = 0;
+        let onFirstProcess!: (complete: (res: { reason: string }) => void) => void;
+        let onSecondProcess!: () => void;
+        const firstProcessStarted = new Promise<(res: { reason: string }) => void>((resolve) => {
+            onFirstProcess = resolve;
+        });
+        const secondProcessStarted = new Promise<void>((resolve) => {
+            onSecondProcess = resolve;
+        });
+
+        mocks.startProcess.mockImplementation(({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+            processRuns++;
+            if (processRuns === 1) onFirstProcess(onComplete);
+            else onSecondProcess();
+        });
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        const appPromise = runJohnnyCastaway({ uiState, urlSync, preferences });
+        const completeFirstRun = await firstProcessStarted;
+
+        // Booted with ?saver: Full View is active.
+        expect(uiState.getState().playing).toBe(true);
+        expect(uiState.getState().fullView).toBe(true);
+
+        // User exits Full View (disarms saver) and returns to the title screen.
+        uiState.setFullView(false);
+        expect(window.location.search).toBe('');
+        completeFirstRun({ reason: 'stopped' });
+
+        await vi.waitFor(() => {
+            expect(uiState.getState().overlay).toBe('title');
+            expect(uiState.getState().playing).toBe(false);
+        });
+
+        // Replay from title: onPlaybackChange(true) must observe saver.armed === false.
+        document.getElementById('start-play-btn')!.click();
+        await secondProcessStarted;
+
+        expect(uiState.getState().playing).toBe(true);
+        expect(uiState.getState().fullView).toBe(false);
+        void appPromise;
+    });
+});

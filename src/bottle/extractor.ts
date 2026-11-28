@@ -1,24 +1,46 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
+import type { GamePackageDefinition } from './game-package.ts';
 import { saveFile } from './idb.ts';
 
-const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
+export interface ExtractArchiveOptions {
+    buffer: ArrayBuffer | ArrayBufferView;
+    filename: string;
+    game: GamePackageDefinition;
+    onProgress?: (stage: string) => void;
+    dbName?: string;
+}
 
-const BROWSER_ARCHIVE_SPEC: TscompArchiveSpec = {
-    expectedZipSha256: EXPECTED_ZIP_SHA256,
-    strictHash: false,
-    rawEntries: ['RESOURCE.MAP'],
-    compressedEntries: [
-        { archiveName: 'SCRANTIC.SC$', outputName: 'SCRANTIC.SCR' },
-        { archiveName: 'RESOURCE.00$', outputName: 'RESOURCE.001' },
-    ],
+export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec => {
+    const install = game.resources.archiveSpec;
+    if (install) {
+        return {
+            ...(install.expectedZipSha256 ? { expectedZipSha256: install.expectedZipSha256 } : {}),
+            strictHash: false,
+            rawEntries: install.rawEntries ? [...install.rawEntries] : [],
+            compressedEntries: install.compressedEntries ? [...install.compressedEntries] : [],
+        };
+    }
+
+    const rawEntries = [game.resources.map, game.resources.archive];
+    if (game.audio?.archive && !rawEntries.includes(game.audio.archive)) {
+        rawEntries.push(game.audio.archive);
+    }
+    return {
+        strictHash: false,
+        rawEntries,
+        compressedEntries: [],
+    };
 };
 
-export const extractArchiveToIndexedDB = async (
-    buffer: ArrayBuffer | ArrayBufferView,
-    filename: string,
-    onProgress?: (stage: string) => void,
-): Promise<void> => {
-    const outputs = await extractTscompArchive(buffer, filename, BROWSER_ARCHIVE_SPEC, {
+export const extractArchiveToIndexedDB = async ({
+    buffer,
+    filename,
+    game,
+    onProgress,
+    dbName,
+}: ExtractArchiveOptions): Promise<Record<string, ArrayBuffer>> => {
+    const spec = buildArchiveSpec(game);
+    const outputs = await extractTscompArchive(buffer, filename, spec, {
         onProgress: (stage) => {
             if (stage !== 'Done!') onProgress?.(stage);
         },
@@ -27,14 +49,11 @@ export const extractArchiveToIndexedDB = async (
         },
     });
 
-    onProgress?.('Saving SCRANTIC.SCR...');
-    await saveFile('SCRANTIC.SCR', outputs['SCRANTIC.SCR']!);
-
-    onProgress?.('Saving RESOURCE.001...');
-    await saveFile('RESOURCE.001', outputs['RESOURCE.001']!);
-
-    onProgress?.('Saving RESOURCE.MAP...');
-    await saveFile('RESOURCE.MAP', outputs['RESOURCE.MAP']!);
+    for (const [name, data] of Object.entries(outputs)) {
+        onProgress?.(`Saving ${name}...`);
+        await saveFile(name, data, dbName ? { dbName } : undefined);
+    }
 
     onProgress?.('Done!');
+    return outputs;
 };

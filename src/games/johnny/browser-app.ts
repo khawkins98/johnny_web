@@ -1,11 +1,11 @@
-import type { DebugSequenceTools } from '../../bottle/debug-run-coordinator.ts';
-import { runBrowserPresentation, type BrowserPresentationOptions } from '../../bottle/browser-presentation.ts';
+import type { BottleMountTargets } from '../../bottle/game-package.ts';
+import { runBrowserPresentation } from '../../bottle/browser-presentation.ts';
 import { setupDebugUI } from '../../bottle/debug-ui.ts';
 import { johnnyCastaway } from './manifest.ts';
-import { setupEnhancedUI, type EnhancedSequenceTools } from './ui/enhanced.ts';
+import { setupEnhancedUI } from './ui/enhanced.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.ts';
-import { setupSceneFlowPanel, type SceneFlowSequenceTools } from './ui/scene-flow-panel.ts';
-import { setupShareLink, type ShareLinkSequenceTools } from './ui/share-link.ts';
+import { setupSceneFlowPanel } from './ui/scene-flow-panel.ts';
+import { setupShareLink } from './ui/share-link.ts';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS } from './ui/holidays.ts';
 import { createJohnnyStoryController } from './story-controller.ts';
 import { runJohnnySequenceTransition } from './ui/transitions.ts';
@@ -21,6 +21,8 @@ export interface JohnnyAppOptions {
     uiState?: JohnnyUIState;
     urlSync?: UrlSyncService;
     preferences?: PreferencesStore;
+    doc?: Document;
+    onDebugAdapterReady?: ((adapter: unknown) => void) | null;
 }
 
 // A time of day asked for from outside (a shared link, a pasted hash) may be one this gag cannot
@@ -28,26 +30,93 @@ export interface JohnnyAppOptions {
 const withPlayableBand = (
     script: string,
     tagId: number,
-    options?: { storyDay?: number; band?: string },
-): { storyDay?: number; band?: string } | undefined =>
+    options?: { storyDay?: number; band?: string | null },
+): { storyDay?: number; band?: string | null } | undefined =>
     options?.band == null ? options : { ...options, band: bandForGag(gagFacts({ script, tagId }), options.band) };
+
+const resolveMountTargets = ({
+    doc,
+    uiState,
+    urlSync,
+    preferences,
+    isSaverArmed,
+}: {
+    doc: Document;
+    uiState: JohnnyUIState;
+    urlSync: UrlSyncService;
+    preferences: PreferencesStore;
+    isSaverArmed: () => boolean;
+}): BottleMountTargets => {
+    const mainCanvas = doc.getElementById('mainCanvas');
+    const canvas = doc.getElementById('canvas');
+    if (!(mainCanvas instanceof HTMLCanvasElement) || !(canvas instanceof HTMLCanvasElement)) {
+        throw new TypeError('Johnny Castaway requires #mainCanvas and #canvas elements');
+    }
+    const titlePicture = doc.getElementById('start-title-picture');
+    const dataErrorOverlay = doc.getElementById('data-error');
+    const filePicker = doc.getElementById('file-picker');
+
+    return {
+        mainCanvas,
+        canvas,
+        startOverlay: doc.getElementById('start-overlay'),
+        titlePicture: titlePicture instanceof HTMLCanvasElement ? titlePicture : null,
+        startPlayButton: doc.getElementById('start-play-btn'),
+        startPictureButton: doc.getElementById('start-picture-btn'),
+        startHelpButton: doc.getElementById('start-help-btn'),
+        startHelp: doc.getElementById('start-help'),
+        startSettingsButton: doc.getElementById('start-settings-btn'),
+        dataErrorOverlay,
+        dataErrorCard: doc.getElementById('data-error-card'),
+        dataErrorDetail: dataErrorOverlay?.querySelector<HTMLElement>('.detail') ?? null,
+        dataErrorInstruction: dataErrorOverlay?.querySelector<HTMLElement>('.instruction') ?? null,
+        uploadInstruction: doc.getElementById('upload-instruction'),
+        filePicker: filePicker instanceof HTMLInputElement ? filePicker : null,
+        onOverlayChange: (overlay) => {
+            if (overlay === 'title') uiState.setPlaying(false);
+            uiState.setOverlay(overlay);
+        },
+        onPlaybackChange: (playing) => {
+            uiState.setPlaying(playing);
+            if (playing && isSaverArmed()) uiState.setFullView(true);
+        },
+        onStageHashChange: urlSync.onStageHashChange,
+        initialStageHash: urlSync.getStageHash(),
+        storage: preferences.asStorageAdapter(),
+        isSoundEnabled: () => preferences.get(SOUND_SETTING_KEY) !== 'off',
+    };
+};
 
 export const runJohnnyCastaway = ({
     uiState = createJohnnyUIState(),
     urlSync = createUrlSyncService(),
     preferences = getSharedPreferencesStore(),
+    doc = document,
+    onDebugAdapterReady = null,
 }: JohnnyAppOptions = {}): Promise<void> => {
+    const resetStorage = urlSync.consumeResetParam();
     const story = createJohnnyStoryController({ preferences });
     // A `?saver` link: no title screen, straight to Full view (docs/screensaver-mode.md).
     const saver = setupSaverMode({ uiState, urlSync });
+    const mountTargets = resolveMountTargets({
+        doc,
+        uiState,
+        urlSync,
+        preferences,
+        isSaverArmed: () => saver.armed,
+    });
+
     return runBrowserPresentation({
         game: johnnyCastaway,
+        mountTargets,
+        resetStorage,
+        soundSettingKey: SOUND_SETTING_KEY,
+        debugStoryDayKey: 'jc-debug-story-day',
+        onDebugAdapterReady,
         setupDebugUI,
         setupEnhancedUI: (options) => {
             const ui = setupEnhancedUI({
                 ...options,
-                sequenceTools: options.sequenceTools as unknown as EnhancedSequenceTools | null,
-                sceneFlow: options.sceneFlow as { open: () => void } | null,
                 preferences,
                 uiState,
             });
@@ -66,11 +135,11 @@ export const runJohnnyCastaway = ({
         setupSceneFlowUI: (options) => {
             const panel = setupSceneFlowPanel({
                 resolveEntry: options.resolveEntry,
-                sequenceTools: options.sequenceTools as unknown as SceneFlowSequenceTools | null,
+                sequenceTools: options.sequenceTools,
                 preferences,
             });
             const share = setupShareLink({
-                sequenceTools: options.sequenceTools as unknown as ShareLinkSequenceTools | null,
+                sequenceTools: options.sequenceTools,
                 urlSync,
             });
             return {
@@ -81,32 +150,23 @@ export const runJohnnyCastaway = ({
                 },
             };
         },
-        soundSettingKey: SOUND_SETTING_KEY,
-        createBackgroundDecorator: (({
-            resourceProvider,
-        }: {
-            resourceProvider: Parameters<typeof createHolidayOverlay>[0]['resourceProvider'];
-        }) =>
+        createBackgroundDecorator: ({ resourceProvider }) =>
             createHolidayOverlay({
                 resourceProvider,
                 storage: preferences.asStorageAdapter(),
-            })) as BrowserPresentationOptions['createBackgroundDecorator'],
-        selectScene: () =>
-            story.next() as unknown as ReturnType<NonNullable<BrowserPresentationOptions['selectScene']>>,
-        runSequenceTransition: ((options) =>
-            runJohnnySequenceTransition(
-                options as unknown as Parameters<typeof runJohnnySequenceTransition>[0],
-            )) as BrowserPresentationOptions['runSequenceTransition'],
-        runInterlude: ((options) =>
-            runJohnnyWalk(
-                options as unknown as Parameters<typeof runJohnnyWalk>[0],
-            )) as BrowserPresentationOptions['runInterlude'],
-        runPose: ((options) =>
-            runJohnnyPose(
-                options as unknown as Parameters<typeof runJohnnyPose>[0],
-            )) as BrowserPresentationOptions['runPose'],
-        createSelectionPresenter:
-            createJohnnySelectionPresenter as BrowserPresentationOptions['createSelectionPresenter'],
+            }),
+        selectScene: () => story.next(),
+        runSequenceTransition: (options) => runJohnnySequenceTransition(options),
+        runInterlude: (options) => runJohnnyWalk(options),
+        runPose: (options) =>
+            runJohnnyPose({
+                ...options,
+                pose:
+                    options.pose && options.pose.spot != null && options.pose.heading != null
+                        ? { spot: options.pose.spot, heading: options.pose.heading }
+                        : null,
+            }),
+        createSelectionPresenter: createJohnnySelectionPresenter,
         configureStoryRandom: (source) => story.setRandomSource(source),
         debugThemes: {
             label: 'Holiday Theme',
@@ -114,25 +174,23 @@ export const runJohnnyCastaway = ({
             options: HOLIDAY_THEME_OPTIONS,
         },
         debugSequence: {
-            preview: (script: string, tagId: number, options: { storyDay?: number; band?: string }) =>
-                story.preview(script, tagId, withPlayableBand(script, tagId, options)),
-            planFrom: (script: string, tagId: number, options: { storyDay?: number; band?: string }) =>
+            preview: (script, tagId, options) => story.preview(script, tagId, withPlayableBand(script, tagId, options)),
+            planFrom: (script, tagId, options) =>
                 story.planFrom(script, tagId, withPlayableBand(script, tagId, options)),
             returnToLive: () => story.returnToLive(),
-            holdPlace: (kind: string) => story.holdPlace(kind as 'preview' | 'visit'),
-            keepVisit: (options: { storyDay: number; band: string; preview: boolean }) => story.keepVisit(options),
+            holdPlace: (kind) => story.holdPlace(kind === 'visit' ? 'visit' : 'preview'),
+            keepVisit: (options) => story.keepVisit(options),
             clearRun: () => story.clearRun(),
             status: () => story.status(),
             snapshot: () => story.snapshot(),
-            subscribeStatus: (listener: () => void) =>
-                story.subscribeStatus(listener as Parameters<typeof story.subscribeStatus>[0]),
-            describe: (script: string, tagId: number) => story.describe(script, tagId),
+            subscribeStatus: (listener) => story.subscribeStatus(listener),
+            describe: (script, tagId) => story.describe(script, tagId),
             // Story-day API consumed by the Settings "Story" section + the dev panel.
             getStoryDay: () => story.getStoryDay(),
             getStartTime: () => story.getStartTime(),
-            setStoryDay: (day: number) => story.setStoryDay(day),
+            setStoryDay: (day) => story.setStoryDay(day),
             advanceStoryDay: () => story.advanceStoryDay(),
             resetStory: () => story.resetStory(),
-        } as unknown as DebugSequenceTools,
+        },
     });
 };

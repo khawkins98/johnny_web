@@ -18,25 +18,44 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { setupDebugUI } from '../debug-ui.ts';
+import { createBottleSessionController, type BottleStorageAdapter } from '../game-package.ts';
 import { diagnostics } from '../../dgds/hosts/browser-diagnostics.ts';
+import type { ResourceProvider } from '../../dgds/resource-provider.ts';
+
+const makeMemoryStorage = (): BottleStorageAdapter => {
+    const map = new Map<string, string>();
+    return {
+        getItem: (key) => map.get(key) ?? null,
+        setItem: (key, value) => {
+            map.set(key, value);
+        },
+        removeItem: (key) => {
+            map.delete(key);
+        },
+    };
+};
+
+const makeResourceProvider = (
+    scriptNames = ['ACTIVITY.ADS', 'FISHING.ADS', 'JOHNNY.ADS', 'MARY.ADS', 'STAND.ADS', 'VISITOR.ADS'],
+): ResourceProvider => ({
+    names: () => scriptNames,
+    resolve: () => ({ scenes: [{ tagId: { id: 1, description: 'Test scene' } }] }) as never,
+});
 
 describe('developer sequence controls', () => {
     let originalConsole: { log: typeof console.log; warn: typeof console.warn; error: typeof console.error };
+    let storage: BottleStorageAdapter;
 
     beforeEach(() => {
         vi.useFakeTimers();
         vi.clearAllMocks();
         document.body.innerHTML = '';
-        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-        localStorage.clear();
-        window.__NEXT_SCRIPT_OVERRIDE__ = null;
+        storage = makeMemoryStorage();
         diagnostics.setMode('off');
         originalConsole = { log: console.log, warn: console.warn, error: console.error };
         processMocks.debug.getState.mockReturnValue({
             data: { name: 'ACTIVITY.ADS' },
-            resourceProvider: {
-                resolve: () => ({ scenes: [{ tagId: { id: 1, description: 'Test scene' } }] }),
-            },
+            resourceProvider: makeResourceProvider(),
         });
     });
 
@@ -50,6 +69,8 @@ describe('developer sequence controls', () => {
 
     it('separates one-scene preview from an anchored faithful sequence', () => {
         const preview = { script: 'ACTIVITY.ADS', tagId: 1, preview: true };
+        const session = createBottleSessionController({ stopRuntime: processMocks.stopProcess });
+        const onStageHashChange = vi.fn();
         const sequenceTools = {
             preview: vi.fn(() => preview),
             planFrom: vi.fn(),
@@ -64,7 +85,15 @@ describe('developer sequence controls', () => {
                 lowTide: false,
             })),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 11,
+            session,
+            onStageHashChange,
+        });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         const day = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
@@ -78,7 +107,8 @@ describe('developer sequence controls', () => {
         start.click();
 
         expect(sequenceTools.preview).toHaveBeenCalledWith('ACTIVITY.ADS', 1, { storyDay: 4 });
-        expect(window.__NEXT_SCRIPT_OVERRIDE__).toBe(preview);
+        expect(session.takeNextSelectionOverride()).toBe(preview);
+        expect(onStageHashChange).toHaveBeenCalledWith('#stage=ACTIVITY.ADS:1&day=4&mode=preview');
         expect(processMocks.stopProcess).toHaveBeenCalledWith('script_override');
         expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).innerText).toContain(
             'Play Test scene once, then resume the current chapter',
@@ -88,7 +118,8 @@ describe('developer sequence controls', () => {
         mode.dispatchEvent(new Event('change'));
         start.click();
         expect(sequenceTools.planFrom).toHaveBeenCalledWith('ACTIVITY.ADS', 1, { storyDay: 4 });
-        expect(window.__NEXT_SCRIPT_OVERRIDE__).toBeNull();
+        expect(session.takeNextSelectionOverride()).toBeNull();
+        expect(onStageHashChange).toHaveBeenLastCalledWith('#stage=ACTIVITY.ADS:1&day=4&mode=sequence');
         expect((document.querySelector('[data-debug-status="action-feedback"]') as HTMLElement).innerText).toContain(
             'Complete-chapter run started',
         );
@@ -111,7 +142,13 @@ describe('developer sequence controls', () => {
             getStoryDay: vi.fn(() => 6),
             setStoryDay: vi.fn((day: number) => day),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 11,
+        });
 
         expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).innerText).toBe('Debug Run');
         expect(
@@ -131,14 +168,20 @@ describe('developer sequence controls', () => {
     });
 
     it('preserves a debug override and can explicitly resync it to saved progress', () => {
-        localStorage.setItem('jc-debug-story-day', '3');
+        storage.setItem('jc-debug-story-day', '3');
         const sequenceTools = {
             describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
             status: vi.fn(() => null),
             getStoryDay: vi.fn(() => 6),
             setStoryDay: vi.fn(),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 11,
+        });
 
         const simulated = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         const useSaved = document.querySelector('[data-debug-control="use-saved-story-day"]') as HTMLButtonElement;
@@ -148,7 +191,7 @@ describe('developer sequence controls', () => {
         useSaved.click();
         expect(simulated.value).toBe('6');
         expect(useSaved.disabled).toBe(true);
-        expect(localStorage.getItem('jc-debug-story-day')).toBeNull();
+        expect(storage.getItem('jc-debug-story-day')).toBeNull();
         expect(sequenceTools.setStoryDay).not.toHaveBeenCalled();
     });
 
@@ -159,7 +202,13 @@ describe('developer sequence controls', () => {
             getStoryDay: vi.fn(() => 4),
             setStoryDay: vi.fn(() => 7),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 11,
+        });
         const simulated = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         const saved = document.querySelector('[data-debug-control="story-day-value"]') as HTMLInputElement;
         saved.value = '7';
@@ -245,12 +294,19 @@ describe('developer sequence controls', () => {
 
     it('delegates sequence interruption atomically when the browser host provides it', () => {
         const startRun = vi.fn();
+        const session = createBottleSessionController({ stopRuntime: processMocks.stopProcess });
         const sequenceTools = {
             startRun,
             describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
             status: vi.fn(() => null),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            dayCount: 11,
+            session,
+        });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         const day = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
@@ -267,7 +323,7 @@ describe('developer sequence controls', () => {
             storyDay: 3,
         });
         expect(processMocks.stopProcess).not.toHaveBeenCalled();
-        expect(window.__NEXT_SCRIPT_OVERRIDE__).toBeNull();
+        expect(session.takeNextSelectionOverride()).toBeNull();
     });
 
     it('locks story-gated solo finales to their recovered day and explains the one-event plan', () => {
@@ -277,7 +333,12 @@ describe('developer sequence controls', () => {
             status: vi.fn(() => null),
             describe: vi.fn(() => ({ fixedDay: 11, final: true, first: true, action: 'solo-finale' })),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            dayCount: 11,
+        });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         const day = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
@@ -299,10 +360,10 @@ describe('developer sequence controls', () => {
 
     it('labels selected controls separately from live playback', () => {
         let publishStatus!: () => void;
-        processMocks.debug.getState.mockReturnValue({
-            data: { name: 'ACTIVITY.ADS' },
-            resourceProvider: {
-                resolve: (name: string) => ({
+        const resourceProvider = {
+            names: () => ['ACTIVITY.ADS', 'FISHING.ADS', 'JOHNNY.ADS', 'MARY.ADS', 'STAND.ADS', 'VISITOR.ADS'],
+            resolve: (name: string) =>
+                ({
                     scenes: [
                         {
                             tagId: {
@@ -311,8 +372,11 @@ describe('developer sequence controls', () => {
                             },
                         },
                     ],
-                }),
-            },
+                }) as never,
+        };
+        processMocks.debug.getState.mockReturnValue({
+            data: { name: 'ACTIVITY.ADS' },
+            resourceProvider,
         });
         const sequenceTools = {
             preview: vi.fn(),
@@ -334,7 +398,12 @@ describe('developer sequence controls', () => {
                 return vi.fn();
             }),
         };
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider,
+            storage,
+            dayCount: 11,
+        });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         expect((document.querySelector('[data-debug-section="debug-run"]') as HTMLElement).innerText).toBe('Debug Run');
@@ -436,11 +505,155 @@ describe('developer sequence controls', () => {
             })),
         };
 
-        setupDebugUI({ sequenceTools: sequenceTools as never });
+        setupDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            dayCount: 11,
+        });
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toBe(
             'Selected-scene preview\nHost event: VISITOR.ADS #1\nResume: Chapter 4 · Next COCONUT.ADS #6',
         );
+    });
+
+    it('discovers custom-extension scripts dynamically, does not mutate globals, and supports opt-in debug adapter', () => {
+        const onDebugAdapterReady = vi.fn();
+        const onStageHashChange = vi.fn();
+        const resourceProvider = makeResourceProvider(['INTRO.SCR', 'BETA.SCN', 'ALPHA.SCN', 'MUSIC.SND']);
+        processMocks.debug.getState.mockReturnValue({
+            data: { name: 'ALPHA.SCN' },
+            resourceProvider,
+        });
+        setupDebugUI({
+            resourceProvider,
+            scriptExtensions: ['.SCN'],
+            dayCount: 5,
+            storage,
+            onStageHashChange,
+            initialStageHash: '#stage=BETA.SCN:1&day=4&mode=preview',
+            sequenceTools: {
+                preview: vi.fn(() => ({ script: 'BETA.SCN', tagId: 1, preview: true })),
+                planFrom: vi.fn(),
+                startRun: vi.fn(),
+                describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+                status: vi.fn(() => null),
+            } as never,
+            onDebugAdapterReady,
+        });
+
+        const scriptSelect = document.querySelectorAll('#debug-menu select')[0] as HTMLSelectElement;
+        expect([...scriptSelect.options].map((option) => option.value)).toEqual(['ALPHA.SCN', 'BETA.SCN']);
+        expect(scriptSelect.value).toBe('BETA.SCN');
+
+        const daySelect = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
+        expect([...daySelect.options].map((option) => option.value)).toEqual(['1', '2', '3', '4', '5']);
+        expect(daySelect.value).toBe('4');
+
+        expect((window as unknown as Record<string, unknown>).__DGDS__).toBeUndefined();
+        expect((window as unknown as Record<string, unknown>).__NEXT_SCRIPT_OVERRIDE__).toBeUndefined();
+        expect(onDebugAdapterReady).toHaveBeenCalledWith(processMocks.debug);
+    });
+
+    it('matches initialStageHash and active playback scripts case-insensitively when lowercase names arrive late', () => {
+        let publishStatus!: () => void;
+        const lateProvider: ResourceProvider = {
+            names: () => ['alpha.scn', 'zeta.cmd', 'ignore.ads'],
+            resolve: (name: string) =>
+                ({
+                    scenes: [
+                        { tagId: { id: 1, description: `${name} intro` } },
+                        ...(name === 'zeta.cmd' ? [{ tagId: { id: 5, description: 'Zeta target' } }] : []),
+                    ],
+                }) as never,
+        };
+        processMocks.debug.getState.mockReturnValue({
+            data: { name: 'alpha.scn' },
+            resourceProvider: lateProvider,
+        });
+        const sequenceTools = {
+            preview: vi.fn(),
+            planFrom: vi.fn(),
+            startRun: vi.fn(),
+            describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+            status: vi.fn<() => Record<string, unknown> | null>(() => null),
+            subscribeStatus: vi.fn((listener: () => void) => {
+                publishStatus = listener;
+                return vi.fn();
+            }),
+        };
+
+        setupDebugUI({
+            resourceProvider: null,
+            scriptExtensions: ['.SCN', '.CMD'],
+            dayCount: 4,
+            storage,
+            initialStageHash: '#stage=zeta.cmd:5&day=2&mode=preview',
+            sequenceTools: sequenceTools as never,
+        });
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        const scriptSelect = document.querySelectorAll('#debug-menu select')[0] as HTMLSelectElement;
+        const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
+        const daySelect = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
+
+        expect([...scriptSelect.options].map((option) => option.value)).toEqual(['alpha.scn', 'zeta.cmd']);
+        expect(scriptSelect.value).toBe('zeta.cmd');
+        expect(sceneSelect.value).toBe('5');
+        expect(daySelect.value).toBe('2');
+
+        const follow = document.querySelector('[data-debug-control="follow-playback"]') as HTMLInputElement;
+        follow.checked = true;
+        sequenceTools.status.mockReturnValue({
+            storyDay: 3,
+            current: 1,
+            total: 2,
+            remaining: 1,
+            active: { script: 'ALPHA.SCN', tagId: 1 },
+            next: null,
+            final: { script: 'ALPHA.SCN', tagId: 1 },
+        });
+        publishStatus();
+
+        expect(scriptSelect.value).toBe('alpha.scn');
+        expect(sceneSelect.value).toBe('1');
+        expect(daySelect.value).toBe('3');
+    });
+
+    it('falls back to getStoryDay() for empty or out-of-range stored debug day without adding out-of-range options', () => {
+        storage.setItem('jc-debug-story-day', '');
+        setupDebugUI({
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 4,
+            sequenceTools: {
+                describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+                status: vi.fn(() => null),
+                getStoryDay: vi.fn(() => 3),
+            } as never,
+        });
+
+        const emptyFallbackDay = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
+        expect(emptyFallbackDay.value).toBe('3');
+
+        document.body.innerHTML = '';
+        storage.setItem('jc-debug-story-day', '9');
+        setupDebugUI({
+            resourceProvider: makeResourceProvider(),
+            storage,
+            debugStoryDayKey: 'jc-debug-story-day',
+            dayCount: 4,
+            sequenceTools: {
+                describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+                status: vi.fn(() => null),
+                getStoryDay: vi.fn(() => 3),
+            } as never,
+        });
+
+        const outOfRangeDay = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
+        expect([...outOfRangeDay.options].map((option) => option.value)).toEqual(['1', '2', '3', '4']);
+        expect(outOfRangeDay.value).toBe('3');
     });
 });
