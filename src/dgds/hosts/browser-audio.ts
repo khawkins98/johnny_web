@@ -2,7 +2,7 @@ import { AudioOperationType } from '../scripting/audio-operation.ts';
 import type { AudioOperation } from '../scripting/audio-operation.ts';
 import type { TraceSink } from '../scripting/trace-event.ts';
 
-export interface BrowserAudioSourceLike {
+interface BrowserAudioSourceLike {
     load?: (index: number, callback: () => void) => void;
     play?: () => void;
 }

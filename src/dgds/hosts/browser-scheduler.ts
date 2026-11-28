@@ -1,7 +1,7 @@
 import { createFixedStepClock, DGDS_TICK_MS } from '../scripting/timing.ts';
 import type { FixedStepClock } from '../scripting/timing.ts';
 
-export interface BrowserSchedulerOptions {
+interface BrowserSchedulerOptions {
     clock?: FixedStepClock;
     requestFrame?: (callback: (timestamp: number) => void) => number;
     cancelFrame?: (frameId: number) => void;

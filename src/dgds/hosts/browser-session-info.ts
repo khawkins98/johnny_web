@@ -8,7 +8,7 @@ type NavigatorWithHints = Navigator & {
     deviceMemory?: number;
 };
 
-export interface ApplicationInfo {
+interface ApplicationInfo {
     readonly name: string;
     readonly version: string;
     readonly build: string;
@@ -20,7 +20,7 @@ export const applicationInfo: ApplicationInfo = Object.freeze({
     build: buildId,
 });
 
-export interface SessionInfoOptions {
+interface SessionInfoOptions {
     mode?: DiagnosticsMode | string;
     tick?: number | null;
 }

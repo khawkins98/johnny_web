@@ -4,7 +4,7 @@ import os from 'node:os';
 
 import { loadResourceEntry } from '../dgds/resource.ts';
 import type { ResourceIndex } from '../dgds/resource.ts';
-import { TTMCommandType, ADSCommandType } from '../dgds/data/scripting.ts';
+import { TTMCommandByOpcode, ADSCommandByOpcode } from '../dgds/data/scripting.ts';
 
 export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffsets: readonly number[]): void => {
     const dumppath = path.join(filepath, 'dump', 'riffs');
@@ -17,7 +17,7 @@ export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffs
         }
         const size = data.getInt32(offset + 4, true) + 8;
         const buffer = data.buffer.slice(offset, offset + size);
-        fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer), 'utf-8');
+        fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
     }
 };
 
@@ -35,7 +35,7 @@ export const dumpResourceEntriesCompressed = (filepath: string, resindex: Resour
     for (let e = 0; e < res.numEntries; e += 1) {
         const entry = res.entries[e];
         if (!entry) continue;
-        fs.writeFileSync(path.join(dumppath, entry.name), Buffer.from(entry.buffer), 'utf-8');
+        fs.writeFileSync(path.join(dumppath, entry.name), Buffer.from(entry.buffer));
     }
 };
 
@@ -90,20 +90,16 @@ export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): voi
         if (entry?.type === 'TTM') {
             const loaded = loadResourceEntry(entry);
             if (!loaded || !('scripts' in loaded) || !('tags' in loaded)) continue;
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), '');
             fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.raw`), Buffer.from(entry.buffer));
 
-            fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `[TAGS]:${os.EOL}`);
+            const chunks: string[] = [`[TAGS]:${os.EOL}`];
             for (const t of loaded.tags) {
-                fs.appendFileSync(
-                    path.join(dumppath, `${loaded.name}_script.txt`),
-                    `${t.id} ${t.description} ${os.EOL}`,
-                );
+                chunks.push(`${t.id} ${t.description} ${os.EOL}`);
             }
 
-            fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `${os.EOL}[SCRIPTS]:${os.EOL}`);
+            chunks.push(`${os.EOL}[SCRIPTS]:${os.EOL}`);
             for (const c of loaded.scripts) {
-                const type = TTMCommandType.find((ct) => ct.opcode === c.opcode);
+                const type = TTMCommandByOpcode.get(c.opcode);
                 let command = '';
                 if (type !== undefined) {
                     if (type.command === 'SET_SCENE') {
@@ -120,8 +116,9 @@ export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): voi
                     command += `${param} `;
                 }
                 command += os.EOL;
-                fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), command);
+                chunks.push(command);
             }
+            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), chunks.join(''), 'utf-8');
         }
     }
 };
@@ -137,27 +134,23 @@ export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void 
         if (entry?.type === 'ADS') {
             const loaded = loadResourceEntry(entry);
             if (!loaded || !('resources' in loaded) || !('scripts' in loaded)) continue;
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), '');
             fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.raw`), Buffer.from(entry.buffer));
 
-            fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `[RESOURCES]: ${os.EOL}`);
+            const chunks: string[] = [`[RESOURCES]: ${os.EOL}`];
             for (const r of loaded.resources) {
-                fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `${r.id} ${r.name} ${os.EOL}`);
+                chunks.push(`${r.id} ${r.name} ${os.EOL}`);
             }
-            fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `${os.EOL}[TAGS]:${os.EOL}`);
+            chunks.push(`${os.EOL}[TAGS]:${os.EOL}`);
             for (const t of loaded.tags) {
-                fs.appendFileSync(
-                    path.join(dumppath, `${loaded.name}_script.txt`),
-                    `${t.id} ${t.description} ${os.EOL}`,
-                );
+                chunks.push(`${t.id} ${t.description} ${os.EOL}`);
             }
 
-            fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), `${os.EOL}[SCRIPTS]:${os.EOL}`);
+            chunks.push(`${os.EOL}[SCRIPTS]:${os.EOL}`);
 
             for (const c of loaded.scripts) {
                 let command = '';
                 if (c.opcode > 0x100) {
-                    const type = ADSCommandType.find((ct) => ct.opcode === c.opcode);
+                    const type = ADSCommandByOpcode.get(c.opcode);
                     command = command.padStart((c.indent ?? 0) * 2, ' ');
                     if (type !== undefined) {
                         command += `${type.command} `;
@@ -173,8 +166,9 @@ export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void 
                     command += `${c.opcode}:${c.tag?.description ?? ''}`;
                     command += os.EOL;
                 }
-                fs.appendFileSync(path.join(dumppath, `${loaded.name}_script.txt`), command);
+                chunks.push(command);
             }
+            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), chunks.join(''), 'utf-8');
         }
     }
 };

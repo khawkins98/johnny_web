@@ -1,11 +1,11 @@
-export interface PlaybackSnapshot {
+interface PlaybackSnapshot {
     paused: boolean;
     rate: number;
 }
 
-export type PlaybackListener = (snapshot: PlaybackSnapshot) => void;
+type PlaybackListener = (snapshot: PlaybackSnapshot) => void;
 
-export interface PlaybackControl {
+interface PlaybackControl {
     readonly paused: boolean;
     readonly rate: number;
     setPaused: (value: boolean) => void;

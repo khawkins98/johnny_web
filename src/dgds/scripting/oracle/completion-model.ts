@@ -1,12 +1,12 @@
 import { isTtmFinished } from '../ttm-run-state.ts';
 import type { TtmRunStateLike } from '../ttm-run-state.ts';
 
-export interface CompletionSceneLike extends TtmRunStateLike {
+interface CompletionSceneLike extends TtmRunStateLike {
     sceneIdx: number;
     tagId: number;
 }
 
-export interface CompletionStateLike {
+interface CompletionStateLike {
     scenes?: readonly CompletionSceneLike[];
     adsTagEnded?: boolean;
 }

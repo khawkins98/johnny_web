@@ -12,7 +12,7 @@ export const loadPALResourceEntry = (entry: ResourceEntry): LoadedPalResource =>
     let offset = 0;
     const type = getString(entry.data, offset, 3);
     if (type !== 'PAL') {
-        throw `Invalid Type ${type}: expecting header type PAL`;
+        throw new Error(`Invalid Type ${type}: expecting header type PAL`);
     }
     offset += 4;
     // skip unknown bytes
@@ -20,7 +20,7 @@ export const loadPALResourceEntry = (entry: ResourceEntry): LoadedPalResource =>
 
     const block = getString(entry.data, offset, 3);
     if (block !== 'VGA') {
-        throw `Invalid Type ${block}: expecting block type VGA`;
+        throw new Error(`Invalid Type ${block}: expecting block type VGA`);
     }
     offset += 4;
 

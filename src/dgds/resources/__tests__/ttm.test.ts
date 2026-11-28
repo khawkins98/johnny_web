@@ -129,11 +129,12 @@ describe('loadTTMResourceEntry', () => {
         expect(scenes).toHaveLength(2);
     });
 
-    it('throws when the VER header is wrong', () => {
+    it('throws an Error instance when the VER header is wrong', () => {
         const entry = makeTTMEntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrowError(Error);
         expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type VER/);
     });
 
@@ -142,6 +143,7 @@ describe('loadTTMResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 13, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrowError(Error);
         expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type PAG/);
     });
 
@@ -150,6 +152,7 @@ describe('loadTTMResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 23, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrowError(Error);
         expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TT3/);
     });
 
@@ -166,6 +169,7 @@ describe('loadTTMResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 43, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrowError(Error);
         expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TTI/);
     });
 
@@ -174,6 +178,30 @@ describe('loadTTMResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 51, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadTTMResourceEntry(bad)).toThrowError(Error);
         expect(() => loadTTMResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TAG/);
+    });
+
+    it('parses uncompressed TT3 blocks (compressionType=0) via zero-copy DataView', () => {
+        const base = new Uint8Array(makeTTMEntry().buffer);
+        const arr = new Uint8Array(base.byteLength - 1);
+        arr.set(base.subarray(0, 36), 0);
+        u32(arr, 27, 11);
+        arr[31] = 0; // compressionType = 0
+        arr.set([0x11, 0x11, 0x01, 0x00, 0xf0, 0x0f], 36);
+        arr.set(base.subarray(43), 42);
+        const entry: ResourceEntry = {
+            name: 'UNCOMP.TTM',
+            type: 'TTM',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        const result = loadTTMResourceEntry(entry);
+        expect(result.scripts).toHaveLength(2);
+        expect(result.scripts[0]!.opcode).toBe(0x1110);
+        expect(result.scripts[1]!.opcode).toBe(0x0ff0);
     });
 });

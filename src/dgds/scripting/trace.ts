@@ -1,12 +1,12 @@
 import type { TraceSink } from './trace-event.ts';
 
-export interface TraceEventEntry {
+interface TraceEventEntry {
     readonly sequence: number;
     readonly type: string;
     readonly [key: string]: unknown;
 }
 
-export interface TraceRecorderOptions {
+interface TraceRecorderOptions {
     pixelHashes?: boolean;
     maxEvents?: number;
 }
@@ -29,22 +29,41 @@ export const createTraceRecorder = ({
     pixelHashes = false,
     maxEvents = 50000,
 }: TraceRecorderOptions = {}): TraceRecorder => {
-    const events: TraceEventEntry[] = [];
+    const capacity = Math.max(0, Math.floor(maxEvents));
+    const ring: (TraceEventEntry | undefined)[] = [];
+    let head = 0;
+    let count = 0;
     let sequence = 0;
     let active = true;
     let dropped = 0;
 
+    const resetBuffer = () => {
+        ring.length = 0;
+        head = 0;
+        count = 0;
+        sequence = 0;
+        dropped = 0;
+    };
+
     const append = (type: string, data: Record<string, unknown> = {}) => {
-        if (events.length >= maxEvents) {
-            events.shift();
-            dropped++;
-        }
         const eventData: Record<string, unknown> = { ...data };
         if (Object.hasOwn(eventData, 'type')) {
             eventData.detailType = eventData.type;
             delete eventData.type;
         }
-        events.push({ sequence: sequence++, type, ...eventData });
+        const entry: TraceEventEntry = { sequence: sequence++, type, ...eventData };
+        if (capacity === 0) {
+            dropped++;
+            return;
+        }
+        if (count < capacity) {
+            ring[(head + count) % capacity] = entry;
+            count++;
+        } else {
+            ring[head] = entry;
+            head = (head + 1) % capacity;
+            dropped++;
+        }
     };
 
     return {
@@ -59,9 +78,7 @@ export const createTraceRecorder = ({
             if (active) append(type, data);
         },
         startSession(info: Record<string, unknown>) {
-            events.length = 0;
-            sequence = 0;
-            dropped = 0;
+            resetBuffer();
             active = true;
             append('session-start', info);
         },
@@ -70,11 +87,22 @@ export const createTraceRecorder = ({
             active = false;
         },
         clear() {
-            events.length = 0;
-            sequence = 0;
-            dropped = 0;
+            resetBuffer();
         },
-        snapshot: () => events.map((event) => ({ ...event })),
-        toJSONLines: () => events.map((event) => JSON.stringify(event)).join('\n') + '\n',
+        snapshot: () => {
+            const result: TraceEventEntry[] = new Array<TraceEventEntry>(count);
+            for (let i = 0; i < count; i++) {
+                result[i] = { ...ring[(head + i) % capacity]! };
+            }
+            return result;
+        },
+        toJSONLines: () => {
+            if (count === 0) return '\n';
+            const lines: string[] = new Array<string>(count);
+            for (let i = 0; i < count; i++) {
+                lines[i] = JSON.stringify(ring[(head + i) % capacity]);
+            }
+            return lines.join('\n') + '\n';
+        },
     };
 };

@@ -3,7 +3,7 @@
 export const FAITHFUL_RNG_SEED_OFFSET = 0x19ae2;
 const FAITHFUL_RNG_TABLE_SIZE = 56;
 
-export interface FaithfulSeed {
+interface FaithfulSeed {
     i: number;
     j: number;
     table: ArrayLike<number>;
@@ -15,7 +15,7 @@ export interface FaithfulRngDraw {
     readonly raw: number;
 }
 
-export interface FaithfulRngOptions {
+interface FaithfulRngOptions {
     onDraw?: ((draw: FaithfulRngDraw) => void) | null;
 }
 

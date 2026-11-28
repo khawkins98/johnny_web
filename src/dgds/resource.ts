@@ -38,7 +38,7 @@ export interface ResourceArchive {
     loadEntry: (name: string) => LoadedResource | null;
 }
 
-export interface ResourceHeader {
+interface ResourceHeader {
     unk0: number;
     unk1: number;
     unk2: number;

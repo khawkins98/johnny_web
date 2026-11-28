@@ -25,3 +25,12 @@ export const PALETTE: readonly PaletteColor[] = [
     { a: 255, r: 255, g: 255, b: 0 },
     { a: 255, r: 255, g: 255, b: 255 },
 ];
+
+export const INDEXED_PALETTE_COLORS: readonly PaletteColor[] = Object.freeze(
+    PALETTE.map((c, index) => Object.freeze({ index, a: c.a, r: c.r, g: c.g, b: c.b })),
+);
+
+export const OPAQUE_INDEXED_PALETTE_COLORS: readonly PaletteColor[] = Object.freeze([
+    Object.freeze({ index: 0, a: 255, r: PALETTE[0]!.r, g: PALETTE[0]!.g, b: PALETTE[0]!.b }),
+    ...INDEXED_PALETTE_COLORS.slice(1),
+]);

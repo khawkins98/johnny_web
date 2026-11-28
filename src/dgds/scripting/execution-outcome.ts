@@ -6,9 +6,9 @@ export const ExecutionStatus = Object.freeze({
     COMPLETED: 'completed',
 } as const);
 
-export type ExecutionStatusValue = (typeof ExecutionStatus)[keyof typeof ExecutionStatus];
+type ExecutionStatusValue = (typeof ExecutionStatus)[keyof typeof ExecutionStatus];
 
-export interface ExecutionOutcomeDetails {
+interface ExecutionOutcomeDetails {
     reason?: string;
     frameBoundary?: FrameBoundary;
     [key: string]: unknown;
@@ -24,7 +24,7 @@ export interface ExecutionOutcome {
     readonly [key: string]: unknown;
 }
 
-export interface ExecutionOutcomeStateLike {
+interface ExecutionOutcomeStateLike {
     sceneIdx?: number | null;
     tagId?: number | null;
     reentry?: number | null;

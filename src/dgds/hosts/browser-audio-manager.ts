@@ -3,17 +3,17 @@
  */
 import { browserLogger } from './browser-logger.ts';
 
-export interface AudioSampleCatalog {
+interface AudioSampleCatalog {
     readonly archive: string;
     readonly sampleOffsets: readonly number[];
 }
 
-export interface AudioGainNodeLike {
+interface AudioGainNodeLike {
     gain: { setValueAtTime: (value: number, startTime: number) => void };
     connect: (destination: unknown) => void;
 }
 
-export interface AudioFilterNodeLike {
+interface AudioFilterNodeLike {
     type: string;
     connect: (destination: unknown) => void;
 }
@@ -42,7 +42,7 @@ export interface AudioContextLike {
     resume?: () => Promise<void> | void;
 }
 
-export interface BrowserAudioManagerConfig {
+interface BrowserAudioManagerConfig {
     sampleCatalog: AudioSampleCatalog;
     soundFxVolume?: number;
     enabled?: boolean;
@@ -51,7 +51,7 @@ export interface BrowserAudioManagerConfig {
     context?: AudioContextLike;
 }
 
-export interface SoundFxSource {
+interface SoundFxSource {
     volume: number;
     isPlaying: boolean;
     currentIndex: number;

@@ -5,7 +5,7 @@ export const DGDS_TICK_MS = 20;
 export const WM_TIMER_MS = 55;
 export const MAX_CATCH_UP_TICKS = 1;
 
-export interface FixedStepClockOptions {
+interface FixedStepClockOptions {
     tickMs?: number;
     maxCatchUpTicks?: number;
 }

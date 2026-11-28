@@ -96,11 +96,12 @@ describe('loadBMPResourceEntry', () => {
         expect(result.type).toBe('BMP');
     });
 
-    it('throws when the BMP header is wrong', () => {
+    it('throws an Error instance when the BMP header is wrong', () => {
         const entry = makeBMPEntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrowError(Error);
         expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type BMP/);
     });
 
@@ -109,6 +110,7 @@ describe('loadBMPResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 8, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrowError(Error);
         expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type INF/);
     });
 
@@ -117,7 +119,39 @@ describe('loadBMPResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 22, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrowError(Error);
         expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type BIN/);
+    });
+
+    it('carries low nibble across odd-pixel-count BMP images using frozen palette entries', () => {
+        const arr = new Uint8Array(42);
+        ws(arr, 0, 'BMP');
+        ws(arr, 8, 'INF');
+        u16(arr, 16, 2); // 2 images
+        u16(arr, 18, 1); // img 0 width = 1
+        u16(arr, 20, 1); // img 1 width = 1
+        u16(arr, 22, 1); // img 0 height = 1 (1 pixel -> odd cursor)
+        u16(arr, 24, 1); // img 1 height = 1 (consumes low nibble of byte 0)
+        ws(arr, 26, 'BIN');
+        u32(arr, 30, 7);
+        arr[34] = 0; // uncompressed
+        u32(arr, 35, 1);
+        arr[39] = 0x10; // img0 = 1, img1 = 0 (transparent)
+        const entry: ResourceEntry = {
+            name: 'ODD.BMP',
+            type: 'BMP',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        const { images } = loadBMPResourceEntry(entry);
+        expect(images[0]!.buffer).toEqual([1]);
+        expect(images[0]!.pixels[0]!.a).toBe(255);
+        expect(images[1]!.buffer).toEqual([0]);
+        expect(images[1]!.pixels[0]!.a).toBe(0);
+        expect(Object.isFrozen(images[0]!.pixels[0])).toBe(true);
     });
 
     it('throws on unsupported compression type', () => {

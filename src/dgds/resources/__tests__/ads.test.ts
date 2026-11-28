@@ -117,11 +117,12 @@ describe('loadADSResourceEntry', () => {
         expect(scenes[0]!.script[0]!.opcode).toBe(0xffff);
     });
 
-    it('throws when the VER header is wrong', () => {
+    it('throws an Error instance when the VER header is wrong', () => {
         const entry = makeADSEntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrowError(Error);
         expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type VER/);
     });
 
@@ -130,6 +131,7 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 13, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrowError(Error);
         expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type ADS/);
     });
 
@@ -138,6 +140,7 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 21, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrowError(Error);
         expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type RES/);
     });
 
@@ -146,6 +149,7 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 42, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrowError(Error);
         expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type SCR/);
     });
 
@@ -162,6 +166,29 @@ describe('loadADSResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 60, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadADSResourceEntry(bad)).toThrowError(Error);
         expect(() => loadADSResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type TAG/);
+    });
+
+    it('parses uncompressed SCR blocks (compressionType=0) via zero-copy DataView', () => {
+        const base = new Uint8Array(makeADSEntry().buffer);
+        const arr = new Uint8Array(base.byteLength - 1);
+        arr.set(base.subarray(0, 55), 0);
+        u32(arr, 46, 9);
+        arr[50] = 0; // compressionType = 0
+        arr.set([0x01, 0x00, 0xff, 0xff], 55);
+        arr.set(base.subarray(60), 59);
+        const entry: ResourceEntry = {
+            name: 'UNCOMP.ADS',
+            type: 'ADS',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        const result = loadADSResourceEntry(entry);
+        expect(result.scripts).toHaveLength(2);
+        expect(result.scripts[1]!.opcode).toBe(0xffff);
     });
 });

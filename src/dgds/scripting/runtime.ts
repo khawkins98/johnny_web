@@ -30,7 +30,7 @@ import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
 import type { LoadedTtmResource, TtmCommand } from '../resources/ttm.ts';
 
-export interface TimingCompatibilityProfile {
+interface TimingCompatibilityProfile {
     readonly profile: string;
     readonly patchNames: readonly string[];
     mapTimeLimit: (authoredTicks: number) => number;
@@ -53,7 +53,7 @@ export interface TimingCompatibilityProfile {
 
 export type { DgdsSceneNode, TtmEnvironment, TtmRuntimeState } from './scene-factory.ts';
 
-export interface DgdsCloudDescriptor {
+interface DgdsCloudDescriptor {
     frame: number;
     x: number;
     y: number;
@@ -81,44 +81,50 @@ export interface DgdsTitleState {
     startTime?: number;
 }
 
-export interface DgdsGameBackgroundLayer {
-    source: string;
-    frame: number;
-    x: number;
-    y: number;
+interface DgdsGameBackgroundLayer {
+    readonly source: string;
+    readonly frame: number;
+    readonly x: number;
+    readonly y: number;
 }
 
-export interface DgdsGameWaveLayer {
-    source: string;
-    frames: readonly number[];
-    x: number;
-    y: number;
+interface DgdsGameWaveLayer {
+    readonly source: string;
+    readonly frames: readonly number[];
+    readonly x: number;
+    readonly y: number;
 }
 
 export interface DgdsGameBackgroundProfile extends BackgroundProfile {
-    cloud?: { source: string; frames: readonly number[] };
-    settings?: { clouds?: string; waves?: string; time?: string };
-    layouts?: Readonly<Record<number, { x: number }>>;
-    layers?: readonly DgdsGameBackgroundLayer[];
-    animatedLayers?: readonly DgdsGameWaveLayer[];
-    raft?: {
-        source: string;
-        low: { x: number; y: number };
-        high: { x: number; y: number };
+    readonly cloud?: { readonly source: string; readonly frames: readonly number[] };
+    readonly settings?: { readonly clouds?: string; readonly waves?: string; readonly time?: string };
+    readonly layouts?: Readonly<Record<number, { readonly x: number }>>;
+    readonly layers?: readonly DgdsGameBackgroundLayer[];
+    readonly animatedLayers?: readonly DgdsGameWaveLayer[];
+    readonly raft?: {
+        readonly source: string;
+        readonly low: { readonly x: number; readonly y: number };
+        readonly high: { readonly x: number; readonly y: number };
     };
-    tides?: {
-        low?: { staticLayers?: readonly DgdsGameBackgroundLayer[]; waves?: readonly DgdsGameWaveLayer[] };
-        high?: { staticLayers?: readonly DgdsGameBackgroundLayer[]; waves?: readonly DgdsGameWaveLayer[] };
+    readonly tides?: {
+        readonly low?: {
+            readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
+            readonly waves?: readonly DgdsGameWaveLayer[];
+        };
+        readonly high?: {
+            readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
+            readonly waves?: readonly DgdsGameWaveLayer[];
+        };
     };
 }
 
 export interface DgdsGameConfig {
-    id?: string;
-    version?: string;
-    resources?: {
-        aliases?: Record<string, string>;
+    readonly id?: string;
+    readonly version?: string;
+    readonly resources?: {
+        readonly aliases?: Readonly<Record<string, string>>;
     };
-    background?: DgdsGameBackgroundProfile;
+    readonly background?: DgdsGameBackgroundProfile;
 }
 
 export interface PreviewRouteStep {
@@ -225,7 +231,6 @@ export interface DgdsRuntimeState {
     waveFrame?: number;
     getTraceTick?: () => number;
     previewRouteStepper?: PreviewRouteStepper | null;
-    [key: string]: unknown;
 }
 
 export interface DgdsRuntimeInitialState {
@@ -246,7 +251,10 @@ export interface DgdsRuntimeInitialState {
     wmTimerMs?: number;
     trace?: TraceSink | null;
     previewRouteStepper?: PreviewRouteStepper | null;
-    [key: string]: unknown;
+    backgroundId?: number;
+    bkgOcean?: LoadedScrResource[];
+    foregroundColor?: PaletteColor;
+    presentFrameOperation?: typeof presentSurfaceFrameOperation;
 }
 
 const createStoredSurface = (surfaceFactory: SurfaceFactory): SavedBackgroundSlot => ({
@@ -278,18 +286,6 @@ export class DgdsRuntime {
             throw new TypeError('DgdsRuntime requires an injected resourceProvider');
         }
 
-        const runtimeInitialState: Record<string, unknown> = { ...initialState };
-        for (const hostKey of [
-            'context',
-            'mainContext',
-            'audioManager',
-            'onComplete',
-            'entries',
-            'compatibility',
-            'presentationPolicy',
-        ]) {
-            delete runtimeInitialState[hostKey];
-        }
         const { random, surfaceFactory } = initialState;
         const cloudFrames = initialState.game?.background?.cloud?.frames || [0];
         const initialCloudIdx = cloudFrames[Math.floor(random() * cloudFrames.length)] ?? cloudFrames[0] ?? 0;
@@ -302,18 +298,18 @@ export class DgdsRuntime {
             adsTagEnded: false,
             bkgScreen: null,
             bkgRes: null,
-            bkgOcean: [],
+            bkgOcean: initialState.bkgOcean ?? [],
             bkgRaft: null,
             cloudIdx: initialCloudIdx,
             cloudX: Math.floor(random() * 640),
             cloudY: Math.floor(random() * 80),
             cloudElapsed: 0,
-            data: null,
+            data: initialState.data ?? null,
             surface: initialState.surface || surfaceFactory(),
             saveBkg: [createStoredSurface(surfaceFactory)],
             audioOperations: [],
             frameOperations: [],
-            presentFrameOperation: presentSurfaceFrameOperation,
+            presentFrameOperation: initialState.presentFrameOperation ?? presentSurfaceFrameOperation,
             slot: 0,
             res: [],
             reentry: 0,
@@ -326,18 +322,18 @@ export class DgdsRuntime {
             gameClockTicks: 0,
             frameBoundary: null,
             continue: true,
-            backgroundId: 1,
-            foregroundColor: PALETTE[0],
+            backgroundId: initialState.backgroundId ?? 1,
+            foregroundColor: initialState.foregroundColor ?? PALETTE[0],
             backgroundColor: PALETTE[0],
             clip: { x: 0, y: 0, width: 640, height: 480 },
-            type: null,
+            type: initialState.type ?? null,
             skip: false,
             played: false,
             runs: 0,
             lastCommand: false,
             playedHistory: new Set(),
             frameDelta: 0,
-            trace: null,
+            trace: initialState.trace ?? null,
             tick: 0,
             playbackRate: 1,
             speedRemainder: 0,
@@ -348,14 +344,20 @@ export class DgdsRuntime {
             fadingOut: false,
             fadingIn: false,
             fadeOpacity: 0,
-            game: null,
-            titleState: null,
-            ...runtimeInitialState,
+            game: initialState.game ?? null,
+            titleState: initialState.titleState ?? null,
+            hostManagedTransitions: initialState.hostManagedTransitions,
+            adsSceneTag: initialState.adsSceneTag,
+            singleAdsScene: initialState.singleAdsScene,
+            faithfulPick: initialState.faithfulPick,
+            storyRandom: initialState.storyRandom,
+            wmTimerMs: initialState.wmTimerMs,
+            previewRouteStepper: initialState.previewRouteStepper,
             surfaceFactory,
             timingCompatibility: initialState.timingCompatibility,
             random,
             resourceProvider: initialState.resourceProvider,
-        } as DgdsRuntimeState;
+        };
 
         if (!this.state.saveBkg.length) {
             this.state.saveBkg = [createStoredSurface(surfaceFactory)];

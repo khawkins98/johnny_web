@@ -6,7 +6,7 @@ import type { LoadedTtmResource } from '../resources/ttm.ts';
 
 export { debugLog, verboseLog };
 
-export interface SceneLogStateLike {
+interface SceneLogStateLike {
     gagId?: number | { id?: number } | string | null;
     data?: Pick<LoadedAdsResource, 'scenes'> | null;
     currentScene?: number;

@@ -11,7 +11,7 @@ export type BackgroundDecorator = (
     context: CanvasRenderingContext2D,
 ) => void;
 
-export interface BrowserFramePresenterOptions {
+interface BrowserFramePresenterOptions {
     context: CanvasRenderingContext2D;
     mainContext: CanvasRenderingContext2D;
     presentationPolicy: BrowserPresentationPolicy;

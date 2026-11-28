@@ -496,6 +496,51 @@ describe('runScript — TTM script completion', () => {
         expect(mockState.played).toBe(true);
         expect(mockState.runs).toBe(1);
     });
+
+    it('completes scripts ending with a no-op opcode', () => {
+        const mockState: TtmOpcodeState = {
+            reentry: 0,
+            reentryNow: 0,
+            jumpTo: undefined,
+            continue: true,
+            lastCommand: false,
+            runs: 0,
+            played: false,
+            type: 'TTM',
+        };
+        const outcome = runScript(mockState, [
+            { opcode: 0x1020, params: [3] },
+            { opcode: 0x4110, params: [] }, // FADE_OUT no-op
+        ]);
+        expect(outcome.status).toBe(ExecutionStatus.COMPLETED);
+        expect(mockState.played).toBe(true);
+    });
+
+    it('emits matching draw-sprite operations with flipX=false and flipX=true', () => {
+        const drawSprite = TTMDispatch.find((e) => e.opcode === 0xa500)!.callback;
+        const drawSpriteFlip = TTMDispatch.find((e) => e.opcode === 0xa520)!.callback;
+        const state: TtmOpcodeState = {
+            res: [
+                {
+                    name: 'A.BMP',
+                    type: 'BMP',
+                    width: 10,
+                    height: 8,
+                    numImages: 1,
+                    images: [{ width: 10, height: 8, pixels: [], buffer: [] }],
+                },
+            ],
+            frameOperations: [],
+            layerRevision: 0,
+        };
+        drawSprite(state, 12, 34, 0, 0);
+        drawSpriteFlip(state, 56, 78, 0, 0);
+        expect(state.layerRevision).toBe(2);
+        expect(state.frameOperations).toMatchObject([
+            { type: 'draw-sprite', x: 12, y: 34, frame: 0, slot: 0, flipX: false },
+            { type: 'draw-sprite', x: 56, y: 78, frame: 0, slot: 0, flipX: true },
+        ]);
+    });
 });
 
 describe('ADS WHILE boundaries', () => {

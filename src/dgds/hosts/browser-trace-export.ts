@@ -1,13 +1,13 @@
 import { traceFilename } from '../scripting/trace.ts';
 import type { TraceRecorder } from '../scripting/trace.ts';
 
-export interface DownloadTraceOptions {
+interface DownloadTraceOptions {
     filename?: string;
     documentRef?: Document;
     urlRef?: typeof URL;
 }
 
-export interface PersistTraceOptions {
+interface PersistTraceOptions {
     traceId?: string | null;
 }
 

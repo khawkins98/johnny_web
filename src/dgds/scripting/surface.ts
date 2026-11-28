@@ -26,12 +26,12 @@ export interface SurfaceFingerprint {
     commandCount?: number;
 }
 
-export interface DrawSpriteOptions {
+interface DrawSpriteOptions {
     clip?: Rect;
     flipX?: boolean;
 }
 
-export type SurfaceColor = string | Partial<PaletteColor> | null | undefined;
+type SurfaceColor = string | Partial<PaletteColor> | null | undefined;
 
 export interface DgdsSurface {
     readonly width?: number;
@@ -54,7 +54,7 @@ export interface DgdsSurface {
     fingerprint: () => SurfaceFingerprint;
 }
 
-export interface RecordingCommand {
+interface RecordingCommand {
     operation: string;
     [key: string]: unknown;
 }

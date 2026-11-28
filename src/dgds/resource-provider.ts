@@ -12,7 +12,7 @@ export interface EntryResourceProvider extends ResourceProvider {
     names: () => string[];
 }
 
-export interface EntryResourceProviderOptions {
+interface EntryResourceProviderOptions {
     decode?: (entry: ResourceEntry) => LoadedResource;
 }
 

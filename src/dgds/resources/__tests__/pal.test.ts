@@ -69,19 +69,21 @@ describe('loadPALResourceEntry', () => {
         expect(palette[5]).toEqual({ index: 5, a: 255, r: 40, g: 80, b: 120 });
     });
 
-    it('throws when the PAL header is wrong', () => {
+    it('throws an Error instance when the PAL header is wrong', () => {
         const entry = makePALEntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const badEntry = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadPALResourceEntry(badEntry)).toThrowError(Error);
         expect(() => loadPALResourceEntry(badEntry)).toThrow(/Invalid Type XXX: expecting header type PAL/);
     });
 
-    it('throws when the VGA block tag is wrong', () => {
+    it('throws an Error instance when the VGA block tag is wrong', () => {
         const entry = makePALEntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 8, 'XXX');
         const badEntry = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadPALResourceEntry(badEntry)).toThrowError(Error);
         expect(() => loadPALResourceEntry(badEntry)).toThrow(/Invalid Type XXX: expecting block type VGA/);
     });
 

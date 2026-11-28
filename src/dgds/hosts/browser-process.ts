@@ -1,7 +1,7 @@
-import { browserPlayback } from './browser-playback.ts';
 /**
  * Browser host for an instance-owned DGDS runtime.
  */
+import { browserPlayback } from './browser-playback.ts';
 import { createSoftwareSurface } from '../scripting/surface.ts';
 import { createTraceRecorder } from '../scripting/trace.ts';
 import type { TraceRecorder } from '../scripting/trace.ts';
@@ -109,7 +109,7 @@ setLogging({
     sink: (entry) => browserLogger.emitDgds(entry),
 });
 
-export interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
+interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
     audioManager?: BrowserAudioManagerLike | null;
     onComplete?: (result: { reason: string }) => void;
     context: CanvasRenderingContext2D;
