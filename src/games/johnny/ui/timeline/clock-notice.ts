@@ -152,6 +152,7 @@ export function createClockNotice({
         // A whole visit is running: that came from the Log, whatever was picked before it.
         if (status?.band && !status.preview) visitFromTimeline = false;
         if (reopenWhenPlaying && status?.active && !status.band) {
+            reopenWhenPlaying = false;
             const token = reopenToken;
             queueMicrotask(() => reopenMap(token));
         }
@@ -187,6 +188,7 @@ export function createClockNotice({
 
     const markChildVisit = (): void => {
         if (destroyed) return;
+        reopenToken++;
         visitFromTimeline = true;
     };
 

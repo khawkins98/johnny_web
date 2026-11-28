@@ -240,6 +240,38 @@ describe('clock-notice', () => {
         await Promise.resolve();
         expect(onReturnToMap).not.toHaveBeenCalled();
 
+        // 3. markChildVisit() also cancels pending microtask from an earlier visit
+        notice.markVisit({ filter: null, place: 'campfire', mapDay: null });
+        notice.update(currentStatus);
+        document.getElementById('timeline-go-back')!.click();
+        notice.update({ storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } });
+        notice.markChildVisit();
+        await Promise.resolve();
+        expect(onReturnToMap).not.toHaveBeenCalled();
+
+        notice.destroy();
+    });
+
+    it('invokes onReturnToMap at most once when update() runs twice synchronously before microtask flush', async () => {
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+        const onReturnToMap = vi.fn();
+        const notice = createClockNotice({
+            preferences,
+            getStatus: () => ({ storyDay: 2, band: 'early', preview: true, active: null }),
+            onReturnToMap,
+        });
+
+        notice.markVisit({ filter: null, place: 'campfire', mapDay: null });
+        notice.update({ storyDay: 2, band: 'early', preview: true, active: null });
+        document.getElementById('timeline-go-back')!.click();
+
+        const liveStatus: TimelineStatus = { storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } };
+        notice.update(liveStatus);
+        notice.update(liveStatus);
+
+        await Promise.resolve();
+        expect(onReturnToMap).toHaveBeenCalledTimes(1);
+
         notice.destroy();
     });
 });

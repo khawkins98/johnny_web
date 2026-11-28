@@ -207,12 +207,12 @@ export function setupEnhancedUI({
             return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (event.key.toLowerCase() === 'h' && !isTextInput(event.target)) {
+        if (event.key.toLowerCase() === 'h' && !event.repeat && !isTextInput(event.target)) {
             event.preventDefault();
             shelf.setHudVisible(!shelf.isHudVisible());
             return;
         }
-        if (event.key.toLowerCase() === 'f' && !isTextInput(event.target)) {
+        if (event.key.toLowerCase() === 'f' && !event.repeat && !isTextInput(event.target)) {
             event.preventDefault();
             shelf.toggleFullView();
             return;
@@ -226,7 +226,7 @@ export function setupEnhancedUI({
         if (isTyping(event.target)) return;
         const p = __DEBUG__.getPresentation();
         const index = Math.max(0, PLAYBACK_RATES.indexOf(p.playbackRate));
-        if (event.code === 'Space' || event.key === ' ') {
+        if ((event.code === 'Space' || event.key === ' ') && !event.repeat) {
             event.preventDefault();
             tvCabinet.togglePause();
         } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

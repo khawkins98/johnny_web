@@ -17,7 +17,10 @@ const CompressionType: readonly CompressionSpec[] = [
 
 export const decompress = (type: number, data: DataView, offset: number, length: number): number[] => {
     if (!type) {
-        const available = Math.max(0, Math.min(length, data.byteLength - offset));
+        if (offset < 0 || length <= 0 || offset >= data.byteLength) {
+            return [];
+        }
+        const available = Math.min(length, data.byteLength - offset);
         return Array.from(new Uint8Array(data.buffer, data.byteOffset + offset, available));
     }
     const spec = CompressionType[type];

@@ -420,6 +420,7 @@ export function createSceneOutline({
         day,
         band,
     }: SceneOutlineRenderParams): 'rendered' | 'pose' | 'missing' => {
+        if (destroyed) return 'missing';
         const previousGagId = renderedGagId;
         const previousSceneKey = selectedKey;
         cancelPreview();

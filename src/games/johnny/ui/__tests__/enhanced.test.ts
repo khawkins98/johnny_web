@@ -704,6 +704,22 @@ describe('receding shelf', () => {
         rogueTimeline.remove();
     });
 
+    it('ignores repeated keydown events on H, F, B, and Space toggles', () => {
+        const uiState = createJohnnyUIState();
+        browserPlayback.reset();
+        start(uiState);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', repeat: true }));
+
+        expect(ui!.hud.classList.contains('is-hidden')).toBe(false);
+        expect(uiState.getState().fullView).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(browserPlayback.paused).toBe(false);
+    });
+
     it('tears down rAF, ResizeObserver, subscriptions, listeners, fullView, and playback on destroy', () => {
         const rafSpy = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(99);
         const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');

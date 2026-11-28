@@ -390,4 +390,25 @@ describe('scene-outline', () => {
 
         outline.destroy();
     });
+
+    it('returns missing without mutating detail or linksHost when renderDetail() is called after destroy()', () => {
+        const outline = createSceneOutline({
+            resolveEntry,
+            isPanelOpen: () => true,
+        });
+        const detail = document.createElement('section');
+        const linksHost = document.createElement('div');
+        document.body.append(detail, linksHost);
+
+        outline.destroy();
+
+        const result = outline.renderDetail({
+            detail,
+            linksHost,
+            target: { script: 'FISHY.ADS', tagId: 5 },
+        });
+        expect(result).toBe('missing');
+        expect(detail.childElementCount).toBe(0);
+        expect(linksHost.childElementCount).toBe(0);
+    });
 });
