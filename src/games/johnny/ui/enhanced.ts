@@ -1,9 +1,10 @@
 import { browserPlayback } from '../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../dgds/hosts/browser-process.ts';
+import { isTextInput, isTyping } from '../../../dgds/hosts/dom-input.ts';
 import type { LoadedAdsResource } from '../../../dgds/resources/ads.ts';
 import { JOHNNY_SCENES } from '../story-controller.ts';
 import { TIDE_BANDS, bandForPhase, gagsFor, keySceneFor, type DescribedGag, type GagRef } from '../story-steps.ts';
-import deckCss from './playback-deck.css?inline';
+import './styles/index.ts';
 import { islandTitle, paintedControl, cabinetArtwork, type PaintedControlName } from './island-art.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
@@ -34,9 +35,6 @@ export const SHELF_SETTING_KEY = 'jc-shelf';
 /** 'hidden' removes the Show TV tab, leaving the bare picture when the Island TV is hidden. */
 export const TV_TAB_SETTING_KEY = 'jc-tv-tab';
 const PEEK_LINGER_MS = 600;
-const isTyping = (target: EventTarget | null): boolean =>
-    target instanceof Element &&
-    Boolean(target.matches?.('input, select, textarea, button, a, [contenteditable="true"]'));
 const keyOf = (gag: GagRef): string => `${gag.script}:${gag.tagId}`;
 const catalogue = new Set(JOHNNY_SCENES.filter((g) => g.script !== 'POSE' && g.script !== 'STAND.ADS').map(keyOf));
 
@@ -79,9 +77,6 @@ export function setupEnhancedUI({
     preferences?: PreferencesStore;
     uiState?: JohnnyUIState;
 } = {}): EnhancedUIHandle {
-    const style = document.createElement('style');
-    style.textContent = deckCss;
-    document.head.append(style);
     const hud = document.createElement('section');
     hud.id = 'enhanced-hud';
     hud.setAttribute('aria-label', 'Playback controls');
@@ -694,26 +689,17 @@ export function setupEnhancedUI({
             return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey) return;
-        const targetEl = event.target instanceof Element ? event.target : null;
-        if (
-            event.key.toLowerCase() === 'h' &&
-            !targetEl?.matches?.('input, select, textarea, [contenteditable="true"]')
-        ) {
+        if (event.key.toLowerCase() === 'h' && !isTextInput(event.target)) {
             event.preventDefault();
             setHudVisible(!hudVisible);
             return;
         }
-        if (event.key.toLowerCase() === 'f' && !targetEl?.matches?.('input,select,textarea,[contenteditable="true"]')) {
+        if (event.key.toLowerCase() === 'f' && !isTextInput(event.target)) {
             event.preventDefault();
             fullView();
             return;
         }
-        if (
-            event.key.toLowerCase() === 'b' &&
-            !event.repeat &&
-            hudVisible &&
-            !targetEl?.matches?.('input, select, textarea, [contenteditable="true"]')
-        ) {
+        if (event.key.toLowerCase() === 'b' && !event.repeat && hudVisible && !isTextInput(event.target)) {
             event.preventDefault();
             toggleShelf();
             if (shelfReceded) screenMessage('Shelf tucked away · point at it or press B');
@@ -732,9 +718,6 @@ export function setupEnhancedUI({
             event.preventDefault();
             const nextRate = PLAYBACK_RATES[Math.max(0, Math.min(3, index + (event.key === 'ArrowUp' ? 1 : -1)))] ?? 1;
             __DEBUG__.setPlaybackRate(nextRate);
-        } else if (event.key.toLowerCase() === 'f') {
-            event.preventDefault();
-            fullView();
         }
     };
     const resetVisibilityClock = (): void => {
@@ -774,7 +757,6 @@ export function setupEnhancedUI({
         document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
         hud.remove();
         restoreBar.remove();
-        style.remove();
         refreshLayout();
     };
     return { hud, setHudVisible, setRailOpen, setShelfReceded, destroy };

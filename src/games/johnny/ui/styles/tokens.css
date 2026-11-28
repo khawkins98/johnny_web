@@ -1,0 +1,16 @@
+/* Shared paper/ink tokens and handwriting font stack. */
+:root {
+    --island-paper: #fff9dc;
+    --island-sand: #f3d9a5;
+    --island-aqua: #a9d7d9;
+    --island-mint: #c7e4df;
+    --island-ink: #234e52;
+    --island-green: #22553b;
+    --island-muted: #4c6c62;
+    --island-orange: #e99a32;
+    --island-orange-ink: #9b5b12;
+    --island-action: #326e59;
+    --island-body-font: 'Trebuchet MS', Arial, sans-serif;
+    --island-title-font: Georgia, serif;
+    --island-hand-font: 'Caveat', 'Bradley Hand', 'Segoe Print', 'Ink Free', 'Noteworthy', cursive;
+}

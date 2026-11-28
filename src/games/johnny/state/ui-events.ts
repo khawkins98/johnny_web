@@ -1,4 +1,5 @@
 export type UIOverlayKind = 'none' | 'title' | 'data-error';
+export type UIDialogKind = 'none' | 'settings' | 'timeline';
 export type TvTabVisibility = 'shown' | 'hidden';
 
 export interface JohnnyUISnapshot {
@@ -6,6 +7,7 @@ export interface JohnnyUISnapshot {
     readonly fullView: boolean;
     readonly tvTab: TvTabVisibility;
     readonly overlay: UIOverlayKind;
+    readonly activeDialog: UIDialogKind;
 }
 
 export type JohnnyUIEventMap = {
@@ -13,6 +15,7 @@ export type JohnnyUIEventMap = {
     fullView: boolean;
     tvTab: TvTabVisibility;
     overlay: UIOverlayKind;
+    activeDialog: UIDialogKind;
     change: JohnnyUISnapshot;
 };
 
@@ -28,6 +31,7 @@ export interface JohnnyUIState {
     setFullView(fullView: boolean): void;
     setTvTab(tvTab: TvTabVisibility): void;
     setOverlay(overlay: UIOverlayKind): void;
+    setActiveDialog(dialog: UIDialogKind): void;
     on<K extends keyof JohnnyUIEventMap>(event: K, listener: (payload: JohnnyUIEventMap[K]) => void): () => void;
     subscribe(listener: (state: JohnnyUISnapshot, previous: JohnnyUISnapshot) => void): () => void;
     reset(): void;
@@ -69,6 +73,7 @@ const DEFAULT_SNAPSHOT: JohnnyUISnapshot = Object.freeze({
     fullView: false,
     tvTab: 'shown',
     overlay: 'none',
+    activeDialog: 'none',
 });
 
 export function createJohnnyUIState(initial: Partial<JohnnyUISnapshot> = {}): JohnnyUIState {
@@ -80,12 +85,10 @@ export function createJohnnyUIState(initial: Partial<JohnnyUISnapshot> = {}): Jo
         fullView: initial.fullView ?? DEFAULT_SNAPSHOT.fullView,
         tvTab: initial.tvTab ?? DEFAULT_SNAPSHOT.tvTab,
         overlay: initial.overlay ?? DEFAULT_SNAPSHOT.overlay,
+        activeDialog: initial.activeDialog ?? DEFAULT_SNAPSHOT.activeDialog,
     });
 
-    const update = <K extends 'playing' | 'fullView' | 'tvTab' | 'overlay'>(
-        key: K,
-        value: JohnnyUISnapshot[K],
-    ): void => {
+    const update = <K extends keyof JohnnyUISnapshot>(key: K, value: JohnnyUISnapshot[K]): void => {
         if (state[key] === value) return;
         const previous = state;
         state = Object.freeze({ ...state, [key]: value });
@@ -102,6 +105,7 @@ export function createJohnnyUIState(initial: Partial<JohnnyUISnapshot> = {}): Jo
         setFullView: (fullView) => update('fullView', Boolean(fullView)),
         setTvTab: (tvTab) => update('tvTab', tvTab === 'hidden' ? 'hidden' : 'shown'),
         setOverlay: (overlay) => update('overlay', overlay),
+        setActiveDialog: (dialog) => update('activeDialog', dialog),
         on: (event, listener) => bus.on(event, listener),
         subscribe: (listener) => {
             subscribers.add(listener);

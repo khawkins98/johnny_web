@@ -71,7 +71,7 @@ body.jc-deck-visible #root {
     position: absolute;
     z-index: -1;
     inset: -24px -12px -12px;
-    background: url('./island-art/shelf.png') center/100% 100% no-repeat;
+    background: url('../island-art/shelf.png') center/100% 100% no-repeat;
     pointer-events: none;
 }
 .jc-deck-brand {
@@ -440,7 +440,7 @@ body.jc-deck-visible #settings-cog,
 body.jc-deck-visible #scene-flow-cog {
     display: none;
 }
-/* Opened from a screensaver link (saver-mode.mjs): once the pointer rests, it and the
+/* Opened from a screensaver link (saver-mode.ts): once the pointer rests, it and the
    corner controls go, leaving only the picture. Moving the pointer brings them back.
    Options or the Timeline open on top keep the pointer: they are there to be read. */
 body.jc-saver-idle:not(:has(:is(#settings-overlay, #scene-flow-overlay)[aria-hidden='false'])),
@@ -634,19 +634,19 @@ body.jc-saver-idle :is(#jc-deck-restore-bar, #settings-cog, #scene-flow-cog):not
 /* Existing live-clock overrides stay reachable above, rather than over, the shelf. */
 body.jc-deck-visible #timeline-clock-notice {
     box-sizing: border-box;
-    bottom: calc(100dvh - var(--jc-deck-top) + 12px) !important;
-    left: 16px !important;
-    max-width: min(460px, calc(100vw - 32px)) !important;
+    bottom: calc(100dvh - var(--jc-deck-top) + 12px);
+    left: 16px;
+    max-width: min(460px, calc(100vw - 32px));
     max-height: 30dvh;
     overflow: auto;
-    background: #fff9dc !important;
-    color: #234e52 !important;
-    border: 2px solid #22553b !important;
+    background: #fff9dc;
+    color: #234e52;
+    border: 2px solid #22553b;
     border-radius: 9px 5px;
     font:
         15px/1.4 'Trebuchet MS',
         Arial,
-        sans-serif !important;
+        sans-serif;
     box-shadow: 3px 4px #234e5244;
 }
 body.jc-deck-visible #timeline-clock-notice button {
@@ -878,7 +878,7 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
     position: absolute;
     pointer-events: none;
     border-radius: 50%;
-    background-image: url('./island-art/cabinet.png');
+    background-image: url('../island-art/cabinet.png');
     background-repeat: no-repeat;
     transform: translate(-50%, -50%) rotate(var(--dial-angle, 0deg));
     transform-origin: center;
@@ -924,7 +924,7 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
 
 /* Receding shelf (B): the shelf tucks most of the way below the page edge, leaving its top in
    view so its controls are not forgotten, and the cabinet uses the height. Pointing at it,
-   focusing a control or tapping it raises it as an overlay. settings.mjs sizes the cabinet from the mode alone, so the
+   focusing a control or tapping it raises it as an overlay. settings.ts sizes the cabinet from the mode alone, so the
    transforms below (slide, peek) never move the picture. */
 #jc-deck {
     transition: transform 280ms cubic-bezier(0.2, 0, 0, 1);
@@ -1055,10 +1055,10 @@ body.jc-shelf-receded #jc-deck {
 /* The temporary-clock notice sits above the tucked shelf, and under a raised one rather than over
    its controls. */
 body.jc-shelf-receded.jc-deck-visible #timeline-clock-notice {
-    bottom: 60px !important;
+    bottom: 60px;
 }
 body.jc-shelf-receded:has(#enhanced-hud.is-shelf-peeking) #timeline-clock-notice {
-    z-index: 910 !important;
+    z-index: 910;
 }
 /* Raised, the shelf returns to its usual place, over the Log and the bottom of the larger
    cabinet; the page beneath keeps its layout. */
@@ -1083,7 +1083,7 @@ body.jc-shelf-receded #enhanced-hud.is-shelf-peeking #jc-deck {
 }
 @media (max-width: 1100px) {
     body.jc-deck-visible:not(.jc-shelf-receded) #timeline-clock-notice {
-        bottom: calc(100dvh - var(--jc-deck-top) + 50px) !important;
+        bottom: calc(100dvh - var(--jc-deck-top) + 50px);
     }
 }
 @media (prefers-reduced-motion: reduce) {

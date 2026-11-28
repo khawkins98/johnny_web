@@ -20,10 +20,12 @@ const definitions: ReadonlyArray<readonly [VgaNumericKey, string, number, string
 
 export interface VgaControlsHandle {
     getSettings: () => VgaSettings;
+    setBypass: (bypass: boolean) => void;
 }
 
 export interface LottesControlsHandle {
     getSettings: () => Required<LottesSettings>;
+    setBypass: (bypass: boolean) => void;
 }
 
 export type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
@@ -137,7 +139,15 @@ export function setupVgaControls(
     input.onchange = change;
     container.append(tools, grid, status);
     sync();
-    return { getSettings: () => ({ ...state }) };
+    return {
+        getSettings: () => ({ ...state }),
+        setBypass: (nextBypass) => {
+            const next = Boolean(nextBypass);
+            if (state.bypass === next && bypass.checked === next) return;
+            bypass.checked = next;
+            change();
+        },
+    };
 }
 
 export function setupLottesControls(
@@ -207,5 +217,11 @@ export function setupLottesControls(
     container.append(tools);
     return {
         getSettings: () => ({ maskType: Number(mask.value), bloom: Number(bloom.value), bypass: bypass.checked }),
+        setBypass: (nextBypass) => {
+            const next = Boolean(nextBypass);
+            if (bypass.checked === next) return;
+            bypass.checked = next;
+            change();
+        },
     };
 }

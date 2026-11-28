@@ -3,7 +3,7 @@ export { default as islandTitle } from './island-art/title.png';
 
 export type PaintedControlName = 'sound' | 'speed' | 'picture' | 'options' | 'full' | 'rail' | 'book';
 
-// Label windows in the original sheet. Object crop windows are shared in island-objects.css.
+// Label windows in the original sheet. Object crop windows are shared in styles/island-objects.css.
 const words: Readonly<Record<PaintedControlName, readonly [number, number]>> = {
     sound: [320, 290],
     speed: [640, 290],

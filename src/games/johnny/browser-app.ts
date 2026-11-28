@@ -2,6 +2,7 @@ import type { BottleMountTargets } from '../../bottle/game-package.ts';
 import { runBrowserPresentation } from '../../bottle/browser-presentation.ts';
 import { setupDebugUI } from '../../bottle/debug-ui.ts';
 import { johnnyCastaway } from './manifest.ts';
+import './ui/styles/index.ts';
 import { setupEnhancedUI } from './ui/enhanced.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.ts';
 import { setupSceneFlowPanel } from './ui/scene-flow-panel.ts';

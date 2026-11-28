@@ -18,7 +18,6 @@ import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 
 describe('enhanced playback HUD', () => {
     beforeEach(() => {
-        document.head.querySelectorAll('style').forEach((style) => style.remove());
         document.body.innerHTML = '';
         vi.stubGlobal('requestAnimationFrame', vi.fn());
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -44,7 +43,6 @@ describe('enhanced playback HUD', () => {
 
 describe('playback toolbar and captain’s log', () => {
     beforeEach(() => {
-        document.head.querySelectorAll('style').forEach((style) => style.remove());
         document.body.replaceChildren();
         vi.stubGlobal('requestAnimationFrame', vi.fn());
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -296,7 +294,6 @@ describe('receding shelf', () => {
         ui = setupEnhancedUI({ settings: settings as never, uiState });
     };
     beforeEach(() => {
-        document.head.querySelectorAll('style').forEach((style) => style.remove());
         document.body.replaceChildren();
         document.body.className = '';
         localStorage.clear();

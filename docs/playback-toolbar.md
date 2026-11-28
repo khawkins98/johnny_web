@@ -40,7 +40,7 @@ The cabinet fits the viewport above the shelf. Log overlays its right-hand cocon
 
 The [art maintenance guide](island-ui-art.md) records the cabinet and shelf artwork, generation prompts, source slices and geometry. The original Johnny box/splash and user-supplied adventure interfaces informed the direction; their artwork is not bundled. The previous AGY pixel icons remain a historical study.
 
-Implementation: [enhanced.mjs](../src/games/johnny/ui/enhanced.mjs) retains its existing setup hook name for compatibility; [playback-deck.css](../src/games/johnny/ui/playback-deck.css) provides the chrome. Bottle passes the existing settings, timeline and debug-run coordinator into the hook for playback. Navigation requests use that coordinator’s atomic runtime/walk/audio handoff; this UI does not create another playback loop. Settings owns the cabinet aperture scaling and the normal CRT presentation boundary.
+Implementation: [enhanced.mjs](../src/games/johnny/ui/enhanced.mjs) retains its existing setup hook name for compatibility; [styles/playback-deck.css](../src/games/johnny/ui/styles/playback-deck.css) provides the chrome. Bottle passes the existing settings, timeline and debug-run coordinator into the hook for playback. Navigation requests use that coordinator’s atomic runtime/walk/audio handoff; this UI does not create another playback loop. Settings owns the cabinet aperture scaling and the normal CRT presentation boundary.
 
 The UI’s rAF reads runtime speed and updates visible values at most four times per second. Gag/day state comes from the existing subscription, with cleanup on return to title. Visible playback time excludes hidden-tab intervals. No session stats are written to an account or browser storage.
 

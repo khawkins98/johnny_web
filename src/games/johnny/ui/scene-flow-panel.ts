@@ -1,3 +1,4 @@
+import './styles/index.ts';
 import { isolateDialog } from './dialog-background.ts';
 /**
  * scene-flow-panel.ts — the in-app "How it works" panel.
@@ -63,14 +64,15 @@ interface DebugRunRequest {
     childTag?: number;
     route?: readonly PreviewRouteStep[];
 }
+import { isTextInput } from '../../../dgds/hosts/dom-input.ts';
 import { placeForGag } from '../island-places.ts';
 import { DEFAULT_START_TIME } from '../start-time.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
-import { STEPPER_STYLE, renderStoryStepper, type StepperState } from './story-stepper.ts';
+import { renderStoryStepper, type StepperState } from './story-stepper.ts';
 import { playStepEntrance, stepDirection } from './story-step-motion.ts';
 import { createCardFaceQueue, type CardFaceQueue } from './story-card-faces.ts';
 import { buildSceneFlowMap } from './scene-flow-graph.ts';
-import { iconTooltipCss, labelIconShortcut } from './icon-tooltip.ts';
+import { labelIconShortcut } from './icon-tooltip.ts';
 
 const REPO_URL = 'https://github.com/khawkins98/johnny_web';
 // The git ref the "see the source / docs" links point at. `main` is correct once
@@ -122,241 +124,6 @@ export function setupSceneFlowPanel({
     sequenceTools?: SceneFlowSequenceTools | null;
     preferences?: PreferencesStore;
 } = {}): SceneFlowPanelHandle {
-    const style = document.createElement('style');
-    style.innerHTML = `
-        #scene-flow-overlay {
-            display: none;
-            position: fixed;
-            inset: 0;
-            z-index: 2000;
-            background: rgba(0, 6, 12, 0.48);
-            backdrop-filter: blur(1px);
-            justify-content: center;
-            align-items: center;
-        }
-
-        #scene-flow-modal {
-            background: #fff9dc;
-            border: 3px solid #53736a;
-            border-radius: 2px;
-            box-shadow: 0 18px 44px rgba(0,0,0,0.52), 0 3px 8px rgba(0,0,0,0.32), inset 2px 2px 0 #f0dfbc;
-            width: calc(100vw - 24px);
-            max-width: none;
-            max-height: calc(100vh - 24px);
-            box-sizing: border-box;
-            overflow-y: auto;
-            overflow-x: hidden;
-            padding: 12px 14px 14px;
-            font-family: 'Trebuchet MS', Arial, sans-serif;
-            color: #234e52;
-            position: relative;
-        }
-
-        #scene-flow-title {
-            font-size: 34px;
-            margin: 0 0 2px 0;
-            text-align: center;
-            text-shadow: 1px 1px 0px rgba(255,255,255,0.5);
-            text-wrap: balance;
-        }
-
-        #scene-flow-subtitle {
-            text-align: center;
-            font-family: 'Trebuchet MS', Arial, sans-serif;
-            font-size: 13px;
-            margin: 0 0 7px 0;
-            padding-bottom: 3px;
-        }
-
-        .scene-flow-inspector h3 { margin: 10px 0 0; font: 26px/1 'Caveat', cursive; }
-        .scene-flow-inspector p { margin: 5px 0; line-height: 1.45; }
-        .scene-flow-inspector .scene-flow-inspector-kicker { color: #53736a; text-transform: uppercase; font-size: 12px; }
-        .scene-flow-preview-stage { position: relative; width: 100%; aspect-ratio: 4 / 3; margin: 8px 0 4px; overflow: hidden; background: #071998; border: 2px solid #53736a; box-sizing: border-box; }
-        /* Shown smaller than 640x480: smooth downscaling averages the game's dithering instead of breaking it into moire. */
-        .scene-flow-preview-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-        .scene-flow-preview-caption { display: block; color: #53736a; font-size: 12px; line-height: 1.4; }
-        .scene-flow-play-button { width: 100%; min-height: 42px; margin-top: 8px; padding: 5px 8px; border: 2px solid #22553b; background: #f2cc91; color: #234e52; font: 700 14px/1.35 'Trebuchet MS', Arial, sans-serif; cursor: pointer; }
-        .scene-flow-play-button:hover { background: #f6e2ae; }
-        .scene-flow-play-button:active { scale: .96; }
-        .scene-flow-preview-note { display: block; color: #53736a; font-size: 12px; line-height: 1.4; }
-        .scene-flow-story-shell { padding: 16px; border-radius: 9px 5px; background: #c7e4df; box-shadow: inset 0 0 0 2px #a9c9b7; color: #234e52; font: 14px/1.45 'Trebuchet MS', Arial, sans-serif; }
-        .scene-flow-possibility-note { margin: 0 0 10px; color: #234e52; font-size: 13px; }
-        .scene-flow-matrix-detail { margin-top: 9px; border-top: 1px dashed #8bb9a8; padding-top: 9px; }
-        .scene-flow-matrix-detail-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #53736a; font-size: 13px; letter-spacing: .04em; }
-        .scene-flow-matrix-detail-heading strong { color: #22553b; font-weight: normal; font-size: 20px; }
-        .scene-flow-outline { margin-top: 8px; }
-        @media (max-width: 730px) {
-            #scene-flow-modal { padding: 14px 12px; }
-            .scene-flow-story-shell { padding: 14px 12px; }
-        }
-
-        .scene-flow-close {
-            position: absolute;
-            top: 12px;
-            right: 14px;
-            background: rgba(244, 228, 200, 0.72);
-            color: #234e52;
-            border: 2px solid #53736a;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            font-size: 20px;
-            font-weight: bold;
-            cursor: pointer;
-            font-family: 'Trebuchet MS', Arial, sans-serif;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            box-shadow: 0 3px 7px rgba(0,0,0,0.22), inset 0 1px rgba(255,255,255,0.5);
-        }
-
-        .scene-flow-close:hover {
-            background: #fff4dc;
-        }
-
-        .scene-flow-empty {
-            font-family: 'Trebuchet MS', Arial, sans-serif;
-            font-size: 18px;
-            text-align: center;
-            padding: 18px 6px;
-        }
-
-        .scene-flow-outline { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; counter-reset: step; }
-        .scene-flow-step { border-radius: 6px 4px; display: grid; grid-template-columns: minmax(150px, 260px) 1fr; gap: 4px 14px; align-items: baseline;
-            padding: 8px 12px 8px 40px; position: relative; background: #fff9dc; border: 2px solid #53736a; counter-increment: step; }
-        .scene-flow-step::before { content: counter(step); position: absolute; left: 10px; top: 8px; font: 700 14px/1.35 'Trebuchet MS', Arial, sans-serif; color: #53736a; }
-        .scene-flow-guard { font: 13px/1.45 'Trebuchet MS', Arial, sans-serif; color: #53736a; }
-        .scene-flow-guard strong { font-weight: normal; color: #234e52; }
-        .scene-flow-targets { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 14px/1.4 'Trebuchet MS', Arial, sans-serif; color: #234e52; }
-        .scene-flow-target strong, .scene-flow-pick strong { font-weight: normal; }
-        .scene-flow-target::before { content: '→ '; color: #53736a; }
-        .scene-flow-target.is-stop { color: #9a3412; }
-        .scene-flow-target.is-stop::before { content: '■ '; }
-        .scene-flow-pick-lead { flex-basis: 100%; color: #53736a; font-size: 18px; }
-        .scene-flow-pick::before { content: '◆ '; color: #c2410c; }
-        @media (max-width: 640px) { .scene-flow-step { grid-template-columns: 1fr; } }
-
-        .scene-flow-links {
-            margin-top: 18px;
-            padding-top: 14px;
-            border-top: 2px dashed rgba(139, 90, 43, 0.72);
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .scene-flow-link {
-            font-size: 14px;
-            color: #22553b;
-            text-decoration: underline;
-            text-decoration-style: wavy;
-        }
-
-        #scene-flow-about { display: none; }
-        #scene-flow-modal.is-map-home #scene-flow-about { display: block; position: absolute; top: 10px; right: 62px; z-index: 6; }
-        #scene-flow-about summary { display: grid; place-items: center; width: 40px; height: 40px; box-sizing: border-box; list-style: none; cursor: pointer;
-            border: 2px solid #22553b; border-radius: 50%; background: #f2e2b8; color: #234e52; font: 700 20px/1 Georgia, serif; box-shadow: 0 2px 4px #5a431f55; }
-        #scene-flow-about summary::-webkit-details-marker { display: none; }
-        #scene-flow-about summary:focus-visible { outline: 3px solid #e99a32; outline-offset: 2px; }
-        .scene-flow-about-body { position: absolute; top: 48px; right: -50px; width: min(360px, calc(100vw - 48px)); box-sizing: border-box; padding: 12px 14px;
-            display: flex; flex-direction: column; gap: 7px; border: 2px solid #22553b; border-radius: 9px 5px; background: #fff9dc; color: #234e52;
-            box-shadow: 4px 6px #234e5244; font: 14px/1.45 'Trebuchet MS', Arial, sans-serif; }
-        .scene-flow-about-body p { margin: 0; }
-        .scene-flow-about-body p:last-of-type { padding-bottom: 8px; border-bottom: 2px dashed #a9c9b7; }
-
-        .scene-flow-link:hover {
-            color: #234e52;
-        }
-
-        #scene-flow-cog {
-            position: fixed;
-            top: 14px;
-            left: 66px;
-            z-index: 1800;
-            width: 44px;
-            height: 44px;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            background: #fff9dc;
-            color: #234e52;
-            box-shadow:
-                0 0 0 2px rgba(139, 90, 43, 0.72),
-                0 5px 14px rgba(0, 0, 0, 0.34),
-                inset 0 1px rgba(255, 255, 255, 0.48);
-            cursor: pointer;
-            font-family: sans-serif;
-            font-size: 20px;
-            line-height: 44px;
-            opacity: 0;
-            scale: 0.25;
-            filter: blur(4px);
-            pointer-events: none;
-            transition-property: opacity, scale, filter, background-color;
-            transition-duration: 180ms;
-            transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-        }
-
-        #scene-flow-cog.is-visible {
-            opacity: 1;
-            scale: 1;
-            filter: blur(0);
-            pointer-events: auto;
-        }
-
-        #scene-flow-cog:hover {
-            background: #fff9dc;
-        }
-        #scene-flow-cog.is-visible:active { scale: .96; }
-        #scene-flow-cog:focus-visible { outline: 3px solid rgba(244, 228, 200, 0.86); outline-offset: 3px; }
-        .scene-flow-day-strip { margin: 6px 0 4px; }
-        .scene-flow-day-buttons { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); border: 2px solid #8bb9a8; }
-        .scene-flow-day-buttons button { min-height: 52px; padding: 5px 4px; border: 0; border-right: 1px solid #8bb9a8; background: #c7e4df; color: #234e52; cursor: pointer; text-align: center; overflow: hidden; }
-        .scene-flow-day-buttons button:last-child { border-right: 0; }
-        .scene-flow-day-buttons button strong { display: block; font: 700 18px/1.2 Georgia, serif; font-variant-numeric: tabular-nums; }
-        .scene-flow-day-buttons button small { display: block; margin-top: 2px; font: 12px/1.3 'Trebuchet MS', Arial, sans-serif; color: #53736a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .scene-flow-day-buttons button[aria-current="date"] { background: #f2cc91; color: #234e52; }
-        .scene-flow-day-buttons button[aria-current="date"] small { color: #234e52; }
-        .scene-flow-day-buttons button[aria-pressed="true"] { box-shadow: inset 0 0 0 3px #fffbe2; }
-        .scene-flow-day-buttons button:hover { background: #b4d9ce; }
-        .scene-flow-day-buttons button[aria-current="date"]:hover { background: #f6e2ae; }
-        .scene-flow-day-buttons button:focus-visible { outline: 3px solid #f2cc91; outline-offset: -3px; }
-        .scene-flow-day-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 2px solid #8bb9a8; border-top: 0; background: #c7e4df; color: #234e52; }
-        .scene-flow-day-pick[hidden] { display: none; }
-        .scene-flow-day-pick button { min-height: 40px; padding: 4px 14px; border: 2px solid #22553b; background: #f2cc91; color: #234e52; font: 700 14px/1.35 'Trebuchet MS', Arial, sans-serif; cursor: pointer; }
-        .scene-flow-day-pick button:disabled { opacity: .5; cursor: default; }
-        @media (max-width: 720px) {
-            .scene-flow-day-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-            .scene-flow-day-buttons button small { display: none; }
-        }
-        .scene-flow-gag { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; margin-top: 8px; }
-        .scene-flow-gag-aside { border-radius: 7px 4px; position: sticky; top: 0; padding: 10px 12px; color: #234e52; background: #fff9dc;
-            box-shadow: inset 0 0 0 2px #53736a; font: 14px/1.45 'Trebuchet MS', Arial, sans-serif; }
-        .scene-flow-targets button { min-height: 40px; padding: 5px 8px; border-radius: 5px; border: 1px solid transparent; background: none; color: inherit;
-            font: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted #53736a; text-underline-offset: 3px; }
-        .scene-flow-targets button:hover { background: #f6e2ae; border-color: #53736a; }
-        .scene-flow-targets button:focus-visible { outline: 3px solid #e99a32; outline-offset: 1px; }
-        .scene-flow-targets button.is-route { background: #f6e2ae; }
-        .scene-flow-targets button[aria-pressed="true"] { background: #f2cc91; border-color: #22553b; text-decoration: none; }
-        .scene-flow-step.is-route { border-color: #8bb9a8; }
-        .scene-flow-step.is-selected { border-color: #22553b; box-shadow: 0 0 0 2px #e99a32; }
-        @media (max-width: 760px) {
-            .scene-flow-gag { grid-template-columns: 1fr; }
-            .scene-flow-gag-aside { border-radius: 7px 4px; position: static; }
-        }
-        /* Paper actions retain a consistent ink outline and a distinct keyboard ring. */
-        #scene-flow-modal button:focus-visible { outline: 3px solid #e99a32; outline-offset: 2px; }
-        .scene-flow-play-button, .scene-flow-day-pick button { border-radius: 7px 4px; }
-        .scene-flow-matrix-detail-heading { flex-wrap: wrap; }
-        .scene-flow-matrix-detail-heading strong { font: 700 16px/1.4 Georgia, serif; color: #22553b; }
-        #scene-flow-modal .scene-flow-inspector-kicker { letter-spacing: .07em; }
-        @media (prefers-reduced-motion: reduce) {
-            #scene-flow-modal button { transition: none; }
-        }
-        ${iconTooltipCss}
-    `;
-    document.head.appendChild(style);
-
     const overlay = document.createElement('div');
     overlay.id = 'scene-flow-overlay';
 
@@ -424,17 +191,11 @@ export function setupSceneFlowPanel({
     let homeScroll = 0;
     let stepperRoot: HTMLElement | null = null;
     let faceQueue: CardFaceQueue | null = null;
-    const stepperStyle = document.createElement('style');
-    stepperStyle.textContent = STEPPER_STYLE;
-    document.head.appendChild(stepperStyle);
     const clockNotice = document.createElement('aside');
     clockNotice.id = 'timeline-clock-notice';
-    clockNotice.style.cssText =
-        'position:fixed;bottom:16px;left:16px;z-index:1001;max-width:min(560px,calc(100vw - 32px));padding:10px;background:#102d8f;color:#fffbdc;border:2px solid #ffe02d;font:20px/1.2 VT323,monospace';
     clockNotice.hidden = true;
     const clockMessage = document.createElement('span');
     clockMessage.setAttribute('role', 'status');
-    clockMessage.style.display = 'block';
     const returnLive = document.createElement('button');
     returnLive.type = 'button';
     returnLive.className = 'story-steps-play';
@@ -617,9 +378,7 @@ export function setupSceneFlowPanel({
         }
         if (e.key !== 't' && e.key !== 'T') return;
         if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-        if (e.target instanceof Element && e.target.matches?.('input, select, textarea, [contenteditable="true"]')) {
-            return;
-        }
+        if (isTextInput(e.target)) return;
         if (document.getElementById('settings-overlay')?.getAttribute('aria-hidden') === 'false') return;
         e.preventDefault();
         if (isOpen) close();
@@ -1235,7 +994,6 @@ export function setupSceneFlowPanel({
                 where,
                 ...textLines.map((text) => Object.assign(document.createElement('span'), { textContent: text })),
             );
-            for (const line of clockMessage.children) (line as HTMLElement).style.display = 'block';
         }
         if (status?.current === 0 && !status.active) seenGags = [];
         // The visit's own gags only: a single-gag preview is not part of it, and going back to
@@ -1259,7 +1017,6 @@ export function setupSceneFlowPanel({
         releaseBackground = null;
         faceQueue?.destroy();
         faceQueue = null;
-        stepperStyle.remove();
         previewGeneration++;
         mountedPreview?.destroy();
         mountedPreview = null;
@@ -1268,7 +1025,6 @@ export function setupSceneFlowPanel({
         if (cogTimer !== null) window.clearTimeout(cogTimer);
         cogTimer = null;
         if (typeof unsubscribeStatus === 'function') unsubscribeStatus();
-        style.remove();
         overlay.remove();
         cog.remove();
         clockNotice.remove();

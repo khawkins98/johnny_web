@@ -4,6 +4,7 @@ import { createCrt } from './renderer.ts';
 import { trackCanvasWrites } from './canvas-writes.ts';
 import type { CrtNumericSettings } from './presets.ts';
 import type { ShaderRenderer } from './shader-renderer.ts';
+import '../styles/crt-presentation.css';
 
 export type CrtModelName = 'creative' | 'vga' | 'lottes';
 
@@ -93,10 +94,6 @@ export function createCrtPresentation({
     let writes: Array<() => number> | null = null;
     // What the output currently shows; null forces the next frame to be drawn.
     let shown: string | null = null;
-    const style = document.createElement('style');
-    style.textContent =
-        '#root.jc-crt-active > #mainCanvas, #root.jc-crt-active > #canvas { visibility: hidden !important; }';
-    document.head.append(style);
     let output: HTMLCanvasElement | null = null;
     let renderer: ShaderRenderer<never> | null = null;
     let frame = 0;
@@ -321,7 +318,6 @@ export function createCrtPresentation({
             enabled = false;
             release();
             report();
-            style.remove();
             document.removeEventListener('visibilitychange', visibility);
             window.removeEventListener('pagehide', release);
             window.removeEventListener('pageshow', resume);

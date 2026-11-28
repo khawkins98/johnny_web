@@ -5,7 +5,7 @@ import {
     createPreferencesStore,
     resetSharedPreferencesStore,
 } from '../../state/preferences-store.ts';
-import { setupVgaControls } from './vga-controls.ts';
+import { setupLottesControls, setupVgaControls } from './vga-controls.ts';
 
 describe('setupVgaControls', () => {
     afterEach(() => {
@@ -91,5 +91,77 @@ describe('setupVgaControls', () => {
         expect(document.querySelector('[role="status"]')?.textContent).toBe(
             'Tuning is session-only; browser storage is unavailable.',
         );
+    });
+
+    it('toggles bypass idempotently via setBypass, updates controls, persists, and fires onChange', () => {
+        const backing = createMemoryStorage();
+        const onChange = vi.fn();
+        const handle = setupVgaControls(document.body, onChange, {
+            storageKey: 'jc-game-vga-v1',
+            storage: backing,
+        });
+
+        const bypassCheckbox = document.querySelector<HTMLInputElement>('#vga-bypass')!;
+        const horizontal = document.querySelector<HTMLInputElement>('#vga-horizontal')!;
+        const gamma = document.querySelector<HTMLInputElement>('#vga-gamma')!;
+
+        expect(handle.getSettings().bypass).toBe(false);
+        expect(bypassCheckbox.checked).toBe(false);
+        expect(horizontal.disabled).toBe(false);
+
+        handle.setBypass(true);
+        expect(handle.getSettings().bypass).toBe(true);
+        expect(bypassCheckbox.checked).toBe(true);
+        expect(horizontal.disabled).toBe(true);
+        expect(gamma.disabled).toBe(true);
+        expect(JSON.parse(backing.getItem('jc-game-vga-v1') ?? '{}').bypass).toBe(true);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        handle.setBypass(true);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        handle.setBypass(false);
+        expect(handle.getSettings().bypass).toBe(false);
+        expect(bypassCheckbox.checked).toBe(false);
+        expect(horizontal.disabled).toBe(false);
+        expect(gamma.disabled).toBe(false);
+        expect(JSON.parse(backing.getItem('jc-game-vga-v1') ?? '{}').bypass).toBe(false);
+        expect(onChange).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('setupLottesControls', () => {
+    afterEach(() => {
+        document.body.replaceChildren();
+    });
+
+    it('toggles bypass idempotently via setBypass, updates disabled state, and fires onChange', () => {
+        const onChange = vi.fn();
+        const handle = setupLottesControls(document.body, onChange);
+
+        const bypassCheckbox = document.querySelector<HTMLInputElement>('#lottes-bypass')!;
+        const mask = document.querySelector<HTMLSelectElement>('#lottes-mask')!;
+        const bloom = document.querySelector<HTMLInputElement>('#lottes-bloom')!;
+
+        expect(handle.getSettings().bypass).toBe(false);
+        expect(mask.disabled).toBe(false);
+        expect(bloom.disabled).toBe(false);
+
+        handle.setBypass(true);
+        expect(handle.getSettings().bypass).toBe(true);
+        expect(bypassCheckbox.checked).toBe(true);
+        expect(mask.disabled).toBe(true);
+        expect(bloom.disabled).toBe(true);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        handle.setBypass(true);
+        expect(onChange).toHaveBeenCalledTimes(1);
+
+        handle.setBypass(false);
+        expect(handle.getSettings().bypass).toBe(false);
+        expect(bypassCheckbox.checked).toBe(false);
+        expect(mask.disabled).toBe(false);
+        expect(bloom.disabled).toBe(false);
+        expect(onChange).toHaveBeenCalledTimes(2);
     });
 });
