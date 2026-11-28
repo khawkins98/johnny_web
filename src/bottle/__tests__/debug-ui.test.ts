@@ -17,9 +17,10 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
     stopProcess: processMocks.stopProcess,
 }));
 
-import { setupDebugUI } from '../debug-ui.ts';
+import { setupDebugUI, type DebugUIHandle, type SetupDebugUIOptions } from '../debug-ui.ts';
 import { createBottleSessionController, type BottleStorageAdapter } from '../game-package.ts';
 import { diagnostics } from '../../dgds/hosts/browser-diagnostics.ts';
+import { browserLogger, createBrowserLogger } from '../../dgds/hosts/browser-logger.ts';
 import type { ResourceProvider } from '../../dgds/resource-provider.ts';
 
 const makeMemoryStorage = (): BottleStorageAdapter => {
@@ -43,16 +44,21 @@ const makeResourceProvider = (
 });
 
 describe('developer sequence controls', () => {
-    let originalConsole: { log: typeof console.log; warn: typeof console.warn; error: typeof console.error };
     let storage: BottleStorageAdapter;
+    const handles: DebugUIHandle[] = [];
+
+    const mountDebugUI = (options: SetupDebugUIOptions = {}): DebugUIHandle => {
+        const handle = setupDebugUI(options);
+        handles.push(handle);
+        return handle;
+    };
 
     beforeEach(() => {
-        vi.useFakeTimers();
         vi.clearAllMocks();
         document.body.innerHTML = '';
         storage = makeMemoryStorage();
         diagnostics.setMode('off');
-        originalConsole = { log: console.log, warn: console.warn, error: console.error };
+        browserLogger.clear();
         processMocks.debug.getState.mockReturnValue({
             data: { name: 'ACTIVITY.ADS' },
             resourceProvider: makeResourceProvider(),
@@ -60,11 +66,11 @@ describe('developer sequence controls', () => {
     });
 
     afterEach(() => {
-        console.log = originalConsole.log;
-        console.warn = originalConsole.warn;
-        console.error = originalConsole.error;
-        vi.clearAllTimers();
-        vi.useRealTimers();
+        while (handles.length > 0) {
+            handles.pop()?.destroy();
+        }
+        browserLogger.clear();
+        vi.restoreAllMocks();
     });
 
     it('separates one-scene preview from an anchored faithful sequence', () => {
@@ -85,7 +91,7 @@ describe('developer sequence controls', () => {
                 lowTide: false,
             })),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -129,9 +135,11 @@ describe('developer sequence controls', () => {
         expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
             'First: ACTIVITY.ADS #1',
         );
-        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).style.fontVariantNumeric).toBe(
-            'tabular-nums',
-        );
+        expect(
+            (document.querySelector('[data-debug-status="sequence"]') as HTMLElement).classList.contains(
+                'debug-status-box',
+            ),
+        ).toBe(true);
         expect(day.parentElement!.querySelector('span')!.innerText).toBe('Simulated day for this run');
     });
 
@@ -142,7 +150,7 @@ describe('developer sequence controls', () => {
             getStoryDay: vi.fn(() => 6),
             setStoryDay: vi.fn((day: number) => day),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -175,7 +183,7 @@ describe('developer sequence controls', () => {
             getStoryDay: vi.fn(() => 6),
             setStoryDay: vi.fn(),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -202,7 +210,7 @@ describe('developer sequence controls', () => {
             getStoryDay: vi.fn(() => 4),
             setStoryDay: vi.fn(() => 7),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -227,7 +235,7 @@ describe('developer sequence controls', () => {
     });
 
     it('shows the trace build identity and left-anchors native resizing', () => {
-        setupDebugUI();
+        mountDebugUI();
         const panel = document.querySelector('#debug-menu') as HTMLElement;
         vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
             left: 900,
@@ -246,17 +254,14 @@ describe('developer sequence controls', () => {
         const build = document.querySelector('[data-debug-status="build"]') as HTMLElement;
         expect(build.innerText).toMatch(/^Build (?!undefined$).+/);
         expect(build.title).toContain(build.innerText.replace('Build ', ''));
+        expect(panel.classList.contains('is-open')).toBe(true);
+        expect(panel.getAttribute('aria-hidden')).toBe('false');
         expect(panel.style.left).toBe('900px');
         expect(panel.style.right).toBe('auto');
-        expect(panel.style.resize).toBe('both');
-        expect(panel.style.minWidth).toBe('320px');
-        expect(panel.style.overflow).toBe('auto');
-        expect(panel.style.scrollbarGutter).toBe('stable');
-        expect(panel.style.overscrollBehavior).toBe('contain');
     });
 
     it('restores standard and verbose console controls in the panel', () => {
-        setupDebugUI();
+        mountDebugUI();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
         const mode = document.querySelector('[data-debug-control="diagnostics-mode"]') as HTMLSelectElement;
 
@@ -282,7 +287,7 @@ describe('developer sequence controls', () => {
                 resolve: () => ({ scenes: [{ tagId: { id: 1, description: 'Test scene' } }] }),
             },
         });
-        setupDebugUI();
+        mountDebugUI();
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
 
         const checkbox = document.querySelector('[data-debug-control="night-mode"]') as HTMLInputElement;
@@ -300,7 +305,7 @@ describe('developer sequence controls', () => {
             describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
             status: vi.fn(() => null),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -333,7 +338,7 @@ describe('developer sequence controls', () => {
             status: vi.fn(() => null),
             describe: vi.fn(() => ({ fixedDay: 11, final: true, first: true, action: 'solo-finale' })),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -344,7 +349,9 @@ describe('developer sequence controls', () => {
         const day = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         expect(day.value).toBe('11');
         expect(day.disabled).toBe(true);
-        expect((document.querySelector('[data-debug-row="story-day"]') as HTMLElement).style.display).toBe('none');
+        expect(
+            (document.querySelector('[data-debug-row="story-day"]') as HTMLElement).classList.contains('is-hidden'),
+        ).toBe(true);
         expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).innerText).toContain(
             'Run plan: Chapter 11 — Test scene only',
         );
@@ -398,7 +405,7 @@ describe('developer sequence controls', () => {
                 return vi.fn();
             }),
         };
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider,
             storage,
@@ -478,7 +485,7 @@ describe('developer sequence controls', () => {
             final: { script: 'JOHNNY.ADS', tagId: 4 },
             lowTide: false,
         });
-        vi.advanceTimersByTime(250);
+        publishStatus();
         expect((document.querySelectorAll('select')[0] as HTMLSelectElement).value).toBe('STAND.ADS');
         expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
             'Host event: STAND.ADS #1',
@@ -505,7 +512,7 @@ describe('developer sequence controls', () => {
             })),
         };
 
-        setupDebugUI({
+        mountDebugUI({
             sequenceTools: sequenceTools as never,
             resourceProvider: makeResourceProvider(),
             storage,
@@ -526,7 +533,7 @@ describe('developer sequence controls', () => {
             data: { name: 'ALPHA.SCN' },
             resourceProvider,
         });
-        setupDebugUI({
+        mountDebugUI({
             resourceProvider,
             scriptExtensions: ['.SCN'],
             dayCount: 5,
@@ -584,7 +591,7 @@ describe('developer sequence controls', () => {
             }),
         };
 
-        setupDebugUI({
+        mountDebugUI({
             resourceProvider: null,
             scriptExtensions: ['.SCN', '.CMD'],
             dayCount: 4,
@@ -623,7 +630,7 @@ describe('developer sequence controls', () => {
 
     it('falls back to getStoryDay() for empty or out-of-range stored debug day without adding out-of-range options', () => {
         storage.setItem('jc-debug-story-day', '');
-        setupDebugUI({
+        mountDebugUI({
             resourceProvider: makeResourceProvider(),
             storage,
             debugStoryDayKey: 'jc-debug-story-day',
@@ -638,9 +645,9 @@ describe('developer sequence controls', () => {
         const emptyFallbackDay = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         expect(emptyFallbackDay.value).toBe('3');
 
-        document.body.innerHTML = '';
+        handles.pop()?.destroy();
         storage.setItem('jc-debug-story-day', '9');
-        setupDebugUI({
+        mountDebugUI({
             resourceProvider: makeResourceProvider(),
             storage,
             debugStoryDayKey: 'jc-debug-story-day',
@@ -655,5 +662,192 @@ describe('developer sequence controls', () => {
         const outOfRangeDay = document.querySelector('[data-debug-control="story-day"]') as HTMLSelectElement;
         expect([...outOfRangeDay.options].map((option) => option.value)).toEqual(['1', '2', '3', '4']);
         expect(outOfRangeDay.value).toBe('3');
+    });
+
+    it('pushes sequence status updates via subscribeStatus without polling setInterval', () => {
+        const setIntervalSpy = vi.spyOn(window, 'setInterval');
+        let publishStatus!: (status: Record<string, unknown> | null) => void;
+        const sequenceTools = {
+            describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+            status: vi.fn(() => null),
+            subscribeStatus: vi.fn((listener: (status: Record<string, unknown> | null) => void) => {
+                publishStatus = listener;
+                return vi.fn();
+            }),
+        };
+
+        mountDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+            dayCount: 11,
+        });
+
+        expect(setIntervalSpy).not.toHaveBeenCalled();
+
+        publishStatus({
+            storyDay: 5,
+            current: 2,
+            total: 4,
+            remaining: 2,
+            active: { script: 'FISHING.ADS', tagId: 1 },
+            next: { script: 'MARY.ADS', tagId: 1 },
+            final: { script: 'JOHNNY.ADS', tagId: 1 },
+            lowTide: false,
+        });
+
+        expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).innerText).toContain(
+            'Chapter 5 · Event 2 of 4',
+        );
+    });
+
+    it('renders buffered and live browserLogger entries without monkey-patching global console', () => {
+        const origLog = console.log;
+        const origWarn = console.warn;
+        const origError = console.error;
+        const logSource = createBrowserLogger({ forwardToConsole: false });
+        logSource.log('buffered before open');
+
+        const handle = mountDebugUI({ logSource });
+
+        expect(console.log).toBe(origLog);
+        expect(console.warn).toBe(origWarn);
+        expect(console.error).toBe(origError);
+
+        // Diagnostics off -> console log area stays empty
+        logSource.warn('ignored while off');
+        const consoleArea = document.querySelector('#debug-menu .debug-console') as HTMLElement;
+        expect(consoleArea.children).toHaveLength(0);
+
+        handle.open();
+        // Buffered entries emitted prior to open() appear once diagnostics enables
+        expect(consoleArea.children).toHaveLength(2);
+        expect(consoleArea.children[0]!.classList.contains('debug-log-line--log')).toBe(true);
+        expect((consoleArea.children[0] as HTMLElement).innerText).toBe('buffered before open');
+        expect(consoleArea.children[1]!.classList.contains('debug-log-line--warn')).toBe(true);
+        expect((consoleArea.children[1] as HTMLElement).innerText).toBe('ignored while off');
+
+        logSource.error('live failure');
+        expect(consoleArea.children).toHaveLength(3);
+        expect(consoleArea.children[2]!.classList.contains('debug-log-line--error')).toBe(true);
+        expect((consoleArea.children[2] as HTMLElement).innerText).toBe('live failure');
+
+        logSource.clear();
+        expect(consoleArea.children).toHaveLength(0);
+    });
+
+    it('guards D shortcut against modifier keys and text inputs while allowing buttons and links', () => {
+        mountDebugUI();
+        const panel = document.querySelector('#debug-menu') as HTMLElement;
+
+        const input = document.createElement('input');
+        const select = document.createElement('select');
+        const textarea = document.createElement('textarea');
+        const editable = document.createElement('div');
+        editable.setAttribute('contenteditable', 'true');
+        const button = document.createElement('button');
+        const anchor = document.createElement('a');
+        document.body.append(input, select, textarea, editable, button, anchor);
+
+        for (const target of [input, select, textarea, editable]) {
+            target.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+            expect(panel.classList.contains('is-open')).toBe(false);
+        }
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', altKey: true }));
+        expect(panel.classList.contains('is-open')).toBe(false);
+
+        button.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+        expect(panel.classList.contains('is-open')).toBe(true);
+
+        anchor.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', bubbles: true }));
+        expect(panel.classList.contains('is-open')).toBe(false);
+    });
+
+    it('supports DebugUIHandle open/close/toggle and cleans up DOM, listeners, and subscriptions on destroy', () => {
+        const unsubStatus = vi.fn();
+        const unsubLogs = vi.fn();
+        const unsubClear = vi.fn();
+        const logSource = {
+            getEntries: () => [],
+            subscribe: vi.fn(() => unsubLogs),
+            subscribeClear: vi.fn(() => unsubClear),
+        };
+        const sequenceTools = {
+            describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+            status: vi.fn(() => null),
+            subscribeStatus: vi.fn(() => unsubStatus),
+        };
+
+        const handle = mountDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            logSource,
+        });
+        const panel = document.querySelector('#debug-menu') as HTMLElement;
+        expect(panel.classList.contains('is-open')).toBe(false);
+
+        handle.open();
+        expect(panel.classList.contains('is-open')).toBe(true);
+        expect(panel.getAttribute('aria-hidden')).toBe('false');
+
+        handle.close();
+        expect(panel.classList.contains('is-open')).toBe(false);
+        expect(panel.getAttribute('aria-hidden')).toBe('true');
+
+        handle.toggle();
+        expect(panel.classList.contains('is-open')).toBe(true);
+
+        const removeListenerSpy = vi.spyOn(window, 'removeEventListener');
+        handle.destroy();
+        expect(document.querySelector('#debug-menu')).toBeNull();
+        expect(unsubStatus).toHaveBeenCalledOnce();
+        expect(unsubLogs).toHaveBeenCalledOnce();
+        expect(unsubClear).toHaveBeenCalledOnce();
+        expect(removeListenerSpy).toHaveBeenCalledWith('mousemove', expect.any(Function));
+        expect(removeListenerSpy).toHaveBeenCalledWith('mouseup', expect.any(Function));
+        expect(removeListenerSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+
+        // Post-destroy calls are safe no-ops
+        handle.open();
+        handle.close();
+        handle.toggle();
+        handle.destroy();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(document.querySelector('#debug-menu')).toBeNull();
+    });
+
+    it('updates panel position while dragging the title bar and stops on mouseup', () => {
+        mountDebugUI();
+        const panel = document.querySelector('#debug-menu') as HTMLElement;
+        const title = panel.querySelector('.debug-menu-title') as HTMLElement;
+        vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+            left: 120,
+            top: 40,
+            right: 520,
+            bottom: 340,
+            width: 400,
+            height: 300,
+            x: 120,
+            y: 40,
+            toJSON: () => ({}),
+        });
+
+        title.dispatchEvent(new MouseEvent('mousedown', { clientX: 200, clientY: 50, bubbles: true }));
+        expect(panel.style.transition).toBe('none');
+        expect(panel.style.right).toBe('auto');
+        expect(panel.style.left).toBe('120px');
+        expect(panel.style.top).toBe('40px');
+
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 250, clientY: 90 }));
+        expect(panel.style.left).toBe('170px');
+        expect(panel.style.top).toBe('80px');
+
+        window.dispatchEvent(new MouseEvent('mouseup'));
+        window.dispatchEvent(new MouseEvent('mousemove', { clientX: 350, clientY: 190 }));
+        expect(panel.style.left).toBe('170px');
+        expect(panel.style.top).toBe('80px');
     });
 });

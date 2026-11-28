@@ -19,6 +19,7 @@ import {
 } from './debug-run-coordinator.ts';
 import { withHostBackground } from './host-background.ts';
 import { diagnostics } from '../dgds/hosts/browser-diagnostics.ts';
+import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { faithfulRandomFromArchive, type FaithfulRng } from '../dgds/scripting/faithful-rng.ts';
 import type { BackgroundDecorator } from '../dgds/hosts/browser-frame-presenter.ts';
 import type { DgdsGameConfig, DgdsTitleState } from '../dgds/scripting/runtime.ts';
@@ -29,7 +30,7 @@ import {
     type BottleStorageAdapter,
     type GamePackageDefinition,
 } from './game-package.ts';
-import type { DebugThemeConfig, SetupDebugUIOptions } from './debug-ui.ts';
+import type { DebugThemeConfig, DebugUIHandle, SetupDebugUIOptions } from './debug-ui.ts';
 import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
 
 export interface BrowserSelection {
@@ -92,7 +93,7 @@ export interface BrowserPresentationOptions<TSelection extends BrowserSelection 
     initialStageHash?: string;
     debugStoryDayKey?: string;
     onDebugAdapterReady?: ((adapter: unknown) => void) | null;
-    setupDebugUI?: (options: SetupDebugUIOptions) => void;
+    setupDebugUI?: (options: SetupDebugUIOptions) => DebugUIHandle | void;
     setupEnhancedUI?: (options: {
         settings: BrowserPresentationSettingsHandle;
         sequenceTools?: DebugSequenceTools | null;
@@ -103,6 +104,7 @@ export interface BrowserPresentationOptions<TSelection extends BrowserSelection 
         getAudioManager: () => BrowserAudioManager | null;
         onRestart: () => void;
         storyController?: DebugSequenceTools | null;
+        onOpenDebugPanel?: () => void;
     }) => BrowserPresentationSettingsHandle;
     setupSceneFlowUI?: (options: {
         resolveEntry: (name: string) => unknown;
@@ -214,7 +216,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         arcBuf = await loadFile(game.resources.archive);
         sndBuf = await loadFile(game.audio!.archive);
     } catch (e) {
-        console.warn('IndexedDB read failed:', e);
+        browserLogger.warn('IndexedDB read failed:', e);
     }
 
     // 2. Fallback to network fetch if not in IDB
@@ -282,11 +284,11 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             faithfulRandom = faithfulRandomFromArchive(new Uint8Array(arcBuf));
             faithfulPick = faithfulRandom.pick;
             configureStoryRandom(faithfulRandom);
-            console.log('[DGDS] Experimental faithful RNG enabled for confirmed authored choices');
+            browserLogger.log('[DGDS] Experimental faithful RNG enabled for confirmed authored choices');
         } catch (err) {
             faithfulRandom = null;
             faithfulPick = null;
-            console.warn('[DGDS] Faithful RNG unavailable, using default random sources', err);
+            browserLogger.warn('[DGDS] Faithful RNG unavailable, using default random sources', err);
         }
     }
     const presentationPolicy = createBrowserPresentationPolicy({ storage: resolvedStorage });
@@ -317,19 +319,20 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
               subscribeStatus: (listener) => debugRuns.subscribeStatus(listener),
           }
         : debugSequence;
-    setupDebugUI({
-        themes: debugThemes,
-        sequenceTools,
-        resourceProvider,
-        storage: resolvedStorage,
-        onStageHashChange: resolvedOnStageHashChange,
-        initialStageHash: resolvedInitialStageHash,
-        dayCount: game.debug?.dayCount,
-        scriptExtensions: game.debug?.scriptExtensions,
-        debugStoryDayKey,
-        session,
-        onDebugAdapterReady,
-    });
+    const debugUI =
+        setupDebugUI({
+            themes: debugThemes,
+            sequenceTools,
+            resourceProvider,
+            storage: resolvedStorage,
+            onStageHashChange: resolvedOnStageHashChange,
+            initialStageHash: resolvedInitialStageHash,
+            dayCount: game.debug?.dayCount,
+            scriptExtensions: game.debug?.scriptExtensions,
+            debugStoryDayKey,
+            session,
+            onDebugAdapterReady,
+        }) ?? null;
     // "How it works": a live view of the CURRENT gag's authored scene flow.
     // Uses the same resourceProvider the runtime itself resolves ADS/TTM
     // entries through, and the same sequenceTools (story controller) the
@@ -348,215 +351,223 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             }
         },
         storyController: debugSequence,
+        ...(debugUI ? { onOpenDebugPanel: () => debugUI.open() } : {}),
     });
 
     const canvasEl = mountTargets.canvas;
     const context = canvasEl.getContext('2d')!;
     // Only the first arrival can skip the title screen; "Return to title" always shows it.
     let autoStartPending = true;
-    while (true) {
-        context.clearRect(0, 0, 640, 480);
-        mainContext.clearRect(0, 0, 640, 480);
-        drawScreen(introRes, mainContext);
-        const titlePicture = mountTargets.titlePicture ?? null;
-        if (titlePicture) {
-            const titleCanvas = buildSpriteCanvas(title);
-            const { x, y, width, height } = titleBounds || { x: 0, y: 0, width: title.width, height: title.height };
-            titlePicture.width = width;
-            titlePicture.height = height;
-            if (titleCanvas) {
-                titlePicture.getContext('2d')!.drawImage(titleCanvas, x, y, width, height, 0, 0, width, height);
+    try {
+        while (true) {
+            context.clearRect(0, 0, 640, 480);
+            mainContext.clearRect(0, 0, 640, 480);
+            drawScreen(introRes, mainContext);
+            const titlePicture = mountTargets.titlePicture ?? null;
+            if (titlePicture) {
+                const titleCanvas = buildSpriteCanvas(title);
+                const { x, y, width, height } = titleBounds || { x: 0, y: 0, width: title.width, height: title.height };
+                titlePicture.width = width;
+                titlePicture.height = height;
+                if (titleCanvas) {
+                    titlePicture.getContext('2d')!.drawImage(titleCanvas, x, y, width, height, 0, 0, width, height);
+                }
             }
-        }
 
-        // Gate first-time audio creation behind a user gesture. Returning to
-        // the title reuses the existing AudioContext instead of leaking one.
-        const start = await waitForStart({
-            mountTargets,
-            settings,
-            existingAudioManager: audioManager,
-            game,
-            isSoundEnabled: resolvedIsSoundEnabled,
-            storage: resolvedStorage,
-            soundSettingKey,
-            onOverlayChange: notifyOverlay,
-            onPlaybackChange: notifyPlayback,
-            archiveBuffer: sndBuf,
-            baseUrl: base,
-            autoStart: autoStartPending && Boolean(autoStart()),
-        });
-        autoStartPending = false;
-        audioManager = start.audioManager;
-        (enhancedUI as { destroy: () => void } | null)?.destroy();
-        enhancedUI = setupEnhancedUI({
-            settings,
-            sequenceTools,
-            sceneFlow,
-            resolveEntry: (name) => resourceProvider.resolve(name),
-        });
-
-        // One host-owned raster per sequence (story day), persisting across
-        // the per-event DgdsRuntime instances created below (faithful to the
-        // original's once-allocated buffer). Recreated below whenever a
-        // sequence boundary is crossed, so each story day gets its own
-        // raster instead of sharing one across an entire title-to-title
-        // session.
-        let sharedRaster = createSoftwareSurface();
-
-        let outcome: { reason: string } | undefined;
-        do {
-            const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
-            const override = debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
-            const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
-            debugRuns?.activate(selection);
-            const script = selection.script || game.resources.activity!;
-            const tagId = selection.tagId ?? null;
-            const storyDay =
-                selection.titleState &&
-                typeof selection.titleState === 'object' &&
-                'storyDay' in selection.titleState &&
-                typeof selection.titleState.storyDay === 'number'
-                    ? selection.titleState.storyDay
-                    : null;
-            diagnostics.record('host-event', {
-                phase: 'selected',
-                script,
-                tagId,
-                storyDay,
-                hasWalk: Boolean(selection.walk),
-                sequenceEnd: Boolean(selection.sequenceEnd),
+            // Gate first-time audio creation behind a user gesture. Returning to
+            // the title reuses the existing AudioContext instead of leaking one.
+            const start = await waitForStart({
+                mountTargets,
+                settings,
+                existingAudioManager: audioManager,
+                game,
+                isSoundEnabled: resolvedIsSoundEnabled,
+                storage: resolvedStorage,
+                soundSettingKey,
+                onOverlayChange: notifyOverlay,
+                onPlaybackChange: notifyPlayback,
+                archiveBuffer: sndBuf,
+                baseUrl: base,
+                autoStart: autoStartPending && Boolean(autoStart()),
+            });
+            autoStartPending = false;
+            audioManager = start.audioManager;
+            enhancedUI = setupEnhancedUI({
+                settings,
+                sequenceTools,
+                sceneFlow,
+                resolveEntry: (name) => resourceProvider.resolve(name),
             });
 
-            const presentSelectionBackground = () => {
-                mainContext.clearRect(0, 0, 640, 480);
-                const presentationState = selectionPresenter?.(selection, mainContext);
-                if (presentationState) backgroundDecorator?.(presentationState as never, mainContext);
-                return Boolean(presentationState);
-            };
-            const hasPersistentBackground = presentSelectionBackground();
+            // One host-owned raster per sequence (story day), persisting across
+            // the per-event DgdsRuntime instances created below (faithful to the
+            // original's once-allocated buffer). Recreated below whenever a
+            // sequence boundary is crossed, so each story day gets its own
+            // raster instead of sharing one across an entire title-to-title
+            // session.
+            let sharedRaster = createSoftwareSurface();
 
-            if (selection.walk && runInterlude) {
-                diagnostics.record('host-interlude', {
-                    phase: 'start',
-                    interlude: 'walk',
-                    ...(selection.walk as Record<string, unknown>),
-                });
-                await runInterlude({
-                    ...selection,
-                    archiveBuffer: sndBuf,
-                    resourceProvider,
-                    context,
-                    mainContext,
-                    presentBackground: presentSelectionBackground,
-                    signal: attempt?.signal ?? null,
-                    record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
-                    storyRandom: faithfulRandom,
-                });
-                diagnostics.record('host-interlude', {
-                    phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
-                    interlude: 'walk',
-                });
-            }
-
-            if (attempt && debugRuns?.interrupted(attempt)) {
-                outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
-                debugRuns.endAttempt(attempt);
-                continue;
-            }
-
-            if (hasPersistentBackground) presentSelectionBackground();
-            else mainContext.clearRect(0, 0, 640, 480);
-
-            // A pure-pose scene (binary adsId 0xFF) has no ADS runtime: stand Johnny
-            // at the spot/heading from the walk sheet for an idle, then continue.
-            if (selection.pose && runPose) {
+            let outcome: { reason: string } | undefined;
+            do {
+                const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
+                const override =
+                    debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
+                const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
+                debugRuns?.activate(selection);
+                const script = selection.script || game.resources.activity!;
+                const tagId = selection.tagId ?? null;
+                const storyDay =
+                    selection.titleState &&
+                    typeof selection.titleState === 'object' &&
+                    'storyDay' in selection.titleState &&
+                    typeof selection.titleState.storyDay === 'number'
+                        ? selection.titleState.storyDay
+                        : null;
                 diagnostics.record('host-event', {
-                    phase: 'pose',
-                    ...(selection.pose as Record<string, unknown>),
+                    phase: 'selected',
+                    script,
+                    tagId,
+                    storyDay,
+                    hasWalk: Boolean(selection.walk),
+                    sequenceEnd: Boolean(selection.sequenceEnd),
                 });
-                const done = await runPose({
-                    ...selection,
-                    archiveBuffer: sndBuf,
-                    resourceProvider,
-                    context,
-                    mainContext,
-                    presentBackground: presentSelectionBackground,
-                    signal: attempt?.signal ?? null,
-                    record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
-                });
-                outcome = { reason: done ? 'completed' : 'aborted' };
-                diagnostics.record('host-event', {
-                    phase: 'pose-stop',
-                    ...(selection.pose as Record<string, unknown>),
-                    reason: outcome.reason,
-                });
-            } else {
-                const data = resourceProvider.resolve(script);
 
-                outcome = await new Promise<{ reason: string }>((resolve) => {
-                    startProcess({
-                        type: 'ADS',
+                const presentSelectionBackground = () => {
+                    mainContext.clearRect(0, 0, 640, 480);
+                    const presentationState = selectionPresenter?.(selection, mainContext);
+                    if (presentationState) backgroundDecorator?.(presentationState as never, mainContext);
+                    return Boolean(presentationState);
+                };
+                const hasPersistentBackground = presentSelectionBackground();
+
+                if (selection.walk && runInterlude) {
+                    diagnostics.record('host-interlude', {
+                        phase: 'start',
+                        interlude: 'walk',
+                        ...(selection.walk as Record<string, unknown>),
+                    });
+                    await runInterlude({
+                        ...selection,
+                        archiveBuffer: sndBuf,
+                        resourceProvider,
                         context,
                         mainContext,
-                        data: data as never,
-                        ...(faithfulPick ? { faithfulPick } : {}),
-                        ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
-                        resourceProvider,
-                        backgroundDecorator: (hasPersistentBackground
-                            ? withHostBackground({
-                                  presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
-                                  backgroundDecorator: backgroundDecorator as never,
-                              })
-                            : backgroundDecorator) as BackgroundDecorator | null,
-                        game: game as unknown as DgdsGameConfig,
-                        audioManager,
-                        adsSceneTag: tagId,
-                        singleAdsScene: tagId !== null,
-                        ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
-                        titleState: (selection.titleState ?? null) as never,
-                        hostManagedTransitions: Boolean(selectScene),
-                        presentationPolicy,
-                        surface: sharedRaster,
-                        onComplete: resolve,
+                        presentBackground: presentSelectionBackground,
+                        signal: attempt?.signal ?? null,
+                        record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
+                        storyRandom: faithfulRandom,
                     });
-                });
-                diagnostics.record('host-event', { phase: 'runtime-stop', script, tagId, reason: outcome?.reason });
-            }
-            if (
-                outcome?.reason === 'completed' &&
-                selection.sequenceEnd &&
-                runSequenceTransition &&
-                !(attempt && debugRuns?.interrupted(attempt))
-            ) {
-                diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
-                await runSequenceTransition({
-                    type: typeof selection.transition === 'number' ? selection.transition : undefined,
-                    context,
-                    mainContext,
-                    signal: attempt?.signal ?? null,
-                });
-                diagnostics.record('host-interlude', {
-                    phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
-                    interlude: 'transition',
-                });
-            }
-            if (outcome?.reason === 'completed' && selection.sequenceEnd) {
-                // The sequence just ended: the next do-while iteration (if
-                // any) starts a new, unrelated story day via
-                // story-controller's buildSequence(). Give it a fresh raster
-                // so no pixels from this sequence can leak into the next,
-                // whether or not a wipe transition actually ran above.
-                sharedRaster = createSoftwareSurface();
-            }
-            if (attempt && debugRuns?.interrupted(attempt)) {
-                outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
-            }
-            if (attempt) debugRuns?.endAttempt(attempt);
-        } while (outcome?.reason === 'completed' || outcome?.reason === 'script_override');
+                    diagnostics.record('host-interlude', {
+                        phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
+                        interlude: 'walk',
+                    });
+                }
 
+                if (attempt && debugRuns?.interrupted(attempt)) {
+                    outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
+                    debugRuns.endAttempt(attempt);
+                    continue;
+                }
+
+                if (hasPersistentBackground) presentSelectionBackground();
+                else mainContext.clearRect(0, 0, 640, 480);
+
+                // A pure-pose scene (binary adsId 0xFF) has no ADS runtime: stand Johnny
+                // at the spot/heading from the walk sheet for an idle, then continue.
+                if (selection.pose && runPose) {
+                    diagnostics.record('host-event', {
+                        phase: 'pose',
+                        ...(selection.pose as Record<string, unknown>),
+                    });
+                    const done = await runPose({
+                        ...selection,
+                        archiveBuffer: sndBuf,
+                        resourceProvider,
+                        context,
+                        mainContext,
+                        presentBackground: presentSelectionBackground,
+                        signal: attempt?.signal ?? null,
+                        record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
+                    });
+                    outcome = { reason: done ? 'completed' : 'aborted' };
+                    diagnostics.record('host-event', {
+                        phase: 'pose-stop',
+                        ...(selection.pose as Record<string, unknown>),
+                        reason: outcome.reason,
+                    });
+                } else {
+                    const data = resourceProvider.resolve(script);
+
+                    outcome = await new Promise<{ reason: string }>((resolve) => {
+                        startProcess({
+                            type: 'ADS',
+                            context,
+                            mainContext,
+                            data: data as never,
+                            ...(faithfulPick ? { faithfulPick } : {}),
+                            ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
+                            resourceProvider,
+                            backgroundDecorator: (hasPersistentBackground
+                                ? withHostBackground({
+                                      presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
+                                      backgroundDecorator: backgroundDecorator as never,
+                                  })
+                                : backgroundDecorator) as BackgroundDecorator | null,
+                            game: game as unknown as DgdsGameConfig,
+                            audioManager,
+                            adsSceneTag: tagId,
+                            singleAdsScene: tagId !== null,
+                            ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
+                            titleState: (selection.titleState ?? null) as never,
+                            hostManagedTransitions: Boolean(selectScene),
+                            presentationPolicy,
+                            surface: sharedRaster,
+                            onComplete: resolve,
+                        });
+                    });
+                    diagnostics.record('host-event', { phase: 'runtime-stop', script, tagId, reason: outcome?.reason });
+                }
+                if (
+                    outcome?.reason === 'completed' &&
+                    selection.sequenceEnd &&
+                    runSequenceTransition &&
+                    !(attempt && debugRuns?.interrupted(attempt))
+                ) {
+                    diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
+                    await runSequenceTransition({
+                        type: typeof selection.transition === 'number' ? selection.transition : undefined,
+                        context,
+                        mainContext,
+                        signal: attempt?.signal ?? null,
+                    });
+                    diagnostics.record('host-interlude', {
+                        phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
+                        interlude: 'transition',
+                    });
+                }
+                if (outcome?.reason === 'completed' && selection.sequenceEnd) {
+                    // The sequence just ended: the next do-while iteration (if
+                    // any) starts a new, unrelated story day via
+                    // story-controller's buildSequence(). Give it a fresh raster
+                    // so no pixels from this sequence can leak into the next,
+                    // whether or not a wipe transition actually ran above.
+                    sharedRaster = createSoftwareSurface();
+                }
+                if (attempt && debugRuns?.interrupted(attempt)) {
+                    outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
+                }
+                if (attempt) debugRuns?.endAttempt(attempt);
+            } while (outcome?.reason === 'completed' || outcome?.reason === 'script_override');
+
+            enhancedUI?.destroy();
+            enhancedUI = null;
+            notifyPlayback?.(false);
+        }
+    } finally {
         enhancedUI?.destroy();
         enhancedUI = null;
-        notifyPlayback?.(false);
+        debugUI?.destroy();
+        sceneFlow?.destroy?.();
     }
 };
 
@@ -737,7 +748,7 @@ function showDataError({
     }
 
     overlay.classList.add('visible');
-    console.error(`[bottle-dgds:${game.id}]`, missing.join(', '), detail ?? '');
+    browserLogger.error(`[bottle-dgds:${game.id}]`, missing.join(', '), detail ?? '');
 
     // Setup drag and drop on the entire window to prevent accidental navigation
     const card = mountTargets.dataErrorCard ?? null;

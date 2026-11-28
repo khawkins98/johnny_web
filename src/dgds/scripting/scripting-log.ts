@@ -1,6 +1,6 @@
 import { traceEvent } from './trace-event.ts';
 import type { TraceSink } from './trace-event.ts';
-import { debugLog, getTimestamp, isConsoleLogging, verboseLog } from './log.ts';
+import { debugLog, emitSceneLog, getTimestamp, isConsoleLogging, verboseLog } from './log.ts';
 import type { LoadedAdsResource } from '../resources/ads.ts';
 import type { LoadedTtmResource } from '../resources/ttm.ts';
 
@@ -43,7 +43,9 @@ export const sceneLog = (state: SceneLogStateLike, action: string, target = ''):
     const tgtStr = target.padEnd(25, ' ');
     const cycStr = cycles ? `(${cycles})` : '';
 
-    console.log(`[${getTimestamp()}] ${gagStr} | ${actStr} | ${tgtStr} | ${cycStr}`);
+    const timestamp = getTimestamp();
+    const line = `[${timestamp}] ${gagStr} | ${actStr} | ${tgtStr} | ${cycStr}`;
+    emitSceneLog(line, timestamp);
 };
 
 /**

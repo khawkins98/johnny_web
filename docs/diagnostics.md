@@ -37,12 +37,12 @@ This regenerates resource indexes, compressed entries, decoded images, ADS/TTM s
 
 ## Access traces from scripts
 
-The browser exposes the active capture through:
+Global `window.__DGDS__` is not attached automatically in production. When automation or a developer harness needs programmatic access to the debug adapter, supply the opt-in `onDebugAdapterReady(adapter)` callback to `runJohnnyCastaway` / `runBrowserPresentation` / `setupDebugUI`, or import `__DEBUG__` from `src/dgds/hosts/browser-process.ts`:
 
 ```js
-window.__DGDS__.getTrace()     // Read recorded events
-window.__DGDS__.saveTrace()    // Download the capture
-window.__DGDS__.persistTrace() // Write through the Vite development endpoint
+adapter.getTrace()     // Read recorded events
+adapter.saveTrace()    // Download the capture
+adapter.persistTrace() // Write through the Vite development endpoint
 ```
 
 During Vite development, runtime stops automatically save a bounded snapshot under the ignored `traces/` directory. Successive scenes in one diagnostic session overwrite the same snapshot. Production builds support explicit downloads but don't automatically post traces.

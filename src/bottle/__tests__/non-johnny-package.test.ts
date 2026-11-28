@@ -374,4 +374,56 @@ describe('non-Johnny Bottle game package integration', () => {
             }),
         );
     });
+
+    it('wires DebugUIHandle.open() to setupSettingsUI onOpenDebugPanel and destroys handles on presentation exit', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const debugHandle = {
+            open: vi.fn(),
+            close: vi.fn(),
+            toggle: vi.fn(),
+            destroy: vi.fn(),
+        };
+        const sceneFlowHandle = {
+            open: vi.fn(),
+            destroy: vi.fn(),
+        };
+        let capturedOnOpenDebugPanel: (() => void) | undefined;
+
+        const runPromise = runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            setupDebugUI: () => debugHandle,
+            setupSceneFlowUI: () => sceneFlowHandle,
+            setupSettingsUI: ({ onOpenDebugPanel }) => {
+                capturedOnOpenDebugPanel = onOpenDebugPanel;
+                return { open: vi.fn(), refreshLayout: vi.fn() };
+            },
+        });
+
+        await vi.waitFor(() => {
+            expect(overlays).toEqual(['title']);
+        });
+
+        expect(capturedOnOpenDebugPanel).toBeTypeOf('function');
+        capturedOnOpenDebugPanel?.();
+        expect(debugHandle.open).toHaveBeenCalledOnce();
+
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('simulated runtime failure');
+        });
+        document.getElementById('sq-play')!.click();
+
+        await expect(runPromise).rejects.toThrow('simulated runtime failure');
+        expect(debugHandle.destroy).toHaveBeenCalledOnce();
+        expect(sceneFlowHandle.destroy).toHaveBeenCalledOnce();
+    });
 });

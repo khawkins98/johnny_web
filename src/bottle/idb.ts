@@ -1,3 +1,5 @@
+import { browserLogger } from '../dgds/hosts/browser-logger.ts';
+
 export interface IdbOptions {
     reset?: boolean;
     dbName?: string;
@@ -12,7 +14,7 @@ const deleteDatabase = (dbName: string): Promise<void> =>
         req.onsuccess = () => resolve();
         req.onerror = () => resolve(); // Ignore errors on delete
         req.onblocked = () => {
-            console.warn('IndexedDB delete is blocked by another tab');
+            browserLogger.warn('IndexedDB delete is blocked by another tab');
             resolve();
         };
     });
