@@ -16,7 +16,7 @@ import {
 
 import { loadResources } from './dgds/resource.ts';
 import { toArrayBuffer } from './dgds/archive/tscomp.ts';
-import { johnnyCastaway } from './games/johnny/manifest.mjs';
+import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataPath = path.join(root, 'public', 'data');

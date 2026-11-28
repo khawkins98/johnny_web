@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { johnnyCastaway } from '../../../../games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../../../games/johnny/manifest.ts';
 import { loadResources } from '../../../resource.ts';
 import type { LoadedAdsResource, LoadedResource, ResourceArchive } from '../../../resource.ts';
 import { createEntryResourceProvider } from '../../../resource-provider.ts';

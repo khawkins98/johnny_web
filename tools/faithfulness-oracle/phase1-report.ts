@@ -3,7 +3,7 @@
 // completion tick and any live-thread-drain divergence candidate vs the binary's
 // completion oracle (completion-model.ts = FUN_1048_0766). Local-only: needs the
 // proprietary SCRANTIC data under public/data (prints a notice and exits otherwise).
-import { johnnyCastaway } from '../../src/games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../src/games/johnny/manifest.ts';
 import { driveGag, hasData, loadAds } from '../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { completionView } from '../../src/dgds/scripting/oracle/completion-model.ts';
 import { isTtmFinished, TtmRunMode } from '../../src/dgds/scripting/ttm-run-state.ts';

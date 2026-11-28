@@ -3,8 +3,8 @@ import '@fontsource/vt323';
 // bold loaded, regular-weight text was drawn in bold too.
 import '@fontsource/caveat/400.css';
 import '@fontsource/caveat/700.css';
-import { runJohnnyCastaway } from './games/johnny/browser-app.mjs';
-import { runLoadingScreen } from './games/johnny/ui/loading-screen.mjs';
+import { runJohnnyCastaway } from './games/johnny/browser-app.ts';
+import { runLoadingScreen } from './games/johnny/ui/loading-screen.ts';
 
 // Before the app starts, so it sees the title screen (or the missing-data card) appear.
 runLoadingScreen();

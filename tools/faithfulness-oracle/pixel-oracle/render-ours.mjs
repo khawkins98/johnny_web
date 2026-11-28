@@ -45,9 +45,9 @@ import { driveGag, hasData, resolveEntry, seededRandom } from '../../../src/dgds
 import { createBrowserFramePresenter } from '../../../src/dgds/hosts/browser-frame-presenter.ts';
 import { createBrowserPresentationPolicy } from '../../../src/dgds/hosts/browser-presentation-policy.ts';
 import { withHostBackground } from '../../../src/bottle/host-background.ts';
-import { createJohnnySelectionPresenter } from '../../../src/games/johnny/island-presenter.mjs';
-import { JOHNNY_SCENES, SceneFlags, createJohnnyStoryController } from '../../../src/games/johnny/story-controller.mjs';
-import { johnnyCastaway } from '../../../src/games/johnny/manifest.mjs';
+import { createJohnnySelectionPresenter } from '../../../src/games/johnny/island-presenter.ts';
+import { JOHNNY_SCENES, SceneFlags, createJohnnyStoryController } from '../../../src/games/johnny/story-controller.ts';
+import { johnnyCastaway } from '../../../src/games/johnny/manifest.ts';
 import { isTtmFinished } from '../../../src/dgds/scripting/ttm-run-state.ts';
 import { DGDS_TICK_MS } from '../../../src/dgds/scripting/timing.ts';
 import { SoftCanvas, installSoftDocument } from './soft-canvas.mjs';

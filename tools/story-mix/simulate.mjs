@@ -6,7 +6,7 @@
 // layout. Use it to see what a planner change does to the story, not just whether
 // its rules hold.
 //
-//   node tools/story-mix/simulate.mjs [--controller path/to/story-controller.mjs]
+//   node tools/story-mix/simulate.mjs [--controller path/to/story-controller.ts]
 //       [--archive public/data/SCRANTIC.SCR] [--batches 300] [--json out.json]
 //
 // --controller points it at another checkout (e.g. a worktree of an older commit)
@@ -23,7 +23,12 @@ const arg = (name, fallback) => {
     const index = args.indexOf(`--${name}`);
     return index >= 0 ? args[index + 1] : fallback;
 };
-const controllerPath = path.resolve(arg('controller', path.join(root, 'src/games/johnny/story-controller.mjs')));
+const resolvedController = path.resolve(arg('controller', path.join(root, 'src/games/johnny/story-controller.ts')));
+const controllerPath = existsSync(resolvedController)
+    ? resolvedController
+    : resolvedController.endsWith('.ts') && existsSync(resolvedController.replace(/\.ts$/, '.mjs'))
+      ? resolvedController.replace(/\.ts$/, '.mjs')
+      : resolvedController;
 const archivePath = path.resolve(arg('archive', path.join(root, 'public/data/SCRANTIC.SCR')));
 const batchesPerCell = Number(arg('batches', 300));
 const jsonOut = arg('json', null);

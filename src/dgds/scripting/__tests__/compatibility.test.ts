@@ -7,7 +7,7 @@ import { createTimingCompatibility } from '../timing-compatibility.ts';
 import { loadOcean, loadScreen } from '../background-resources.ts';
 import type { BackgroundResourceStateLike } from '../background-resources.ts';
 import type { DgdsRuntimeState } from '../runtime.ts';
-import { johnnyCastaway } from '../../../games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 
 describe('browser presentation policy', () => {
     it('reads settings with a fallback', () => {

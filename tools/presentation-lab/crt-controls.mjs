@@ -1,1 +1,1 @@
-export { setupCrtControls } from '../../src/games/johnny/ui/crt/controls.mjs';
+export { setupCrtControls } from '../../src/games/johnny/ui/crt/controls.ts';

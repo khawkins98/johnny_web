@@ -15,8 +15,8 @@ import {
 import type { LoadedResource } from '../../../dgds/resource.ts';
 import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import { withHostBackground } from '../../../bottle/host-background.ts';
-import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.mjs';
-import { johnnyCastaway } from '../manifest.mjs';
+import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.ts';
+import { johnnyCastaway } from '../manifest.ts';
 
 export interface PreviewCanvasOptions {
     width?: number;

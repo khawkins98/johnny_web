@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { hasData } from './support/drive-gag.ts';
-import { johnnyCastaway } from '../../../games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 import { loadResources } from '../../resource.ts';
 import type { LoadedAdsResource, ResourceArchive } from '../../resource.ts';
 import { createEntryResourceProvider } from '../../resource-provider.ts';

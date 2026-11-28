@@ -93,7 +93,7 @@ const runFreeRunPath = async () => {
         console.log('# no game data available (public/data missing) -- nothing to drive.');
         return;
     }
-    const { johnnyCastaway } = await import(path.join(repoRoot, 'src/games/johnny/manifest.mjs'));
+    const { johnnyCastaway } = await import(path.join(repoRoot, 'src/games/johnny/manifest.ts'));
     const { createEntryResourceProvider } = await import(path.join(repoRoot, 'src/dgds/resource-provider.ts'));
     const { DgdsRuntime } = await import(path.join(repoRoot, 'src/dgds/scripting/runtime.ts'));
     const { createSoftwareSurface } = await import(path.join(repoRoot, 'src/dgds/scripting/surface.ts'));

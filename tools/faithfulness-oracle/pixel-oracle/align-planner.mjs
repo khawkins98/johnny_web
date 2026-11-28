@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { faithfulRandomFromArchive } from '../../../src/dgds/scripting/faithful-rng.ts';
-import { createJohnnyStoryController } from '../../../src/games/johnny/story-controller.mjs';
+import { createJohnnyStoryController } from '../../../src/games/johnny/story-controller.ts';
 import { batchesFromHost, parseHostLog } from './normal-play.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

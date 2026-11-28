@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { johnnyCastaway } from '../../../games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 import { driveGag, hasData, loadAds } from './support/drive-gag.ts';
 
 // Every ADS gag must run to completion on the REAL single-gag path (`driveGag` =

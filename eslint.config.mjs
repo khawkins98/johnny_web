@@ -37,13 +37,6 @@ export default [
         },
     },
     {
-        files: ['src/games/johnny/**/*.mjs', 'test/*.mjs'],
-        rules: {
-            // Unmigrated M1b .mjs files retain legacy unused bindings until M1b converts them.
-            '@typescript-eslint/no-unused-vars': 'off',
-        },
-    },
-    {
         files: ['**/*.ts'],
         rules: {
             '@typescript-eslint/consistent-type-imports': [
@@ -77,6 +70,7 @@ export default [
                                 'src/dgds/scripting/!(scene-flow|faithful-rng|timing-compatibility|trace|diagnostics|overrides-index).{mjs,ts}',
                             ],
                             from: [
+                                'src/index.{mjs,ts}',
                                 'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
                                 'src/dgds/scripting/oracle/**',
                                 'src/dgds/hosts/**',
@@ -93,17 +87,17 @@ export default [
                                 'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
                                 'src/dgds/scripting/oracle/**',
                             ],
-                            from: ['src/dgds/hosts/**', 'src/bottle/**', 'src/games/johnny/**'],
+                            from: ['src/index.{mjs,ts}', 'src/dgds/hosts/**', 'src/bottle/**', 'src/games/johnny/**'],
                             message: 'dgds/scripting tools cannot import dgds/hosts, bottle, or games/johnny.',
                         },
                         {
                             target: 'src/dgds/hosts/**',
-                            from: ['src/bottle/**', 'src/games/johnny/**'],
+                            from: ['src/index.{mjs,ts}', 'src/bottle/**', 'src/games/johnny/**'],
                             message: 'dgds/hosts cannot import bottle or games/johnny.',
                         },
                         {
                             target: 'src/bottle/**',
-                            from: 'src/games/johnny/**',
+                            from: ['src/index.{mjs,ts}', 'src/games/johnny/**'],
                             message: 'bottle cannot import games/johnny.',
                         },
                         {
@@ -112,7 +106,12 @@ export default [
                                 'src/games/johnny/story/**',
                                 'src/games/johnny/state/**',
                             ],
-                            from: ['src/games/johnny/ui/**', 'src/bottle/!(game-package|debug-stage-link).{mjs,ts}'],
+                            from: [
+                                'src/index.{mjs,ts}',
+                                'src/games/johnny/browser-app.{mjs,ts}',
+                                'src/games/johnny/ui/**',
+                                'src/bottle/!(game-package|debug-stage-link).{mjs,ts}',
+                            ],
                             message:
                                 'games/johnny domain and state cannot import UI or non-domain bottle modules (only game-package and debug-stage-link).',
                         },

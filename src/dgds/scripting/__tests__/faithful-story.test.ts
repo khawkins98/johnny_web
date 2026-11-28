@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { johnnyCastaway } from '../../../games/johnny/manifest.mjs';
+import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 import { driveGag, hasData, loadAds } from './support/drive-gag.ts';
 import { faithfulRandomFromArchive } from '../faithful-rng.ts';
 

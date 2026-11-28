@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadResources } from '../../../src/dgds/resource.ts';
-import { decodeJohnnyWalkData } from '../../../src/games/johnny/walking.mjs';
+import { decodeJohnnyWalkData } from '../../../src/games/johnny/walking.ts';
 
 const [outPath, dataArg] = process.argv.slice(2);
 if (!outPath) {
