@@ -5,13 +5,14 @@ import { completionView } from '../oracle/completion-model.ts';
 import { isTtmFinished, TtmRunMode } from '../ttm-run-state.ts';
 
 // Differential check: production's completion vs the binary's completion oracle
-// (src/dgds/scripting/oracle/completion-model.mjs = FUN_1048_0766, live-thread
+// (src/dgds/scripting/oracle/completion-model.ts = FUN_1048_0766, live-thread
 // drain). Issue #11, Phase 1, slice 1 (completion model).
 //
 // The binary completes a gag iff its thread list holds no LIVE (present + not
-// finished) thread -- with NO KEEP_GOING/unbounded-loop exclusion. Production DOES
-// exclude KEEP_GOING/LOOPED threads from its `blockers` completion check
-// (runtime.mjs:328-337), so it can complete while such a thread is still live. This
+// finished) thread -- with NO KEEP_GOING/unbounded-loop exclusion. Production
+// historically excluded KEEP_GOING/LOOPED threads from its `blockers` completion
+// check (now aligned with `!isTtmFinished` at runtime.ts:505-509), so it could
+// complete while such a thread was still live. This
 // test surfaces that: for each gag it captures the per-tick live-thread set (with
 // runMode) and reports any gag that completes with a KEEP_GOING/unbounded thread
 // live at the tick before completion -- a CANDIDATE early-completion divergence for

@@ -195,4 +195,35 @@ describe('settings-dialog', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
         expect(onRestart).not.toHaveBeenCalled();
     });
+
+    it('ignores repeated S/R keydowns and never steals focus on external takeover or destroy()', () => {
+        const uiState = createJohnnyUIState();
+        const onRestart = vi.fn();
+        const dialog = createSettingsDialog({ uiState, onRestart });
+        const bgBtn = document.getElementById('bg-btn') as HTMLButtonElement;
+        const otherTarget = document.createElement('button');
+        document.body.appendChild(otherTarget);
+
+        // Repeat S and R are ignored
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', repeat: true }));
+        expect(dialog.overlay.style.display).toBe('none');
+        expect(onRestart).not.toHaveBeenCalled();
+
+        // External activeDialog takeover preserves focus on the newly focused target
+        bgBtn.focus();
+        dialog.open();
+        otherTarget.focus();
+        uiState.setActiveDialog('timeline');
+        expect(document.activeElement).toBe(otherTarget);
+        expect(uiState.getState().activeDialog).toBe('timeline');
+
+        // destroy() while open preserves current focus rather than stealing back to bgBtn
+        uiState.setActiveDialog('none');
+        bgBtn.focus();
+        dialog.open();
+        otherTarget.focus();
+        dialog.destroy();
+        expect(document.activeElement).toBe(otherTarget);
+    });
 });

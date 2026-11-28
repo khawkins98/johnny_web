@@ -8,12 +8,14 @@ Use the [documentation index](docs/README.md) to choose a guide, comparison tool
 
 | Path | What lives here |
 | --- | --- |
-| `src/games/johnny/` | Johnny's scene selection, story, settings, and UI |
+| `src/games/johnny/` | Johnny's scene selection, story, state (`state/`), story planner (`story/`), and UI (`ui/`) |
 | `src/dgds/` | Resource parsers and the DGDS script runtime |
 | `src/dgds/hosts/` | Browser scheduling, audio, and frame presentation |
 | `src/bottle/` | Shared application startup, package APIs, and developer panel |
-| `test/` | Rendering goldens and comparisons with the original program |
+| `src/cli/` | CLI helpers such as `dump-writer.ts` |
+| `test/` | Rendering goldens, comparisons with the original program, and `test/e2e/` opaque-box E2E suite |
 | `tools/faithfulness-oracle/` | Capture and comparison tools for checking against the original ([overview](tools/faithfulness-oracle/README.md)) |
+| `tools/presentation-lab/` | Interactive CRT/VGA shader comparison and scaling lab |
 | `tools/story-mix/` | Simulates many visits to show which gags the planner picks |
 
 Unit tests also live alongside the source in `__tests__/` directories. Read the [architecture guide](docs/architecture.md) when working on execution or rendering, and use the [diagnostics guide](docs/diagnostics.md) to investigate playback bugs.
@@ -49,7 +51,7 @@ To test the first-run import screen, use `pnpm run dev:empty`. It hides local as
 
 ## Making changes
 
-Use ES modules and prefer native Web APIs where practical. Keep script behavior in the DGDS runtime, browser adaptations in the host modules, and Johnny-specific behavior in `src/games/johnny/`. Give compatibility fixes a descriptive name and a focused test.
+Use strict erasable TypeScript (`.ts`, Node 24 native type-stripping, explicit `.ts` import extensions, and `import type`), ES modules, and native Web APIs where practical. Follow the module boundary rules in `eslint.config.mjs` and formatting enforced by Prettier: keep script behavior in the DGDS runtime, browser adaptations in the host modules, and Johnny-specific behavior in `src/games/johnny/`. Give compatibility fixes a descriptive name and a focused test.
 
 If you consult another implementation, record the upstream file and the behavior you checked in a test or document. ScummVM's DGDS engine is a GPL-3.0-or-later reference; see [NOTICE](NOTICE). Copying or adapting its source into this MIT-licensed project requires identifying its provenance and satisfying the applicable license and copyright requirements.
 
@@ -64,11 +66,16 @@ Keep dated research, release plans, provenance and validation records as records
 Before opening a PR, run:
 
 ```bash
+pnpm run typecheck
+pnpm run lint
+pnpm run format:check
 pnpm test
+pnpm run test:tools
 pnpm run build
+pnpm run test:e2e
 ```
 
-For app changes, also check the affected behavior in the browser. Use `pnpm run test:watch` while developing, or `pnpm run test:coverage` for a coverage report.
+For app changes, also check the affected behavior in the browser (use `pnpm run test:e2e:cli` for CLI/build/tool E2E checks only, or `pnpm run test:e2e:browser` for browser E2E checks). Use `pnpm run test:watch` while developing, or `pnpm run test:coverage` for a coverage report.
 
 For rendering or scheduling changes, extract the game data first, then run:
 
@@ -77,7 +84,7 @@ pnpm test
 pnpm run test:golden
 ```
 
-**CI has no game data.** It runs the test suite and build, but skips data-dependent gag, faithfulness, and rendering checks. A green CI run therefore doesn't establish fidelity to the original. Run those checks locally with data present; `test:golden` also skips when data is absent.
+**CI has no game data.** It runs `typecheck`, `lint`, `format:check`, `test`, `test:tools`, `build`, and `test:e2e:cli`, while skipping data-dependent gag, faithfulness, and rendering checks. A green CI run therefore doesn't establish fidelity to the original. Run those checks locally with data present; `test:golden` also skips when data is absent.
 
 Only run `pnpm run test:golden:update` after visually reviewing an intentional rendering change. To run just the comparison with the original program, use `pnpm run test:faithful`. Regenerating its reference recordings requires a patched DOSBox-X build; see the [oracle methodology](tools/faithfulness-oracle/METHODOLOGY.md). If a change makes the port differ from the original on purpose, add it to [accepted differences](docs/accepted-deviations.md).
 

@@ -1,7 +1,6 @@
 // Values are source-pixel radii or unitless gains. No game state belongs here.
 import {
     PRESET_KEY,
-    crtLimits,
     crtPresets,
     sanitizeCrtSettings,
     type CrtNumericKey,
@@ -12,7 +11,6 @@ import {
 
 export {
     PRESET_KEY,
-    crtLimits as limits,
     crtPresets as presets,
     sanitizeCrtSettings as sanitizeSettings,
     type CrtNumericKey,

@@ -326,6 +326,21 @@ describe('tv-cabinet', () => {
         browserPlayback.setPaused(true);
         expect(document.getElementById('jc-pause-overlay')).toBeNull();
 
+        // Post-destroy imperative handle calls are no-ops
+        const onTvTabChange = vi.fn();
+        const { cabinet: cab2, preferences: pref2, uiState: ui2 } = mountCabinet({ onTvTabChange });
+        cab2.destroy();
+        onTvTabChange.mockClear();
+        pref2.set(TV_TAB_SETTING_KEY, 'shown');
+        cab2.dismissTvTab();
+        cab2.togglePause();
+        cab2.setCabinetInert(true);
+        cab2.screenMessage('ignored');
+        cab2.render({ playbackRate: 4, paused: true });
+        expect(onTvTabChange).not.toHaveBeenCalled();
+        expect(pref2.get(TV_TAB_SETTING_KEY)).toBe('shown');
+        expect(ui2.getState().tvTab).toBe('shown');
+
         // Idempotent second destroy
         expect(() => cabinet.destroy()).not.toThrow();
     });

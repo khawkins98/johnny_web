@@ -227,6 +227,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
         // Pause so short synthetic gags stay on the initial Day 1 queue while testing visits
         await browser.press('Space');
+        await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
         const initialDay = await browser.eval<string>(`document.querySelector('#jc-log-day')?.textContent ?? ''`);
         expect(initialDay).toBe('Day 1 of 11');
 

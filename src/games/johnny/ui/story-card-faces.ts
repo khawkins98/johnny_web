@@ -19,7 +19,7 @@ export const CARD_HEIGHT = 480;
 
 // Beachcomber paper/ink for card furniture. Picture windows and the original
 // fallback pixel illustrations keep their own island colours.
-export const PALETTE = Object.freeze({
+const PALETTE = Object.freeze({
     paper: '#fff9dc',
     paperShade: '#a9c9b7',
     brown: '#22553b',
@@ -32,7 +32,7 @@ export const PALETTE = Object.freeze({
     cream: '#fffbe2',
 });
 const P = PALETTE;
-export const CARD_FONT = "'Trebuchet MS', Arial, sans-serif";
+const CARD_FONT = "'Trebuchet MS', Arial, sans-serif";
 
 // How long (in game ticks) to search a gag for a good frame. 20 ms ticks, so
 // 750 ticks is 15 s of game time.
@@ -309,7 +309,7 @@ const STORE = 'faces';
 const NONE = 'none';
 
 /** A tiny IndexedDB key/value store. Every failure degrades to "not cached". */
-export function createFaceStore(): FaceStore {
+function createFaceStore(): FaceStore {
     let opening: Promise<IDBDatabase | null> | null = null;
     const open = (): Promise<IDBDatabase | null> => {
         if (typeof indexedDB === 'undefined') return Promise.resolve(null);

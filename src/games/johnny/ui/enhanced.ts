@@ -128,7 +128,7 @@ export function setupEnhancedUI({
         const band = TIDE_BANDS.find(
             (b) => b.id === (status?.band || bandForPhase(status?.tidePhase as number | null | undefined)?.id),
         );
-        const current = Math.min(status?.total || 1, (status?.current ?? -1) + (status?.preview ? 0 : 1));
+        const current = status?.total ? Math.max(0, Math.min(status.total, status.current ?? 0)) : 0;
         const muted = preferences.get('jc-sound') === 'off';
         const signature = JSON.stringify([
             muted,
@@ -187,8 +187,8 @@ export function setupEnhancedUI({
     }
 
     const handleKeydown = (event: KeyboardEvent): void => {
+        if (destroyed || uiState.getState().activeDialog !== 'none') return;
         shelf.markKeyboardInput();
-        if (uiState.getState().activeDialog !== 'none') return;
         if (event.key === 'Escape' && uiState.getState().fullView) {
             event.preventDefault();
             shelf.setFullView(false);
@@ -207,12 +207,12 @@ export function setupEnhancedUI({
             return;
         }
         if (event.metaKey || event.ctrlKey || event.altKey) return;
-        if (event.key.toLowerCase() === 'h' && !isTextInput(event.target)) {
+        if (event.key.toLowerCase() === 'h' && !event.repeat && !isTextInput(event.target)) {
             event.preventDefault();
             shelf.setHudVisible(!shelf.isHudVisible());
             return;
         }
-        if (event.key.toLowerCase() === 'f' && !isTextInput(event.target)) {
+        if (event.key.toLowerCase() === 'f' && !event.repeat && !isTextInput(event.target)) {
             event.preventDefault();
             shelf.toggleFullView();
             return;
@@ -226,7 +226,7 @@ export function setupEnhancedUI({
         if (isTyping(event.target)) return;
         const p = __DEBUG__.getPresentation();
         const index = Math.max(0, PLAYBACK_RATES.indexOf(p.playbackRate));
-        if (event.code === 'Space' || event.key === ' ') {
+        if ((event.code === 'Space' || event.key === ' ') && !event.repeat) {
             event.preventDefault();
             tvCabinet.togglePause();
         } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

@@ -3,9 +3,9 @@
  *
  * This is a variant of LZW used by the DGDS engine. Key notes:
  *  - Code 256 is the clear/reset signal (not end-of-data).
- *  - Initial freeEntry is 257; after a reset it is set to 256, so the first post-reset
- *    entry occupies slot 256 (the clear code slot). This is non-standard but works with
- *    DGDS data in practice.
+ *  - Initial freeEntry is 257; after a reset, oldCode is cleared so the first
+ *    post-reset literal re-establishes the root before writing codeTable[257]
+ *    (equivalent for valid DGDS streams without exposing a stale oldCode).
  *  - NOTE: The entire decompression loop is wrapped in a try/catch. Any error returns
  *    partial (possibly corrupt) pixel data silently — callers have no way to detect truncation.
  *  - getBits reads across byte boundaries using a running current byte + nextBit cursor.
@@ -15,7 +15,14 @@ interface CodeEntry {
     append: number;
 }
 
-const getBits = (data: DataView, offset: number, numBits: number, current: number, nextBit: number) => {
+const getBits = (
+    data: DataView,
+    offset: number,
+    numBits: number,
+    current: number,
+    nextBit: number,
+    endOffset: number,
+) => {
     let value = 0,
         innerOffset = 0;
     if (numBits === 0) {
@@ -27,7 +34,7 @@ const getBits = (data: DataView, offset: number, numBits: number, current: numbe
         }
         nextBit++;
         if (nextBit > 7) {
-            if (offset + innerOffset >= data.byteLength) {
+            if (offset + innerOffset >= endOffset) {
                 current = 0;
             } else {
                 current = data.getUint8(offset + innerOffset);
@@ -41,6 +48,10 @@ const getBits = (data: DataView, offset: number, numBits: number, current: numbe
 
 export const decompressLZW = (data: DataView, offset: number, length: number): number[] => {
     const pdata: number[] = [];
+    if (offset < 0 || length <= 0 || offset >= data.byteLength) {
+        return pdata;
+    }
+    const endOffset = Math.min(data.byteLength, offset + length);
     const decodeStack: number[] = [];
     const codeTable: CodeEntry[] = [];
     let numBits = 9;
@@ -51,18 +62,25 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
 
     let current = data.getUint8(offset++);
 
-    const { value, innerOffset, c, nb } = getBits(data, offset, numBits, current, nextBit);
-    let oldCode = value;
-    nextBit = nb;
-    current = c;
-    offset += innerOffset;
-    let lastByte = oldCode;
+    const first = getBits(data, offset, numBits, current, nextBit, endOffset);
+    let oldCode = first.value;
+    nextBit = first.nb;
+    current = first.c;
+    offset += first.innerOffset;
+    let lastByte = 0;
 
-    pdata.push(oldCode);
+    if (oldCode === 256) {
+        oldCode = -1;
+    } else if (oldCode > 256) {
+        return pdata;
+    } else {
+        lastByte = oldCode;
+        pdata.push(oldCode);
+    }
 
     try {
-        while (offset < length && offset < data.byteLength) {
-            const { value, innerOffset, c, nb } = getBits(data, offset, numBits, current, nextBit);
+        while (offset < endOffset) {
+            const { value, innerOffset, c, nb } = getBits(data, offset, numBits, current, nextBit, endOffset);
             const newCode = value;
             nextBit = nb;
             current = c;
@@ -71,17 +89,20 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
             if (newCode === 256) {
                 const numBits3 = numBits << 3;
                 const numSkip = numBits3 - ((bitPos - 1) % numBits3) - 1;
-                const { innerOffset, c, nb } = getBits(data, offset, numSkip, current, nextBit);
-                nextBit = nb;
-                current = c;
-                offset += innerOffset;
+                const skipped = getBits(data, offset, numSkip, current, nextBit, endOffset);
+                nextBit = skipped.nb;
+                current = skipped.c;
+                offset += skipped.innerOffset;
                 numBits = 9;
-                freeEntry = 256;
+                freeEntry = 257;
+                codeTable.length = 0;
+                oldCode = -1;
+                lastByte = 0;
                 bitPos = 0;
             } else {
                 let code = newCode;
                 if (code >= freeEntry) {
-                    if (stackIndex >= 4096) {
+                    if (code > freeEntry || oldCode < 0 || stackIndex >= 4096) {
                         break;
                     }
                     decodeStack[stackIndex] = lastByte;
@@ -89,13 +110,20 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
                     code = oldCode;
                 }
                 while (code >= 256) {
+                    if (code > 4095 || stackIndex >= 4096) {
+                        break;
+                    }
                     const entry = codeTable[code];
-                    if (code > 4095 || !entry) {
+                    if (!entry) {
                         break;
                     }
                     decodeStack[stackIndex] = entry.append;
                     stackIndex++;
                     code = entry.prefix;
+                }
+                if (code >= 256 || code < 0 || stackIndex >= 4096) {
+                    stackIndex = 0;
+                    break;
                 }
                 decodeStack[stackIndex] = code;
                 stackIndex++;
@@ -104,7 +132,7 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
                     stackIndex--;
                     pdata.push(decodeStack[stackIndex]!);
                 }
-                if (freeEntry < 4096) {
+                if (oldCode >= 0 && freeEntry < 4096) {
                     codeTable[freeEntry] = {
                         prefix: oldCode,
                         append: lastByte,

@@ -61,7 +61,7 @@ export interface SoundFxSource {
     play: () => void;
     stop: () => void;
     load: (index: number, callback?: () => void) => void;
-    connect: () => void;
+    connect: (targetBufferSource?: AudioBufferSourceLike | null) => void;
 }
 
 export interface BrowserAudioManager {
@@ -132,17 +132,20 @@ const getSoundFxSource = (
             const bufferSource = context.createBufferSource();
             source.bufferSource = bufferSource;
             bufferSource.onended = () => {
-                source.isPlaying = false;
+                if (source.bufferSource === bufferSource) {
+                    source.isPlaying = false;
+                }
             };
 
             const cacheKey = `${archive}:${index}`;
             const cached = samplesSourceCache.get(cacheKey);
             if (cached) {
                 bufferSource.buffer = cached;
-                source.connect();
+                source.connect(bufferSource);
                 callback?.();
             } else {
                 const loadFromBuffer = (fileBuffer: ArrayBuffer) => {
+                    if (source.bufferSource !== bufferSource) return;
                     if (sampleOffset < 0 || sampleOffset + 8 > fileBuffer.byteLength) {
                         browserLogger.error(
                             new RangeError(
@@ -169,12 +172,13 @@ const getSoundFxSource = (
                             buffer,
                             (decodeBuffer) => {
                                 if (!samplesSourceCache.has(cacheKey)) {
-                                    if (!bufferSource.buffer) {
-                                        bufferSource.buffer = decodeBuffer;
-                                        samplesSourceCache.set(cacheKey, decodeBuffer);
-                                        source.connect();
-                                        callback?.();
-                                    }
+                                    samplesSourceCache.set(cacheKey, decodeBuffer);
+                                }
+                                if (source.bufferSource !== bufferSource) return;
+                                if (!bufferSource.buffer) {
+                                    bufferSource.buffer = decodeBuffer;
+                                    source.connect(bufferSource);
+                                    callback?.();
                                 }
                             },
                             (err) => {
@@ -199,8 +203,8 @@ const getSoundFxSource = (
                 }
             }
         },
-        connect: () => {
-            source.bufferSource?.connect(source.gainNode);
+        connect: (targetBufferSource: AudioBufferSourceLike | null = source.bufferSource) => {
+            targetBufferSource?.connect(source.gainNode);
             source.gainNode.gain.setValueAtTime(source.volume, context.currentTime + 1);
             source.gainNode.connect(source.lowPassFilter);
             source.lowPassFilter.connect(output);

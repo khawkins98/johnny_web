@@ -145,6 +145,14 @@ export function createTimelineDialog({
     let homeScroll = 0;
     let stepperRoot: HTMLElement | null = null;
     let faceQueue: CardFaceQueue | null = null;
+    const activeObservers = new Set<{ disconnect: () => void }>();
+
+    const disconnectObservers = (): void => {
+        for (const observer of activeObservers) {
+            observer.disconnect();
+        }
+        activeObservers.clear();
+    };
 
     // Controls carry a data-focus key so focus survives the redraws that live updates cause.
     const focusKey = (...keys: Array<string | null | undefined>): void => {
@@ -185,6 +193,7 @@ export function createTimelineDialog({
         }
         isOpen = false;
         about.open = false;
+        disconnectObservers();
         sceneOutline.cancelPreview();
         overlay.style.display = 'none';
         overlay.setAttribute('aria-hidden', 'true');
@@ -193,7 +202,7 @@ export function createTimelineDialog({
         const focusTarget = previousFocus;
         previousFocus = null;
         const activeDialog = uiState.getState().activeDialog;
-        if (activeDialog === 'timeline' || activeDialog === 'none') {
+        if (!destroyed && (activeDialog === 'timeline' || activeDialog === 'none')) {
             focusTarget?.focus?.();
         }
         if (activeDialog === 'timeline') {
@@ -312,6 +321,7 @@ export function createTimelineDialog({
     };
 
     const renderEmpty = (message: string): void => {
+        disconnectObservers();
         sceneOutline.resetSelection();
         title.textContent = 'How it works';
         modal.classList.remove('is-map-home');
@@ -354,6 +364,7 @@ export function createTimelineDialog({
             conditions: clockText.replace(/^Playing day \d+ · /, '').replace(/^./, (c) => c.toUpperCase()),
             gagName,
             faces: faceQueue,
+            onObserver: (observer) => activeObservers.add(observer),
             onStep: (patch, from = null) => {
                 const before = currentStep.level;
                 const nextLevel = (patch.level as 'home' | 'detail' | undefined) ?? before;
@@ -436,6 +447,7 @@ export function createTimelineDialog({
             return;
         }
         const oldScrollTop = modal.scrollTop;
+        disconnectObservers();
         sceneOutline.cancelPreview();
         body.replaceChildren();
         links.replaceChildren();
@@ -552,6 +564,7 @@ export function createTimelineDialog({
         if (destroyed) return;
         destroyed = true;
         close();
+        disconnectObservers();
         hideCog();
         unsubscribeActiveDialog();
         if (typeof unsubscribeStatus === 'function') unsubscribeStatus();

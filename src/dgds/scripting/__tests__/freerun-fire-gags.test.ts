@@ -33,7 +33,7 @@ const FIRE_TAG = 44;
 const FIRE_RETRY_TAGS = new Set([36, 38, 40, 51, 142, 80, 81]);
 const MAX_TICKS = 5000;
 
-// The same LCG render-goldens.mjs / drive-gag.mjs use, so seeds are comparable.
+// The same LCG render-goldens.ts / drive-gag.ts use, so seeds are comparable.
 const seededRandom = (seed: number) => {
     let s = seed >>> 0;
     return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0), s / 0x100000000);

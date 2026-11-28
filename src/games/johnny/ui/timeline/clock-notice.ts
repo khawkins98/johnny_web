@@ -113,10 +113,11 @@ export function createClockNotice({
     let mapToResume: MapResumeState | null = null;
     // Go back was pressed before the interrupted gag is running again: open once it is.
     let reopenWhenPlaying = false;
+    let reopenToken = 0;
     let temporaryStatus: TimelineStatus | null = null;
 
-    const reopenMap = (): void => {
-        if (destroyed) return;
+    const reopenMap = (token = reopenToken): void => {
+        if (destroyed || token !== reopenToken) return;
         reopenWhenPlaying = false;
         const resume = mapToResume;
         onReturnToMap?.(resume);
@@ -150,7 +151,11 @@ export function createClockNotice({
         if (temporaryStatus?.band && !status?.band) visitFromTimeline = false;
         // A whole visit is running: that came from the Log, whatever was picked before it.
         if (status?.band && !status.preview) visitFromTimeline = false;
-        if (reopenWhenPlaying && status?.active && !status.band) queueMicrotask(reopenMap);
+        if (reopenWhenPlaying && status?.active && !status.band) {
+            reopenWhenPlaying = false;
+            const token = reopenToken;
+            queueMicrotask(() => reopenMap(token));
+        }
         temporaryStatus = status;
         clockNotice.hidden = !status?.band;
         const band = bandById(status?.band);
@@ -176,16 +181,19 @@ export function createClockNotice({
 
     const markVisit = (resume: MapResumeState | null): void => {
         if (destroyed) return;
+        reopenToken++;
         visitFromTimeline = true;
         mapToResume = resume;
     };
 
     const markChildVisit = (): void => {
         if (destroyed) return;
+        reopenToken++;
         visitFromTimeline = true;
     };
 
     const clearResume = (): void => {
+        reopenToken++;
         mapToResume = null;
         reopenWhenPlaying = false;
     };
@@ -193,6 +201,7 @@ export function createClockNotice({
     const destroy = (): void => {
         if (destroyed) return;
         destroyed = true;
+        reopenToken++;
         reopenWhenPlaying = false;
         visitFromTimeline = false;
         mapToResume = null;

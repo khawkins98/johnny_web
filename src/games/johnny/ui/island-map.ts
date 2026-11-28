@@ -72,6 +72,7 @@ export interface IslandMapOptions {
     onStartDay?: ((scene: DescribedGag) => boolean | void) | null;
     onPlay?: ((gag: GagFactsResult<GagRef>, day: number) => boolean | void) | null;
     toolbar?: HTMLElement | null;
+    onObserver?: ((observer: { disconnect: () => void }) => void) | null;
     conditions?: string;
 }
 
@@ -94,6 +95,7 @@ export function renderIslandMap(
         onStartDay = null,
         onPlay = null,
         toolbar = null,
+        onObserver = null,
         conditions = '',
     }: IslandMapOptions,
 ): HTMLDivElement {
@@ -240,7 +242,11 @@ export function renderIslandMap(
     const checkOverflow = (): void => {
         hint.hidden = scroller.scrollWidth <= scroller.clientWidth + 1;
     };
-    if (typeof ResizeObserver === 'function') new ResizeObserver(checkOverflow).observe(scroller);
+    if (typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(checkOverflow);
+        observer.observe(scroller);
+        onObserver?.(observer);
+    }
     queueMicrotask(checkOverflow);
 
     // The diary. With nothing picked it is today's page: where Johnny is, and the visit as a

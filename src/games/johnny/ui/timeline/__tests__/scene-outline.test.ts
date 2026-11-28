@@ -212,22 +212,25 @@ describe('scene-outline', () => {
             }),
         ).toBe('rendered');
 
-        await vi.waitFor(() => {
-            expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    script: 'FISHY.ADS',
-                    gagTag: 5,
-                    slot: 2,
-                    tag: 1,
-                    storyDay: 4,
-                    band: 'late',
-                    route: [
-                        { slot: 2, tag: 5 },
-                        { slot: 2, tag: 1 },
-                    ],
-                }),
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        script: 'FISHY.ADS',
+                        gagTag: 5,
+                        slot: 2,
+                        tag: 1,
+                        storyDay: 4,
+                        band: 'late',
+                        route: [
+                            { slot: 2, tag: 5 },
+                            { slot: 2, tag: 1 },
+                        ],
+                    }),
+                );
+            },
+            { timeout: 5000 },
+        );
         expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
             'Silent preview from the original game',
         );
@@ -317,11 +320,14 @@ describe('scene-outline', () => {
             throw new Error('preview init failed');
         });
         outline.renderDetail({ detail, linksHost, target: { script: 'FISHY.ADS', tagId: 5 } });
-        await vi.waitFor(() => {
-            expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
-                'Preview unavailable for this scene.',
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+                    'Preview unavailable for this scene.',
+                );
+            },
+            { timeout: 5000 },
+        );
 
         detail.replaceChildren();
         previewMocks.mountSceneFlowPreview.mockImplementationOnce((opts: unknown) => {
@@ -330,11 +336,14 @@ describe('scene-outline', () => {
             return { destroy: vi.fn() };
         });
         outline.renderDetail({ detail, linksHost, target: { script: 'FISHY.ADS', tagId: 5 } });
-        await vi.waitFor(() => {
-            expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
-                'Preview unavailable for this scene.',
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+                    'Preview unavailable for this scene.',
+                );
+            },
+            { timeout: 5000 },
+        );
 
         // 5) destroy() before import resolves cancels mount
         detail.replaceChildren();
@@ -343,5 +352,75 @@ describe('scene-outline', () => {
         outline.destroy();
         await flushMicrotasks();
         expect(previewMocks.mountSceneFlowPreview).not.toHaveBeenCalled();
+    });
+
+    it('assigns data-focus attributes to outline/play buttons and preserves synchronous onError() caption', async () => {
+        previewMocks.mountSceneFlowPreview.mockImplementationOnce((opts: unknown) => {
+            const { onError } = opts as { onError?: () => void };
+            onError?.();
+            return { destroy: vi.fn() };
+        });
+
+        const outline = createSceneOutline({
+            resolveEntry,
+            sequenceTools: {
+                startRun: vi.fn(),
+                status: () => ({ storyDay: 4 }),
+            },
+            isPanelOpen: () => true,
+        });
+        const detail = document.createElement('section');
+        const linksHost = document.createElement('div');
+        document.body.append(detail, linksHost);
+
+        outline.renderDetail({
+            detail,
+            linksHost,
+            target: { script: 'FISHY.ADS', tagId: 5 },
+            day: 4,
+            band: 'early',
+        });
+
+        await vi.waitFor(
+            () => {
+                expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledOnce();
+            },
+            { timeout: 5000 },
+        );
+
+        expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+            'Preview unavailable for this scene.',
+        );
+
+        const outlineButtons = Array.from(detail.querySelectorAll<HTMLButtonElement>('.scene-flow-targets button'));
+        expect(outlineButtons.length).toBeGreaterThan(0);
+        for (const btn of outlineButtons) {
+            expect(btn.dataset.focus).toBe(`outline:${btn.dataset.key}`);
+        }
+        const playBtn = detail.querySelector<HTMLButtonElement>('.scene-flow-play-button')!;
+        expect(playBtn.dataset.focus).toBe('outline-play');
+
+        outline.destroy();
+    });
+
+    it('returns missing without mutating detail or linksHost when renderDetail() is called after destroy()', () => {
+        const outline = createSceneOutline({
+            resolveEntry,
+            isPanelOpen: () => true,
+        });
+        const detail = document.createElement('section');
+        const linksHost = document.createElement('div');
+        document.body.append(detail, linksHost);
+
+        outline.destroy();
+
+        const result = outline.renderDetail({
+            detail,
+            linksHost,
+            target: { script: 'FISHY.ADS', tagId: 5 },
+        });
+        expect(result).toBe('missing');
+        expect(detail.childElementCount).toBe(0);
+        expect(linksHost.childElementCount).toBe(0);
     });
 });

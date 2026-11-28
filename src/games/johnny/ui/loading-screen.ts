@@ -21,8 +21,8 @@ import labels from './island-art/labels.png';
 import title from './island-art/title.png';
 import type { JohnnyUIState } from '../state/ui-events.ts';
 
-export const LOADING_ART: readonly string[] = Object.freeze([cabinet, shelf, objects, labels, title]);
-export const MAX_WAIT_MS = 10000;
+const LOADING_ART: readonly string[] = Object.freeze([cabinet, shelf, objects, labels, title]);
+const MAX_WAIT_MS = 10000;
 const FADE_MS = 260;
 
 const decode = (url: string): Promise<void> =>

@@ -16,12 +16,14 @@ The seed begins at file offset `0x19ae2` in `SCRANTIC.SCR`:
 
 The first result is `table[55] + table[24] = 0xea0b`, with 16-bit wraparound.
 
-`src/dgds/scripting/faithful-rng.mjs` exposes:
+`src/dgds/scripting/faithful-rng.ts` exposes:
 
 - `extractFaithfulSeed()` to read the indexes and table
-- `nextWord()` to return the next unsigned 16-bit value
-- `random()` for a `Math.random`-shaped value
-- `pick(total)` for the original game's weighted-choice formula
+- `createFaithfulRng()` / `faithfulRandomFromArchive()` returning a `FaithfulRng` with:
+  - `nextWord()` to return the next unsigned 16-bit value
+  - `random()` for a `Math.random`-shaped value
+  - `modulo()`, `bit()`, and `weightedBucket()` for unsigned host mappings
+  - `pick(total)` for the original game's weighted-choice formula
 
 ## Where the stream is used
 
@@ -90,7 +92,7 @@ Other apparent randomness stays on the browser's cosmetic random source:
 | --- | --- |
 | Ambient motion | Their draws are interleaved according to wall-clock timing. |
 | Per-runtime fallback ocean choice | Johnny's host supplies its confirmed shared-stream ocean choice; the generic DGDS fallback remains cosmetic. |
-| Clouds | The model is the original's (`clouds.mjs`, `FUN_1010_0a38`), but the bake also draws shoreline sparkles (`FUN_1010_04a2`) and off-screen cloud refills (`FUN_1010_0b67`) that the browser does not model, so clouds stay off the shared stream. |
+| Clouds | The model is the original's (`clouds.ts`, `FUN_1010_0a38`), but the bake also draws shoreline sparkles (`FUN_1010_04a2`) and off-screen cloud refills (`FUN_1010_0b67`) that the browser does not model, so clouds stay off the shared stream. |
 
 Keeping these separate makes the experimental path deterministic, but it also means its choices do not line up with a live original-program session. Add `?faithfulRng=on` to enable it; the default remains `Math.random`.
 
@@ -106,7 +108,7 @@ node tools/faithfulness-oracle/rng-consumer-report.mjs scratchpad/capture/trace.
 
 `rng-consumer-evidence.json` is the non-proprietary derived record from one normal boot. It observed 47,942 draws before the first director call, in an interactive session.
 
-`src/dgds/scripting/__tests__/faithful-rng.test.mjs` keeps the first 64 traced words as a compact CI check. It can also record each JavaScript draw as an ordinal, call-site label, and raw word for comparison with emulator traces. `faithful-story.test.mjs` confirms that sampled story streams complete, including the fishing return path.
+`src/dgds/scripting/__tests__/faithful-rng.test.ts` keeps the first 64 traced words as a compact CI check. It can also record each JavaScript draw as an ordinal, call-site label, and raw word for comparison with emulator traces. `faithful-story.test.ts` confirms that sampled story streams complete, including the fishing return path.
 
 ## Limit of exact replay
 

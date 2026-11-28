@@ -5,23 +5,47 @@ interface FakeIdbHarness {
     events: string[];
     storeData: Map<string, ArrayBuffer | ArrayBufferView>;
     closeCalls: number[];
+    handles: Map<number, FakeDbHandle>;
+    lastTx: FakeTransaction | null;
+    deferTxCompletion: boolean;
     install: () => void;
+}
+
+interface FakeTransaction {
+    error: Error | null;
+    oncomplete?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    objectStore: () => {
+        put: (value: ArrayBuffer | ArrayBufferView, key: string) => FakeRequest<void>;
+        get: (key: string) => FakeRequest<ArrayBuffer | undefined>;
+    };
+}
+
+interface FakeRequest<T> {
+    result: T;
+    error: Error | null;
+    onsuccess?: () => void;
+    onerror?: () => void;
+    onblocked?: () => void;
+    onupgradeneeded?: (e: { target: { result: unknown } }) => void;
+}
+
+interface FakeDbHandle {
+    objectStoreNames: { contains: () => boolean };
+    createObjectStore: ReturnType<typeof vi.fn>;
+    onclose: ((ev: Event) => void) | null;
+    onversionchange: ((ev: Event) => void) | null;
+    close: () => void;
+    transaction: () => FakeTransaction;
 }
 
 const createFakeIndexedDB = (): FakeIdbHarness => {
     const events: string[] = [];
     const storeData = new Map<string, ArrayBuffer | ArrayBufferView>();
     const closeCalls: number[] = [];
+    const handles = new Map<number, FakeDbHandle>();
     let handleCounter = 0;
-
-    interface FakeRequest<T> {
-        result: T;
-        error: Error | null;
-        onsuccess?: () => void;
-        onerror?: () => void;
-        onblocked?: () => void;
-        onupgradeneeded?: (e: { target: { result: unknown } }) => void;
-    }
 
     const makeRequest = <T>(run: (req: FakeRequest<T>) => void) => {
         const req: FakeRequest<T> = {
@@ -32,34 +56,51 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
         return req;
     };
 
-    const fakeDb = (id: number) => ({
-        objectStoreNames: { contains: () => true },
-        createObjectStore: vi.fn(),
-        close: () => {
-            closeCalls.push(id);
-            events.push(`close:${id}`);
-        },
-        transaction: () => ({
-            objectStore: () => ({
-                put: (value: ArrayBuffer | ArrayBufferView, key: string) =>
-                    makeRequest<void>((req) => {
-                        storeData.set(key, value);
-                        req.onsuccess?.();
-                    }),
-                get: (key: string) =>
-                    makeRequest<ArrayBuffer | undefined>((req) => {
-                        req.result = storeData.get(key) as ArrayBuffer | undefined;
-                        req.onsuccess?.();
-                    }),
-            }),
-        }),
-    });
-
-    return {
+    const harness: FakeIdbHarness = {
         events,
         storeData,
         closeCalls,
+        handles,
+        lastTx: null,
+        deferTxCompletion: false,
         install() {
+            const fakeDb = (id: number): FakeDbHandle => {
+                const db: FakeDbHandle = {
+                    objectStoreNames: { contains: () => true },
+                    createObjectStore: vi.fn(),
+                    onclose: null,
+                    onversionchange: null,
+                    close: () => {
+                        closeCalls.push(id);
+                        events.push(`close:${id}`);
+                    },
+                    transaction: () => {
+                        const tx: FakeTransaction = {
+                            error: null,
+                            objectStore: () => ({
+                                put: (value: ArrayBuffer | ArrayBufferView, key: string) =>
+                                    makeRequest<void>((req) => {
+                                        storeData.set(key, value);
+                                        req.onsuccess?.();
+                                        if (!harness.deferTxCompletion) {
+                                            queueMicrotask(() => tx.oncomplete?.());
+                                        }
+                                    }),
+                                get: (key: string) =>
+                                    makeRequest<ArrayBuffer | undefined>((req) => {
+                                        req.result = storeData.get(key) as ArrayBuffer | undefined;
+                                        req.onsuccess?.();
+                                    }),
+                            }),
+                        };
+                        harness.lastTx = tx;
+                        return tx;
+                    },
+                };
+                handles.set(id, db);
+                return db;
+            };
+
             vi.stubGlobal('indexedDB', {
                 deleteDatabase: (name: string) =>
                     makeRequest<undefined>((req) => {
@@ -79,6 +120,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
             });
         },
     };
+    return harness;
 };
 
 describe('bottle idb store', () => {
@@ -121,5 +163,45 @@ describe('bottle idb store', () => {
         expect(harness.events).toEqual([`open:${dbName}:1:1`, 'close:1', `delete:${dbName}`, `open:${dbName}:1:2`]);
         expect(harness.closeCalls).toEqual([1]);
         expect(await loadFile('WORLD.MAP', { dbName })).toBeUndefined();
+    });
+
+    it('waits for tx.oncomplete in saveFile, rejects on tx.onabort/onerror, and evicts dbPromises on close/versionchange', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestDurabilityDB';
+
+        // 1. saveFile does not resolve on putReq.onsuccess alone until tx.oncomplete fires
+        harness.deferTxCompletion = true;
+        let resolved = false;
+        const savePromise = saveFile('DATA.PAK', new Uint8Array([9, 8]).buffer, { dbName }).then(() => {
+            resolved = true;
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(resolved).toBe(false);
+        harness.lastTx!.oncomplete?.();
+        await savePromise;
+        expect(resolved).toBe(true);
+
+        // 2. tx.onabort rejects saveFile cleanly
+        const abortPromise = saveFile('ABORT.PAK', new Uint8Array([1]).buffer, { dbName });
+        await Promise.resolve();
+        await Promise.resolve();
+        harness.lastTx!.error = new Error('Transaction aborted');
+        harness.lastTx!.onabort?.();
+        await expect(abortPromise).rejects.toThrow('Transaction aborted');
+
+        // 3. db.onclose and db.onversionchange evict stale cached db handle
+        const firstHandle = harness.handles.get(1)!;
+        firstHandle.onclose?.(new Event('close'));
+        const secondDb = await getDB({ dbName });
+        expect(secondDb).toBe(harness.handles.get(2));
+
+        const secondHandle = harness.handles.get(2)!;
+        secondHandle.onversionchange?.(new Event('versionchange'));
+        expect(harness.closeCalls).toContain(2);
+        const thirdDb = await getDB({ dbName });
+        expect(thirdDb).toBe(harness.handles.get(3));
     });
 });

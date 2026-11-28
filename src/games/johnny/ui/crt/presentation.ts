@@ -267,6 +267,7 @@ export function createCrtPresentation({
     window.addEventListener('pageshow', resume);
     return {
         update(nextEnabled, nextSettings) {
+            if (disposed) return;
             const changedModel = settings?.model !== nextSettings.model;
             settings = nextSettings;
             shown = null;
@@ -298,7 +299,7 @@ export function createCrtPresentation({
         },
         /** Ask for even GPU resampling while no CRT look is on; the sizing code decides when it helps. */
         setResample(next) {
-            if (resample === !!next) return;
+            if (disposed || resample === !!next) return;
             resample = !!next;
             shown = null;
             if (enabled || !settings) return;

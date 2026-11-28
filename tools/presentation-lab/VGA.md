@@ -46,7 +46,7 @@ Tuning is stored in `jc-lab-vga-v1`, separately from creative CRT presets, and i
 
 ## Actual upstream shader
 
-The [shared CRT-Lottes file](../../src/games/johnny/ui/crt/vendor/crt-lottes.glsl) is unmodified. Git blob SHA1: `dc0647d62124721671df08d30300e9be34491982`, verified against the pinned upstream file. The shared `src/games/johnny/ui/crt/lottes.mjs` supplies the fragment/parameter defines and upstream uniform defaults; its `shader-renderer.mjs` supplies browser vertex/texture/output plumbing. See [source provenance and public-domain declaration](vendor/README.md).
+The [shared CRT-Lottes file](../../src/games/johnny/ui/crt/vendor/crt-lottes.glsl) is unmodified. Git blob SHA1: `dc0647d62124721671df08d30300e9be34491982`, verified against the pinned upstream file. The shared `src/games/johnny/ui/crt/lottes.ts` supplies the fragment/parameter defines and upstream uniform defaults; its `shader-renderer.ts` supplies browser vertex/texture/output plumbing. See [source provenance and public-domain declaration](vendor/README.md).
 
 The upstream mask and bloom can be changed in the reference controls or reset. The source retains its own gamma, beam, warp and mask algorithms. It does not receive our VGA footprint integration or unresolved-mask suppression. Thus low-density aliasing/brightness differences are part of the comparison, not proof that either is a measured monitor reproduction.
 

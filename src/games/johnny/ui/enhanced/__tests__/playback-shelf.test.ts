@@ -223,10 +223,77 @@ describe('playback-shelf', () => {
 
         // Subsequent events/timers do nothing
         window.dispatchEvent(new WheelEvent('wheel', { deltaY: 60 }));
+        document.dispatchEvent(new Event('pointermove'));
         document.dispatchEvent(new Event('pointerdown'));
         vi.advanceTimersByTime(2000);
         expect(onRefreshLayout).not.toHaveBeenCalled();
 
+        // Post-destroy imperative handle calls are no-ops
+        shelf.setHudVisible(true);
+        shelf.setShelfReceded(true);
+        shelf.setShelfPeek(true);
+        shelf.toggleShelf();
+        shelf.setFullView(true);
+        shelf.toggleFullView();
+        shelf.syncRestoreBar();
+        shelf.updateLogButtonState(true, true);
+        shelf.focusLogButton();
+        shelf.focusShelfHandle();
+        shelf.cycleSpeed();
+        shelf.announce('after destroy');
+        shelf.renderStatus({ day: 5, bandLabel: 'Night', playbackRate: 4, muted: true });
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(onRefreshLayout).not.toHaveBeenCalled();
+
         expect(() => shelf.destroy()).not.toThrow();
+    });
+
+    it('suppresses stationary-pointer pointerenter after collapse/recede until a genuine pointermove, and removes pointermove listener on destroy', () => {
+        vi.useFakeTimers();
+        const removeDocSpy = vi.spyOn(document, 'removeEventListener');
+        const { hud, shelf } = mountShelf();
+        const deck = document.getElementById('jc-deck')!;
+        const handle = document.getElementById('jc-shelf-handle')!;
+        const peeking = () => hud.classList.contains('is-shelf-peeking');
+
+        // Transitioning shown -> receded suppresses transition hit-test pointerenter without pointermove
+        shelf.setShelfReceded(true);
+        pointer('pointerenter', deck, 'mouse');
+        expect(peeking()).toBe(false);
+
+        // Touch pointermove does not clear suppression
+        pointer('pointermove', document, 'touch');
+        pointer('pointerenter', deck, 'mouse');
+        expect(peeking()).toBe(false);
+
+        // Genuine mouse pointermove followed by pointerenter re-opens the shelf
+        pointer('pointermove', document, 'mouse');
+        pointer('pointerenter', deck, 'mouse');
+        expect(peeking()).toBe(true);
+
+        // Explicit collapse resets pointerOnShelf and suppresses immediate pointerenter until pointermove
+        shelf.setShelfPeek(false, { moveFocus: false });
+        expect(peeking()).toBe(false);
+        pointer('pointerenter', deck, 'mouse');
+        expect(peeking()).toBe(false);
+        pointer('pointerleave', deck, 'mouse');
+        expect(peeking()).toBe(false);
+
+        // Wheel-raised shelf still lets upward wheel close because suppressed pointerenter did not set pointerOnShelf
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 60 }));
+        expect(peeking()).toBe(true);
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: -60 }));
+        expect(peeking()).toBe(false);
+
+        // One-step pointermove directly onto a shelf zone element clears suppression and opens peek
+        pointer('pointerenter', handle, 'mouse');
+        expect(peeking()).toBe(false);
+        pointer('pointermove', handle, 'mouse');
+        expect(peeking()).toBe(true);
+
+        shelf.destroy();
+        expect(removeDocSpy).toHaveBeenCalledWith('pointermove', expect.any(Function), true);
     });
 });

@@ -125,6 +125,7 @@ export function createPlaybackShelf({
     let shelfPeeking = false;
     let peekPinned = false;
     let pointerOnShelf = false;
+    let suppressPointerEnterUntilMove = false;
     let peekTimer: ReturnType<typeof setTimeout> | undefined;
     let keyboardInput = false;
     let lastPointerType = '';
@@ -147,6 +148,7 @@ export function createPlaybackShelf({
     }
 
     const syncRestoreBar = (): void => {
+        if (destroyed) return;
         restoreBar.hidden = restore.hidden = hudVisible || !isTvTabVisible();
     };
 
@@ -192,7 +194,10 @@ export function createPlaybackShelf({
     button('jc-deck-timeline', 'Timeline', 'book', () => onOpenTimeline?.());
     button('jc-deck-picture', 'Picture', 'picture', () => onOpenPicture?.());
     button('jc-deck-options', 'Options', 'options', () => onOpenOptions?.());
-    const toggleFullView = (): void => setFullView(!uiState.getState().fullView);
+    const toggleFullView = (): void => {
+        if (destroyed) return;
+        setFullView(!uiState.getState().fullView);
+    };
     button('jc-deck-fullscreen', 'Full view', 'full', toggleFullView);
 
     const logButton = button('jc-deck-log', 'Log', 'rail', () => onToggleLog());
@@ -210,6 +215,7 @@ export function createPlaybackShelf({
     }
 
     function setFullView(value: boolean): void {
+        if (destroyed) return;
         uiState.setFullView(value);
     }
 
@@ -225,11 +231,19 @@ export function createPlaybackShelf({
     const keyboardFocusOnShelf = (): boolean => keyboardInput && onShelf(document.activeElement);
 
     function setShelfPeek(value: boolean, { moveFocus = true }: { moveFocus?: boolean } = {}): void {
+        if (destroyed) return;
         clearTimeout(peekTimer);
         const next = Boolean(value && shelfReceded && hudVisible);
         if (!next) peekPinned = false;
         if (next === shelfPeeking) return;
         shelfPeeking = next;
+        if (next) {
+            suppressPointerEnterUntilMove = false;
+        } else {
+            pointerOnShelf = false;
+            // Collapsing slides the shelf under any stationary pointer; ignore hit-test pointerenter until it moves.
+            suppressPointerEnterUntilMove = true;
+        }
         hud.classList.toggle('is-shelf-peeking', next);
         shelfHandle.setAttribute('aria-expanded', String(next));
         // A tucked control must not keep focus where it cannot be seen.
@@ -247,11 +261,18 @@ export function createPlaybackShelf({
     };
 
     function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
+        if (destroyed) return;
+        const wasReceded = shelfReceded;
         const hadFocus = onShelf(document.activeElement);
         shelfReceded = Boolean(value);
         if (persist) preferences.set(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
         setShelfPeek(false, { moveFocus: false });
         pointerOnShelf = false;
+        if (shelfReceded && !wasReceded) {
+            suppressPointerEnterUntilMove = true;
+        } else if (!shelfReceded) {
+            suppressPointerEnterUntilMove = false;
+        }
         document.body.classList.toggle('jc-shelf-receded', shelfReceded);
         // While tucked, the tab is only on screen with a raised shelf, where it offers to keep it there.
         if (recede.firstElementChild) {
@@ -265,6 +286,7 @@ export function createPlaybackShelf({
     }
 
     const toggleShelf = (): void => {
+        if (destroyed) return;
         setShelfReceded(!shelfReceded);
         announcementEl.textContent = shelfReceded
             ? 'Shelf tucked away. Point at it, or press B, to bring it back.'
@@ -288,7 +310,7 @@ export function createPlaybackShelf({
 
     const hovers = (event: PointerEvent): boolean => event.pointerType !== 'touch';
     const onShelfEnter = (event: PointerEvent): void => {
-        if (!hovers(event) || !shelfReceded) return;
+        if (!hovers(event) || !shelfReceded || !hudVisible || suppressPointerEnterUntilMove) return;
         pointerOnShelf = true;
         setShelfPeek(true);
     };
@@ -318,9 +340,21 @@ export function createPlaybackShelf({
     deck.addEventListener('focusout', onShelfFocusOut);
     shelfHandle.addEventListener('focusout', onShelfFocusOut);
 
+    const onPointerMove = (event: PointerEvent): void => {
+        if (!hovers(event) || !suppressPointerEnterUntilMove) return;
+        suppressPointerEnterUntilMove = false;
+        // A one-step pointer move onto the shelf fires pointerenter before pointermove; recover peek if now on shelf.
+        if (shelfReceded && hudVisible && !shelfPeeking && onShelf(event.target)) {
+            pointerOnShelf = true;
+            setShelfPeek(true);
+        }
+    };
+    document.addEventListener('pointermove', onPointerMove, true);
+
     const onOutsidePointerDown = (event: PointerEvent): void => {
         keyboardInput = false;
         lastPointerType = event.pointerType || 'mouse';
+        if (hovers(event)) suppressPointerEnterUntilMove = false;
         if (shelfPeeking && !onShelf(event.target)) setShelfPeek(false);
     };
     document.addEventListener('pointerdown', onOutsidePointerDown, true);
@@ -345,12 +379,14 @@ export function createPlaybackShelf({
     const unsubscribeFullView = uiState.on('fullView', applyFullView);
 
     const updateLogButtonState = (expanded: boolean, railOpen: boolean): void => {
+        if (destroyed) return;
         logButton.setAttribute('aria-expanded', String(expanded));
         const stateEl = logButton.querySelector('.jc-control-state');
         if (stateEl) stateEl.textContent = railOpen ? 'CLOSE' : 'OPEN';
     };
 
     function setHudVisible(value: boolean): void {
+        if (destroyed) return;
         if (value && uiState.getState().fullView) {
             uiState.setFullView(false);
             return;
@@ -398,6 +434,7 @@ export function createPlaybackShelf({
         playbackRate: number;
         muted: boolean;
     }): void => {
+        if (destroyed) return;
         stageEl.textContent = `Day ${day}`;
         nameEl.textContent = bandLabel || 'On island time';
         const speedState = speed.querySelector('.jc-control-state');
@@ -423,6 +460,7 @@ export function createPlaybackShelf({
         unsubscribeFullView();
         uiState.setFullView(false);
         clearTimeout(peekTimer);
+        document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerdown', onOutsidePointerDown, true);
         window.removeEventListener('wheel', onShelfWheel);
         for (const part of shelfZone) {
@@ -451,6 +489,7 @@ export function createPlaybackShelf({
         isPeekPinned: () => peekPinned,
         isFocusOnShelf: () => onShelf(document.activeElement),
         markKeyboardInput: () => {
+            if (destroyed) return;
             keyboardInput = true;
         },
         setHudVisible,
@@ -461,10 +500,17 @@ export function createPlaybackShelf({
         toggleFullView,
         syncRestoreBar,
         updateLogButtonState,
-        focusLogButton: () => focusShelf(logButton),
-        focusShelfHandle: () => shelfHandle.focus({ preventScroll: true }),
-        cycleSpeed: () => speed.click(),
+        focusLogButton: () => {
+            if (!destroyed) focusShelf(logButton);
+        },
+        focusShelfHandle: () => {
+            if (!destroyed) shelfHandle.focus({ preventScroll: true });
+        },
+        cycleSpeed: () => {
+            if (!destroyed) speed.click();
+        },
         announce: (message: string) => {
+            if (destroyed) return;
             announcementEl.textContent = message;
         },
         renderStatus,

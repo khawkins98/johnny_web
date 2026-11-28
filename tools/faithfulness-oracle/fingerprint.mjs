@@ -1,9 +1,9 @@
 // fingerprint.mjs
 //
 // Shared "is this scene drawing / what did our engine draw" fingerprint logic,
-// factored out of test/faithfulness-diff.mjs, our-thread-timeline.mjs, and
+// factored out of test/faithfulness-diff.ts, our-thread-timeline.mjs, and
 // coverage-report.mjs (all three drove near-identical copies of this). Consumers:
-//   - test/faithfulness-diff.mjs      -- the CI faithfulness gate
+//   - test/faithfulness-diff.ts      -- the CI faithfulness gate
 //   - tools/faithfulness-oracle/our-thread-timeline.mjs -- per-tick timeline extractor
 //   - tools/faithfulness-oracle/coverage-report.mjs     -- docs/oracle-coverage.md generator
 //
@@ -89,7 +89,7 @@ export const createLiveRecorder = ({ drawnOnly = false } = {}) => {
  *   "sceneIdx:tagId" keys to drop from the fingerprint (vocab/maxConc/actorTicks)
  *   during their OPENING appearance only (until first drop-out), WITHOUT changing
  *   what the engine actually runs. The keys come from
- *   test/faithfulness-refs/establishing-shot-seeds.mjs, which explains why each one is
+ *   test/faithfulness-refs/establishing-shot-seeds.ts, which explains why each one is
  *   listed.
  *   No effect when omitted.
  */

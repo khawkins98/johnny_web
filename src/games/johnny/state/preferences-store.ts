@@ -232,7 +232,7 @@ const HOLIDAY_THEMES: ReadonlySet<HolidayThemePreference> = new Set([
     'new-year',
 ]);
 
-export const UI_SEEDED_PREFERENCES: Readonly<
+const UI_SEEDED_PREFERENCES: Readonly<
     Pick<PreferenceMap, 'jc-scale-mode' | 'jc-clouds' | 'jc-waves' | 'jc-time' | 'jc-shelf' | 'jc-tv-tab'>
 > = Object.freeze({
     'jc-scale-mode': 'auto',
@@ -471,10 +471,27 @@ export function createPreferencesStore(options: PreferencesStoreOptions = {}): P
     const writeRawString = (key: string, serialized: string | null): boolean => {
         const backing = getBacking();
         if (serialized === null) {
-            if (!backing || typeof backing.removeItem !== 'function') {
+            if (!backing) {
                 failedOverlay.set(key, null);
                 fallbackValues.delete(key);
                 return false;
+            }
+            if (typeof backing.removeItem !== 'function') {
+                if (typeof backing.setItem !== 'function') {
+                    failedOverlay.set(key, null);
+                    fallbackValues.delete(key);
+                    return false;
+                }
+                try {
+                    backing.setItem(key, '');
+                    failedOverlay.delete(key);
+                    fallbackValues.delete(key);
+                    return true;
+                } catch {
+                    failedOverlay.set(key, null);
+                    fallbackValues.delete(key);
+                    return false;
+                }
             }
             try {
                 backing.removeItem(key);
@@ -562,7 +579,8 @@ export function createPreferencesStore(options: PreferencesStoreOptions = {}): P
         for (const [key, value] of Object.entries(UI_SEEDED_PREFERENCES) as Array<
             [keyof typeof UI_SEEDED_PREFERENCES, string]
         >) {
-            if (readRawString(key) == null) {
+            const existing = readRawString(key);
+            if (existing == null || existing === '') {
                 writeRawString(key, value);
             }
         }

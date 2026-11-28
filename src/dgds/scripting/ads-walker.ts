@@ -174,7 +174,7 @@ const evalCondition = (ctx: WalkContext, op: AdsCommand): boolean => {
     }
 };
 
-export const evalChain = (ctx: WalkContext, ip: number): { value: boolean; next: number } => {
+const evalChain = (ctx: WalkContext, ip: number): { value: boolean; next: number } => {
     const { script } = ctx.tag;
     let result = false;
     let sticky = false;

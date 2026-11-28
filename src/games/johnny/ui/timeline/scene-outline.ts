@@ -63,7 +63,7 @@ export interface SceneOutlineHandle {
 
 export const isLoaderName = (name: string | undefined): boolean => /^load\b/i.test(name || '');
 
-export function findAdsScene(ads: LoadedAdsResource | null | undefined, tagId: number): AdsScene | undefined {
+function findAdsScene(ads: LoadedAdsResource | null | undefined, tagId: number): AdsScene | undefined {
     return (ads?.scenes || []).find((s) => s.tagId?.id === tagId);
 }
 
@@ -282,6 +282,7 @@ export function createSceneOutline({
                 button.type = 'button';
                 button.className = item.random ? 'scene-flow-pick' : 'scene-flow-target';
                 button.dataset.key = add.key;
+                button.dataset.focus = `outline:${add.key}`;
                 button.textContent = plainName(add.name);
                 button.addEventListener('click', () => select(add.key));
                 targets.appendChild(button);
@@ -346,6 +347,7 @@ export function createSceneOutline({
                     if (destroyed || previewRequest !== previewGeneration || !isPanelOpen() || !stage.isConnected) {
                         return;
                     }
+                    caption.textContent = 'Silent preview from the original game';
                     mountedPreview = mountSceneFlowPreview({
                         host: stage,
                         resolveEntry,
@@ -361,7 +363,6 @@ export function createSceneOutline({
                             caption.textContent = 'Preview unavailable for this scene.';
                         },
                     });
-                    caption.textContent = 'Silent preview from the original game';
                 })
                 .catch(() => {
                     if (!destroyed && previewRequest === previewGeneration) {
@@ -372,6 +373,7 @@ export function createSceneOutline({
                 const play = document.createElement('button');
                 play.type = 'button';
                 play.className = 'scene-flow-play-button';
+                play.dataset.focus = 'outline-play';
                 play.textContent = '▶ Play this scene now';
                 const note = document.createElement('small');
                 note.className = 'scene-flow-preview-note';
@@ -418,6 +420,7 @@ export function createSceneOutline({
         day,
         band,
     }: SceneOutlineRenderParams): 'rendered' | 'pose' | 'missing' => {
+        if (destroyed) return 'missing';
         const previousGagId = renderedGagId;
         const previousSceneKey = selectedKey;
         cancelPreview();

@@ -23,7 +23,7 @@ Planning a batch, in the executable's order:
 3. **First slot.** Unless the ending plays alone, the opening record is the pending key scene on a 50% coin, else a separate roulette over the first-slot class (`flagsB & 1`: the ordinary gags plus `ACTIVITY.ADS` #8 and #11).
 4. **Intermediates.** While the 300-unit walk-span budget is not exactly spent (the ending, the key scene and the first slot are paid first) and fewer than 298 records are queued: a pending key scene goes in on a 5% coin, else a roulette over the intermediate class (`flagsB & 2`) of records whose half width fits the remaining budget and whose island layout word does not clash with the batch's; idle poses repeat 1 to 6 times. A key scene never inserted is dropped.
 
-`PickClass` in `story-controller.mjs` names the class bits, `isStoryEligible` answers whether a record can be reached on a day at a phase by any path, and the story timeline uses that same answer.
+`PickClass` in `story-controller.ts` names the class bits, `isStoryEligible` answers whether a record can be reached on a day at a phase by any path, and the story timeline uses that same answer.
 
 The controller persists the 11-day story counter when the local calendar day changes. It also derives island position, raft stage, clouds, still waves, and holiday suppression from the planned scenes' executable-level flags, the tide from a per-visit coin flip, and day/night from the 16-phase clock. This restores the Johnny/Mary/Suzy story-day gates without embedding them in ADS interpretation.
 
@@ -31,7 +31,7 @@ The 16-phase clock (`FUN_1018_0540`) is time of day at half-hour resolution, cou
 
 The island presentation is initialized once for that complete sequence and persists while individual ADS runtimes and walking interludes come and go, matching the executable's `adsInitIsland()` lifecycle. Its selected ocean, static cloud layout, wave phase, tide, raft, and holiday layer therefore do not reset or briefly disappear between events. The browser pre-presents that host layer before the first ADS tick and redraws it behind every procedural walking frame.
 
-Walking is likewise host functionality. The scene catalogue supplies start and end spots and headings. Johnny walks between them by the original's precomputed route table (file offsets `0x18894` and `0x180de`, `WALK_ROUTES`/`WALK_SEGMENTS` in `walking.mjs`; see `docs/scrantic-re-findings.md` B.6.4): at each spot a weighted roll picks the next segment until he reaches the destination. Sprite, frame and coordinate rows are decoded at runtime from offset `0x188ea` in the user's own `SCRANTIC.SCR`; `JOHNWALK.BMP` is an ordinary resource. The small route and segment tables are in the source; the frame table is not.
+Walking is likewise host functionality. The scene catalogue supplies start and end spots and headings. Johnny walks between them by the original's precomputed route table (file offsets `0x18894` and `0x180de`, `WALK_ROUTES`/`WALK_SEGMENTS` in `walking.ts`; see `docs/scrantic-re-findings.md` B.6.4): at each spot a weighted roll picks the next segment until he reaches the destination. Sprite, frame and coordinate rows are decoded at runtime from offset `0x188ea` in the user's own `SCRANTIC.SCR`; `JOHNWALK.BMP` is an ordinary resource. The small route and segment tables are in the source; the frame table is not.
 
 A defect that shows up only in a particular gag usually belongs in the DGDS runtime; gag choice and walking stay in the Johnny host.
 
@@ -52,13 +52,13 @@ Starting a run interrupts the host at once: it cancels the current walk, runtime
 
 The status card shows the active and next gag, the effective day, the remaining gags, the tide and the planned ending. It names the visit's gag, not the TTM animation inside it, so it can differ from the Island TV status note (for example `COCONUT 360`) without either being wrong.
 
-Tests run every non-pose catalogue entry at both randomness boundaries and check that every visit terminates with compatible tide and position flags. `planner-picker.test.mjs` pins each planner rule, and `planner-replay.test.mjs` replays the first batch of every normal-play capture of the original at the boot offset and requires identical queues (local only: it needs the game data and the maintainer's captures).
+Tests run every non-pose catalogue entry at both randomness boundaries and check that every visit terminates with compatible tide and position flags. `planner-picker.test.ts` pins each planner rule, and `planner-replay.test.ts` replays the first batch of every normal-play capture of the original at the boot offset and requires identical queues (local only: it needs the game data and the maintainer's captures).
 
 ## Island state, tides, and transitions
 
 The island background is composed from `BACKGRND.BMP` under host control. High tide has three wave regions; low tide adds exposed sand and rock sprites and a fourth wave region that moves with the first. Each visit starts the waves on the frames the original's bake leaves (counters 0, 2, 2). After that one region steps at a time, in turn, when a countdown of four 16 ms game-clock ticks runs out; it is checked once per ~55 ms present, so a step comes one or two presents after the last (about every 86–90 ms). **Animated Waves → Rolling (Original)** is enabled by default; Static is an optional override. Either way, a visit that contains a scene with `flagsB 0x1000` (the sandcastle and ship-building gags BUILDING #2/#4/#6, MARY #1 and VISITOR #3) keeps the waves still on the bake's frames (`titleState.waves === false`), as the original clears its wave timer for that visit.
 
-Clouds are laid out once per visit by the original's bake rules (`clouds.mjs`, from `FUN_1010_0a38`): 15 slots, small clouds more likely than big ones, all in the top 139 rows and facing one wind direction. They stay still for the whole visit, by day and at night, as in the original. The **Drifting** cloud option moves them.
+Clouds are laid out once per visit by the original's bake rules (`clouds.ts`, from `FUN_1010_0a38`): 15 slots, small clouds more likely than big ones, all in the top 139 rows and facing one wind direction. They stay still for the whole visit, by day and at night, as in the original. The **Drifting** cloud option moves them.
 
 Raft frame and coordinates follow the persistent story day and tide. Island and all foreground TTM operations receive the same host offset, including saved regions and clips, so variable-position sequences move as a unit.
 

@@ -348,6 +348,7 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         await browser.click('#start-play-btn');
         await browser.waitForSelector('#enhanced-hud');
         await browser.press('Space');
+        await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
 
         // 1. Open Timeline -> open Stepper detail -> confirm ol.scene-flow-outline and 3-canvas preview
         await browser.press('t');

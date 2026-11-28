@@ -1,6 +1,6 @@
 # RESOURCE.MAP format
 
-This partial specification matches `src/dgds/resource.mjs`. Multi-volume maps
+This partial specification matches `src/dgds/resource.ts`. Multi-volume maps
 are described by the format, although Johnny Castaway uses one resource volume.
 
 All integers are little-endian.

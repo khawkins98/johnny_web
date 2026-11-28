@@ -7,8 +7,6 @@ body.jc-deck-visible #root {
 }
 #enhanced-hud {
     --ink: #234e52;
-    --paper: #fff9dc;
-    --green: #22553b;
     color: var(--ink);
     font:
         16px/1.25 'Trebuchet MS',

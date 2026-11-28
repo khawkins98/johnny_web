@@ -982,4 +982,61 @@ describe('developer sequence controls', () => {
             warnSpy.mockRestore();
         }
     });
+
+    it('ignores repeated D keydown events and syncs night-mode checkbox across sequence transitions', () => {
+        let publishStatus!: (status: Record<string, unknown> | null) => void;
+        processMocks.debug.getState.mockReturnValue({
+            titleState: { night: false },
+            data: { name: 'ACTIVITY.ADS' },
+            resourceProvider: makeResourceProvider(),
+        });
+        const sequenceTools = {
+            describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
+            status: vi.fn(() => ({
+                storyDay: 1,
+                current: 1,
+                total: 3,
+                remaining: 2,
+                night: false,
+                active: { script: 'ACTIVITY.ADS', tagId: 1 },
+            })),
+            subscribeStatus: vi.fn((listener: (status: Record<string, unknown> | null) => void) => {
+                publishStatus = listener;
+                return vi.fn();
+            }),
+        };
+        mountDebugUI({ sequenceTools: sequenceTools as never, resourceProvider: makeResourceProvider(), storage });
+        const panel = document.querySelector('#debug-menu') as HTMLElement;
+        const nightCheckbox = document.querySelector('[data-debug-control="night-mode"]') as HTMLInputElement;
+
+        // Repeat D keydown must not toggle panel open or closed
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', repeat: true }));
+        expect(panel.classList.contains('is-open')).toBe(false);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', repeat: false }));
+        expect(panel.classList.contains('is-open')).toBe(true);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', repeat: true }));
+        expect(panel.classList.contains('is-open')).toBe(true);
+        expect(nightCheckbox.checked).toBe(false);
+
+        // Day -> Night -> Day sequence transitions update open panel's Night Mode checkbox
+        publishStatus({
+            storyDay: 2,
+            current: 1,
+            total: 3,
+            remaining: 2,
+            night: true,
+            active: { script: 'MARY.ADS', tagId: 1 },
+        });
+        expect(nightCheckbox.checked).toBe(true);
+
+        publishStatus({
+            storyDay: 3,
+            current: 1,
+            total: 3,
+            remaining: 2,
+            night: false,
+            active: { script: 'FISHING.ADS', tagId: 1 },
+        });
+        expect(nightCheckbox.checked).toBe(false);
+    });
 });

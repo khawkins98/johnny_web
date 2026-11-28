@@ -4,11 +4,11 @@
 // Regenerable per-gag alignment/fidelity report for the faithfulness oracle.
 // Scans the committed reference fingerprints (test/faithfulness-refs), drives
 // OUR engine against each one (same isolated single-gag path as
-// test/faithfulness-diff.mjs), and writes docs/oracle-coverage.md summarizing,
+// test/faithfulness-diff.ts), and writes docs/oracle-coverage.md summarizing,
 // per gag: maxConc alignment, vocab overlap, and (where lifespan data exists)
 // duration in-band coverage.
 //
-// NO EMULATOR: mirrors test/faithfulness-diff.mjs exactly (shares the same
+// NO EMULATOR: mirrors test/faithfulness-diff.ts exactly (shares the same
 // isDrawing predicate and seed-union fingerprint logic via ./fingerprint.mjs) so
 // the numbers in this report match the CI gate. Data-only: gated on hasData;
 // prints a clear message and exits 0 if the gitignored public/data game assets
@@ -42,7 +42,7 @@ const index = JSON.parse(readFileSync(path.join(refsDir, 'index.json'), 'utf8'))
 const loadRef = (file) => JSON.parse(readFileSync(path.join(refsDir, file), 'utf8'));
 
 // `isDrawing`/`fingerprintOursUnion` now live in ./fingerprint.mjs, shared with
-// test/faithfulness-diff.mjs (the CI gate) and our-thread-timeline.mjs -- see that
+// test/faithfulness-diff.ts (the CI gate) and our-thread-timeline.mjs -- see that
 // module for the full rationale/caveats (why frameOps is not checked, per tick or
 // per scene).
 

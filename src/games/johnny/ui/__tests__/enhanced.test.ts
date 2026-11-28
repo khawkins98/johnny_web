@@ -133,7 +133,7 @@ describe('playback toolbar and captain’s log', () => {
         c.notify(state);
         c.notify({ ...state, current: 3 });
         expect(document.getElementById('jc-gags-seen')!.textContent).toMatch(/^1 \/ /);
-        expect(document.getElementById('jc-visit-count')!.textContent).toBe('4 / 5');
+        expect(document.getElementById('jc-visit-count')!.textContent).toBe('3 / 5');
         c.notify({ ...state, active: { script: 'POSE', tagId: 0 }, current: 1, total: 1, preview: true });
         expect(document.getElementById('jc-gags-seen')!.textContent).toMatch(/^1 \/ /);
         expect(document.getElementById('jc-visit-label')!.textContent).toBe('Gag preview');
@@ -156,6 +156,28 @@ describe('playback toolbar and captain’s log', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         expect(document.getElementById('jc-log')!.hidden).toBe(true);
         ui.destroy();
+    });
+    it('does not mark keyboard input when keydown occurs while a modal dialog is active', () => {
+        vi.useFakeTimers();
+        localStorage.setItem(SHELF_SETTING_KEY, 'receded');
+        const uiState = createJohnnyUIState();
+        const ui = setupEnhancedUI({ uiState });
+        try {
+            // Pointer down clears keyboardInput; keydown while modal open must NOT re-arm it.
+            document.dispatchEvent(new Event('pointerdown'));
+            uiState.setActiveDialog('settings');
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+            uiState.setActiveDialog('none');
+
+            document.getElementById('jc-deck-speed')!.focus();
+            expect(ui.hud.classList.contains('is-shelf-peeking')).toBe(true);
+            vi.advanceTimersByTime(700);
+            expect(ui.hud.classList.contains('is-shelf-peeking')).toBe(false);
+        } finally {
+            ui.destroy();
+            localStorage.removeItem(SHELF_SETTING_KEY);
+            vi.useRealTimers();
+        }
     });
 });
 
@@ -423,6 +445,30 @@ describe('receding shelf', () => {
         expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
     });
 
+    it('does not re-peek on stationary pointerenter immediately after Escape, and re-peeks after pointermove', () => {
+        start();
+        const peeking = () => ui!.hud.classList.contains('is-shelf-peeking');
+
+        key('b');
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+
+        el('jc-deck-log').focus();
+        expect(peeking()).toBe(true);
+
+        key('Escape', el('jc-deck-log'));
+        expect(peeking()).toBe(false);
+        expect(document.activeElement).toBe(el('jc-shelf-handle'));
+
+        // Stationary hit-test pointerenter during CSS slide without pointermove must not re-open
+        pointer('pointerenter', el('jc-deck'));
+        expect(peeking()).toBe(false);
+
+        // Genuine pointermove followed by pointerenter re-opens the shelf
+        pointer('pointermove', document);
+        pointer('pointerenter', el('jc-deck'));
+        expect(peeking()).toBe(true);
+    });
+
     it('does not peek while the shelf is in its normal place', () => {
         start();
         pointer('pointerenter', el('jc-deck'));
@@ -680,6 +726,22 @@ describe('receding shelf', () => {
         uiState.setActiveDialog('none');
         rogueSettings.remove();
         rogueTimeline.remove();
+    });
+
+    it('ignores repeated keydown events on H, F, B, and Space toggles', () => {
+        const uiState = createJohnnyUIState();
+        browserPlayback.reset();
+        start(uiState);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', repeat: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', repeat: true }));
+
+        expect(ui!.hud.classList.contains('is-hidden')).toBe(false);
+        expect(uiState.getState().fullView).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(browserPlayback.paused).toBe(false);
     });
 
     it('tears down rAF, ResizeObserver, subscriptions, listeners, fullView, and playback on destroy', () => {

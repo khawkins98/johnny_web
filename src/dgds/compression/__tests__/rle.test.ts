@@ -55,4 +55,17 @@ describe('decompressRLE', () => {
         const data = dv(0x81, 0x00);
         expect(decompressRLE(data, 0, 2)).toEqual([0x00]);
     });
+
+    it('handles truncated repeat and literal runs without throwing RangeError', () => {
+        expect(decompressRLE(dv(0x85), 0, 1)).toEqual([]);
+        expect(decompressRLE(dv(0x05, 0xaa, 0xbb), 0, 3)).toEqual([0xaa, 0xbb]);
+        expect(decompressRLE(dv(0x02, 0x01, 0x02, 0x84), 0, 4)).toEqual([0x01, 0x02]);
+    });
+
+    it('treats length as byte count from offset > 0 and handles out-of-bounds safely', () => {
+        const data = dv(0xff, 0xff, 0x01, 0xaa, 0x01, 0xbb);
+        expect(decompressRLE(data, 2, 4)).toEqual([0xaa, 0xbb]);
+        expect(decompressRLE(data, 10, 4)).toEqual([]);
+        expect(decompressRLE(data, -1, 4)).toEqual([]);
+    });
 });

@@ -90,6 +90,8 @@ describe('F6: Timeline, Island Map, Stepper & Offscreen Preview', () => {
             const browser = await trackSession('f6-t1-02');
             await bootToLivePlayback(browser);
 
+            await browser.press('Space'); // Pause so short synthetic 1-gag preview stays visible for clock-notice check
+            await browser.waitForFn("document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') === 'true'");
             await browser.press('t');
             await browser.waitForFn("document.querySelectorAll('button.island-map-place[data-place]').length === 16");
 
@@ -419,6 +421,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             // Reload and start playback again
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
             await browser.press('s');
@@ -521,6 +524,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             // Reload and delete
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
             await browser.press('s');
@@ -597,6 +601,7 @@ describe('F7: Settings, CRT/VGA Shaders & Viewport Scaling', () => {
             await browser.eval(`window.name = '__e2e_block_ls'`);
             await browser.open(server.url);
             await browser.waitForSelector('#start-overlay.visible');
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
             await browser.waitForSelector('#enhanced-hud');
 

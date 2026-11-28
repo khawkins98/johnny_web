@@ -16,7 +16,7 @@
 import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
 
-export const SAVER_PARAM = 'saver';
+const SAVER_PARAM = 'saver';
 export const POINTER_IDLE_MS = 3000;
 const OFF_VALUES = new Set(['0', 'off', 'false']);
 

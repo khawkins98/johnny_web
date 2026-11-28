@@ -169,7 +169,7 @@ export const isStoryEligible = (
     tidePhase: number | null = null,
 ): boolean => (candidate.day !== 0 ? candidate.day === storyDay : inTideWindow(candidate, tidePhase));
 
-export const TIMELINE_PHASES: Readonly<Record<string, number>> = { early: 0, late: 8, night: 12 };
+const TIMELINE_PHASES: Readonly<Record<string, number>> = { early: 0, late: 8, night: 12 };
 
 // Pin a representative phase for an explicit timeline run only.
 export const timelinePhase = (band: string): number => {
@@ -239,7 +239,7 @@ export const createIslandState = (
         x,
         y,
         // false when any planned record carries flagsB 0x1000 (30b2 = 1): the waves
-        // stand on their bake frames for the whole batch (frame-renderer honours it).
+        // stand on their bake frames for the whole batch (background-renderer honours it).
         waves: !wavesOff,
         holidayAllowed: !hasAll(finalScene.flags, F.HOLIDAY_NOK),
         oceanIndex,
@@ -260,7 +260,7 @@ export const createIslandState = (
  * to that day, ignoring tide windows and the layout. Returns null when nothing
  * qualifies (or the gate stays shut).
  */
-export const pickRecord = (
+const pickRecord = (
     mask: number,
     {
         storyDay,

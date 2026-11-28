@@ -127,21 +127,92 @@ describe('F4: Playback, Speed, Sound & Story Progression', () => {
 
         it('[browser] F4-T1-03: steps gags forward and backward via ArrowRight and ArrowLeft', async () => {
             const browser = await trackSession('f4-t1-03');
-            await bootToLivePlayback(browser, {
-                targetUrl: `${server.url}/#stage=ACTIVITY.ADS:4&day=1&mode=sequence`,
+            const dgds = buildSyntheticDgds();
+            await browser.seedSyntheticArchive(dgds, {
+                serverUrl: server.url,
+                targetUrl: `${server.url}/?trace#stage=ACTIVITY.ADS:4&day=1&mode=sequence`,
             });
+            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
-            // Wait until playback enters ACTIVITY.ADS:4
-            await browser.waitForFn("window.location.hash.includes('ACTIVITY.ADS:4')");
+            // Start playback, capture ACTIVITY.ADS:4, and pause atomically in one eval
+            // so multiple CLI round-trips cannot outlast the 9-tick synthetic MIN.TTM.
+            const initial = await browser.eval<{
+                hash: string;
+                gag: string;
+                visitCount: string;
+                paused: string | null;
+            }>(`(async () => {
+                document.querySelector('#start-play-btn')?.click();
+                const deadline = Date.now() + 6000;
+                while (Date.now() < deadline) {
+                    const hud = document.querySelector('#enhanced-hud');
+                    const overlayVisible = document.querySelector('#start-overlay')?.classList.contains('visible');
+                    const gag = document.querySelector('#jc-current-gag')?.textContent ?? '';
+                    if (hud && !overlayVisible && window.location.hash.includes('ACTIVITY.ADS:4') && gag === 'tag4') {
+                        const pauseBtn = document.querySelector('#jc-tv-pause');
+                        if (pauseBtn && pauseBtn.getAttribute('aria-pressed') !== 'true') {
+                            pauseBtn.click();
+                        }
+                        document.activeElement?.blur?.();
+                        return {
+                            hash: window.location.hash,
+                            gag,
+                            visitCount: document.querySelector('#jc-visit-count')?.textContent ?? '',
+                            paused: pauseBtn?.getAttribute('aria-pressed') ?? null,
+                        };
+                    }
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+                return {
+                    hash: window.location.hash,
+                    gag: document.querySelector('#jc-current-gag')?.textContent ?? '',
+                    visitCount: document.querySelector('#jc-visit-count')?.textContent ?? '',
+                    paused: document.querySelector('#jc-tv-pause')?.getAttribute('aria-pressed') ?? null,
+                };
+            })()`);
+
+            expect(initial.hash).toContain('ACTIVITY.ADS:4');
+            expect(initial.paused).toBe('true');
+            expect(initial.gag).toBe('tag4');
+            expect(initial.visitCount).toMatch(/^1 \/ \d+$/);
 
             await browser.press('ArrowRight');
-            await browser.waitMs(250);
             await browser.press('ArrowLeft');
-            await browser.waitMs(250);
 
-            expect(await browser.eval<boolean>(`Boolean(document.querySelector('#jc-current-gag')?.textContent)`)).toBe(
-                true,
-            );
+            // Verify ArrowRight/ArrowLeft stepped the active runtime scene (4 -> 5 -> 4) via JSONL trace export.
+            await browser.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))");
+            await browser.waitForSelector('#debug-menu.is-open');
+            await browser.eval(`(() => {
+                const origCreate = URL.createObjectURL.bind(URL);
+                const origClick = HTMLAnchorElement.prototype.click;
+                window.__e2eBlobMap = new Map();
+                window.__e2eDownload = null;
+                URL.createObjectURL = (blob) => {
+                    const url = origCreate(blob);
+                    window.__e2eBlobMap.set(url, blob);
+                    return url;
+                };
+                HTMLAnchorElement.prototype.click = function () {
+                    const blob = window.__e2eBlobMap.get(this.href);
+                    window.__e2eDownload = {
+                        textPromise: blob ? blob.text() : Promise.resolve(''),
+                    };
+                    if (this.download && blob) return;
+                    return origClick.apply(this, arguments);
+                };
+            })()`);
+            await browser.eval(`document.querySelector('#debug-menu > button.debug-control').click()`);
+            await browser.waitForFn('Boolean(window.__e2eDownload)');
+
+            const traceText = await browser.eval<string>(`window.__e2eDownload.textPromise`);
+            const jumpTags = traceText
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .map((line) => JSON.parse(line) as Record<string, unknown>)
+                .filter((ev) => ev.type === 'runtime-control' && ev.action === 'jump-to-scene')
+                .map((ev) => ev.tagId);
+            expect(jumpTags).toEqual([5, 4]);
             expect(await browser.errors()).toEqual([]);
         });
 

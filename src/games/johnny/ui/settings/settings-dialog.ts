@@ -106,8 +106,11 @@ export function createSettingsDialog({
         releaseBackground = null;
         const focusTarget = previousFocus;
         previousFocus = null;
-        focusTarget?.focus?.();
-        if (uiState.getState().activeDialog === 'settings') {
+        const activeDialog = uiState.getState().activeDialog;
+        if (!destroyed && (activeDialog === 'settings' || activeDialog === 'none')) {
+            focusTarget?.focus?.();
+        }
+        if (activeDialog === 'settings') {
             uiState.setActiveDialog('none');
         }
     };
@@ -132,7 +135,7 @@ export function createSettingsDialog({
     };
 
     const onKeyDown = (e: KeyboardEvent): void => {
-        if (destroyed) return;
+        if (destroyed || e.repeat) return;
         const activeDialog = uiState.getState().activeDialog;
         if (activeDialog !== 'none' && activeDialog !== 'settings') return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;

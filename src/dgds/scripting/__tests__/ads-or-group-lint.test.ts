@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hasData, loadAds } from './support/drive-gag.ts';
 
 // Data-lint guarding the OR-group assumption the runtime's IF/OR chaining relies on
-// (see `handleIfCondition`/`findMatchingEndIf` in script-runner.mjs): an OR (0x1430)
+// (see `handleIfCondition`/`findMatchingEndIf` in script-runner.ts): an OR (0x1430)
 // inside a condition joins IF_PLAYED (0x1350) clauses ONLY. The OR-chain walk treats
 // every clause of such a group as sharing the single body after the last clause; if a
 // shipped ADS ever joined a NON-IF_PLAYED opcode with OR (e.g. IF_PLAYED a OR

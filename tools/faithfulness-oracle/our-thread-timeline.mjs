@@ -23,7 +23,7 @@
 //
 // Modes:
 //   default     -- drives the gag on the real single-gag completion path via the
-//                  sanctioned driveGag() helper (drive-gag.mjs), same path the
+//                  sanctioned driveGag() helper (drive-gag.ts), same path the
 //                  building8 test and sequencing-sweep use.
 //   --free-run  -- builds a runtime directly and free-runs via jumpToScene(tag,
 //                  { single: false }) until state.currentScene advances. Useful because a trace
@@ -66,7 +66,7 @@ const seed = seedRaw !== undefined ? Number(seedRaw) : 1;
 
 // -- Shared "drawing" predicate -----------------------------------------------
 // `createLiveRecorder` (per-tick isDrawing, plus the opt-in scene-level "ever drew"
-// filter) lives in ./fingerprint.mjs, shared with test/faithfulness-diff.mjs and
+// filter) lives in ./fingerprint.mjs, shared with test/faithfulness-diff.ts and
 // coverage-report.mjs. See its header comment.
 
 // -- Output sink ---------------------------------------------------------------
@@ -103,8 +103,8 @@ const runFreeRunPath = async () => {
     const { loadResources } = await import(path.join(repoRoot, 'src/dgds/resource.ts'));
     const { readFileSync } = await import('node:fs');
 
-    // Mirrors test/render-goldens.mjs's setup (same archive-loading recipe as
-    // drive-gag.mjs's cached archive()), but jumpToScene's free-run needs the
+    // Mirrors test/render-goldens.ts's setup (same archive-loading recipe as
+    // drive-gag.ts's cached archive()), but jumpToScene's free-run needs the
     // resource provider's `entries`, so the archive object is kept here rather
     // than only its loadEntry() result.
     const dataDir = path.join(repoRoot, 'public/data');
