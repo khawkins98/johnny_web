@@ -135,6 +135,18 @@ describe('tscomp archive unpacker', () => {
         expect(new Uint8Array(result.data)).toEqual(expected);
     });
 
+    it('rejects TSComp buffers with invalid magic bytes even when the PKWARE body is valid', () => {
+        const expected = new TextEncoder().encode('Johnny Castaway TSComp payload '.repeat(10));
+        const tscomp = buildTscompEntry('SCRANTIC.SCR', expected);
+        expect(tscomp.length).toBeGreaterThanOrEqual(30);
+
+        const corrupted = tscomp.slice();
+        corrupted[0] = 0x00;
+        corrupted[1] = 0x00;
+
+        expect(() => decompressTscomp(corrupted)).toThrow(/invalid magic/i);
+    });
+
     it('enforces strictHash vs warn-and-continue policies on ZIP archives', async () => {
         const mapBytes = new TextEncoder().encode('MAP-DATA');
         const scrPlain = new TextEncoder().encode('SCR-AUDIO-DATA '.repeat(40));

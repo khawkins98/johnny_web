@@ -230,6 +230,9 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     if (bytes.length < 30) {
         throw new Error('Invalid TSComp archive: header too short');
     }
+    if (bytes[0] !== 0x65 || bytes[1] !== 0x5d || bytes[2] !== 0x13 || bytes[3] !== 0x8c) {
+        throw new Error('Invalid TSComp archive: invalid magic');
+    }
     const nameLen = bytes[28] ?? 0;
     const dataStart = 29 + nameLen + 1;
     if (dataStart > bytes.length) {

@@ -112,19 +112,19 @@ export default [
                                 'src/games/johnny/story/**',
                                 'src/games/johnny/state/**',
                             ],
-                            from: [
-                                'src/games/johnny/ui/**',
-                                'src/bottle/host-background.{mjs,ts}',
-                                'src/bottle/browser-presentation.{mjs,ts}',
-                                'src/bottle/debug-ui.{mjs,ts}',
-                            ],
+                            from: ['src/games/johnny/ui/**', 'src/bottle/!(game-package|debug-stage-link).{mjs,ts}'],
                             message:
-                                'games/johnny domain and state cannot import UI or bottle host presentation/debug-ui.',
+                                'games/johnny domain and state cannot import UI or non-domain bottle modules (only game-package and debug-stage-link).',
                         },
                         {
                             target: 'src/games/johnny/ui/**',
-                            from: ['src/index.{mjs,ts}', 'src/games/johnny/browser-app.{mjs,ts}'],
-                            message: 'games/johnny/ui cannot import the App Composition Root.',
+                            from: [
+                                'src/index.{mjs,ts}',
+                                'src/games/johnny/browser-app.{mjs,ts}',
+                                'src/bottle/!(host-background|debug-stage-link).{mjs,ts}',
+                            ],
+                            message:
+                                'games/johnny/ui cannot import the App Composition Root or non-UI bottle modules (only host-background and debug-stage-link).',
                         },
                         {
                             target: 'src/**',
