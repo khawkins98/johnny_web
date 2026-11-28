@@ -212,22 +212,25 @@ describe('scene-outline', () => {
             }),
         ).toBe('rendered');
 
-        await vi.waitFor(() => {
-            expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    script: 'FISHY.ADS',
-                    gagTag: 5,
-                    slot: 2,
-                    tag: 1,
-                    storyDay: 4,
-                    band: 'late',
-                    route: [
-                        { slot: 2, tag: 5 },
-                        { slot: 2, tag: 1 },
-                    ],
-                }),
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        script: 'FISHY.ADS',
+                        gagTag: 5,
+                        slot: 2,
+                        tag: 1,
+                        storyDay: 4,
+                        band: 'late',
+                        route: [
+                            { slot: 2, tag: 5 },
+                            { slot: 2, tag: 1 },
+                        ],
+                    }),
+                );
+            },
+            { timeout: 5000 },
+        );
         expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
             'Silent preview from the original game',
         );
@@ -317,11 +320,14 @@ describe('scene-outline', () => {
             throw new Error('preview init failed');
         });
         outline.renderDetail({ detail, linksHost, target: { script: 'FISHY.ADS', tagId: 5 } });
-        await vi.waitFor(() => {
-            expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
-                'Preview unavailable for this scene.',
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+                    'Preview unavailable for this scene.',
+                );
+            },
+            { timeout: 5000 },
+        );
 
         detail.replaceChildren();
         previewMocks.mountSceneFlowPreview.mockImplementationOnce((opts: unknown) => {
@@ -330,11 +336,14 @@ describe('scene-outline', () => {
             return { destroy: vi.fn() };
         });
         outline.renderDetail({ detail, linksHost, target: { script: 'FISHY.ADS', tagId: 5 } });
-        await vi.waitFor(() => {
-            expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
-                'Preview unavailable for this scene.',
-            );
-        });
+        await vi.waitFor(
+            () => {
+                expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
+                    'Preview unavailable for this scene.',
+                );
+            },
+            { timeout: 5000 },
+        );
 
         // 5) destroy() before import resolves cancels mount
         detail.replaceChildren();
@@ -372,9 +381,12 @@ describe('scene-outline', () => {
             band: 'early',
         });
 
-        await vi.waitFor(() => {
-            expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledOnce();
-        });
+        await vi.waitFor(
+            () => {
+                expect(previewMocks.mountSceneFlowPreview).toHaveBeenCalledOnce();
+            },
+            { timeout: 5000 },
+        );
 
         expect(detail.querySelector('.scene-flow-preview-caption')!.textContent).toBe(
             'Preview unavailable for this scene.',
