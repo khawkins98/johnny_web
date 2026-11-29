@@ -373,8 +373,12 @@ export class DgdsRuntime {
 
     #loadAdsResources() {
         const state = this.state;
-        const data = state.data as LoadedAdsResource;
-        debugLog(`ADS cycle starting: ${data.scenes.length} scenes in "${data?.name ?? '?'}"`);
+        const data = state.data as LoadedAdsResource | null | undefined;
+        if (!data) {
+            debugLog('ADS cycle starting with no loaded ADS resource');
+            return;
+        }
+        debugLog(`ADS cycle starting: ${data.scenes.length} scenes in "${data.name ?? '?'}"`);
         data.resources.forEach((resource) => {
             const decoded = state.resourceProvider.resolve(resource.name) as LoadedTtmResource | undefined;
             if (decoded !== undefined) {
@@ -396,7 +400,10 @@ export class DgdsRuntime {
     #selectInitialAdsScene() {
         const state = this.state;
         if (state.adsSceneTag == null) return;
-        const data = state.data as LoadedAdsResource;
+        const data = state.data as LoadedAdsResource | null | undefined;
+        if (!data) {
+            throw new RangeError(`ADS scene ${state.adsSceneTag} requested without a loaded ADS resource`);
+        }
 
         const sceneIndex = data.scenes.findIndex((scene) => scene.tagId?.id === state.adsSceneTag);
         if (sceneIndex === -1) {

@@ -1,6 +1,6 @@
 import { isolateDialog } from '../dialog-background.ts';
 import { createFloatingCog } from '../floating-cog.ts';
-import { isTyping } from '../../../../dgds/hosts/dom-input.ts';
+import { isTextInput, isTyping } from '../../../../dgds/hosts/dom-input.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
 
 interface SettingsDialogOptions {
@@ -109,22 +109,29 @@ export function createSettingsDialog({
 
     const onKeyDown = (e: KeyboardEvent): void => {
         if (destroyed || e.repeat) return;
-        const activeDialog = uiState.getState().activeDialog;
+        const { activeDialog, overlay: activeOverlay } = uiState.getState();
         if (activeDialog !== 'none' && activeDialog !== 'settings') return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
-        if (isTyping(e.target) && e.key !== 'Escape') return;
 
-        if (e.key === 's' || e.key === 'S') {
-            e.preventDefault();
-            if (isOpen) close();
-            else open();
-        }
-        if ((e.key === 'r' || e.key === 'R') && uiState.getState().overlay === 'none') {
-            e.preventDefault();
-            onRestart();
-        }
         if (e.key === 'Escape' && isOpen) {
             close();
+            return;
+        }
+        if (e.key === 's' || e.key === 'S') {
+            if (isOpen) {
+                if (isTextInput(e.target)) return;
+                e.preventDefault();
+                close();
+            } else {
+                if (activeOverlay === 'data-error' || isTyping(e.target)) return;
+                e.preventDefault();
+                open();
+            }
+            return;
+        }
+        if ((e.key === 'r' || e.key === 'R') && activeOverlay === 'none' && !isTyping(e.target)) {
+            e.preventDefault();
+            onRestart();
         }
     };
 

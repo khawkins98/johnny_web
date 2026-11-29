@@ -2,7 +2,7 @@
  * TTM (Tiny Templated Movie) resource parser.
  */
 import { getString } from '../utils/string.ts';
-import { decompress } from '../compression.ts';
+import { decompress, DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
 import { TTMCommandByOpcode } from '../data/scripting.ts';
 import type { ResourceEntry } from '../resource.ts';
 
@@ -70,6 +70,11 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     if (blockSize < 5) {
         throw new RangeError(`Invalid TT3 block size ${blockSize} in ${entry.name}`);
     }
+    if (uncompressedSize > DEFAULT_MAX_DECOMPRESSED_BYTES) {
+        throw new RangeError(
+            `TT3 uncompressed size ${uncompressedSize} in ${entry.name} exceeds limit of ${DEFAULT_MAX_DECOMPRESSED_BYTES} bytes`,
+        );
+    }
     blockSize -= 5; // take type and size out of the block
     let data: DataView;
     if (compressionType === 0) {
@@ -79,8 +84,13 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
                 : Math.min(blockSize, entry.data.byteLength - offset);
         data = new DataView(entry.data.buffer, entry.data.byteOffset + offset, available);
     } else {
-        const decompressed = decompress(compressionType, entry.data, offset, blockSize);
+        const decompressed = decompress(compressionType, entry.data, offset, blockSize, uncompressedSize);
         data = new DataView(new Uint8Array(decompressed).buffer);
+    }
+    if (data.byteLength < uncompressedSize) {
+        throw new RangeError(
+            `Truncated TT3 script data in ${entry.name}: decoded ${data.byteLength} bytes, expected ${uncompressedSize}`,
+        );
     }
     offset += blockSize;
 
@@ -156,7 +166,8 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             if (innerOffset < scriptEnd && data.getUint8(innerOffset) === 0) {
                 innerOffset += 1;
             }
-            if (innerOffset < scriptEnd && data.getUint8(innerOffset) === 0) {
+            // DGDS TTM opcodes are 16-bit word-aligned: even-length strings + NUL land on an odd byte and carry a pad NUL.
+            if ((innerOffset & 1) === 1 && innerOffset < scriptEnd && data.getUint8(innerOffset) === 0) {
                 innerOffset += 1;
             }
             command.params.push(command.name);

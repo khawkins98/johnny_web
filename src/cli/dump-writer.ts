@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
+import { extractRiffSampleSlice } from '../dgds/audio-samples.ts';
 import { loadResourceEntry } from '../dgds/resource.ts';
 import type { ResourceIndex } from '../dgds/resource.ts';
 import { TTMCommandByOpcode, ADSCommandByOpcode } from '../dgds/data/scripting.ts';
@@ -15,18 +16,15 @@ const sanitizeEntryName = (name: string): string | null => {
 export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffsets: readonly number[]): void => {
     const dumppath = path.join(filepath, 'dump', 'riffs');
     fs.mkdirSync(dumppath, { recursive: true });
-    const data = new DataView(scrbuffer);
     for (let index = 0; index < sampleOffsets.length; index += 1) {
         const offset = sampleOffsets[index];
-        if (offset === undefined || offset < 0 || offset + 8 > data.byteLength) {
-            continue;
+        if (offset === undefined || offset < 0) continue;
+        try {
+            const buffer = extractRiffSampleSlice(scrbuffer, offset, { sampleIndex: index });
+            fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
+        } catch {
+            // Skip invalid/out-of-bounds offsets cleanly while dumping valid samples
         }
-        const chunkSize = data.getInt32(offset + 4, true);
-        if (chunkSize < 0 || offset + 8 + chunkSize > data.byteLength) {
-            continue;
-        }
-        const buffer = data.buffer.slice(offset, offset + 8 + chunkSize);
-        fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
     }
 };
 

@@ -265,7 +265,7 @@ export async function loadBrowserPresentationResources({
         }
 
         const title = introRes?.images?.[0] ?? null;
-        if (!introRes || !title) {
+        if (!introRes || !title || title.width <= 0 || title.height <= 0) {
             return reportDataError({
                 missing: [game.resources.intro],
                 detail: `Could not parse game data: missing ${game.resources.intro}`,

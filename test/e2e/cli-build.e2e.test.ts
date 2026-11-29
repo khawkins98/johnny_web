@@ -1,7 +1,8 @@
 import * as fflate from 'fflate';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
-import { build } from 'vite';
+import { build, createServer } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
     dumpADSScripts,
@@ -621,6 +622,79 @@ describe('F2: Production build (vite build) & static output', () => {
             expect(emittedFiles).toContain('favicon.ico');
             expect(emittedFiles.some((name) => name === 'data' || name.startsWith('data/'))).toBe(false);
             expect(new Uint8Array(fs.readFileSync(sandbox.path('dist/data/existing.bin')))).toEqual(preservedBytes);
+        });
+
+        it('[cli] F2-T2-07: dev /__dgds_trace returns 413 JSON for chunked >16 MiB uploads and vite preview never serves public/data/', async () => {
+            // 1. vite preview with local public/data/ intact must not serve /data/RESOURCE.MAP
+            const previewServer = await startPreviewServer();
+            try {
+                const probe = await fetch(`${previewServer.url}/data/RESOURCE.MAP`);
+                const contentType = probe.headers.get('content-type') ?? '';
+                expect(probe.status !== 200 || contentType.includes('text/html')).toBe(true);
+            } finally {
+                await previewServer.close();
+            }
+
+            // 2. Chunked >16 MiB upload to /__dgds_trace receives HTTP 413 JSON cleanly (no ECONNRESET before response)
+            const devServer = await createServer({
+                configFile: path.join(REPO_ROOT, 'vite.config.ts'),
+                server: { port: 0, host: '127.0.0.1' },
+                logLevel: 'silent',
+            });
+            await devServer.listen();
+            try {
+                const addr = devServer.httpServer?.address();
+                if (!addr || typeof addr === 'string') {
+                    throw new Error('Expected ephemeral TCP port from Vite dev server');
+                }
+                const result = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+                    let responseStarted = false;
+                    const req = http.request({
+                        hostname: '127.0.0.1',
+                        port: addr.port,
+                        path: '/__dgds_trace',
+                        method: 'POST',
+                        headers: {
+                            'content-type': 'application/x-ndjson',
+                            'transfer-encoding': 'chunked',
+                        },
+                    });
+                    req.on('response', (res) => {
+                        responseStarted = true;
+                        let body = '';
+                        res.setEncoding('utf8');
+                        res.on('data', (chunk: string) => {
+                            body += chunk;
+                        });
+                        res.on('end', () => {
+                            resolve({ statusCode: res.statusCode ?? 0, body });
+                        });
+                        res.on('error', reject);
+                    });
+                    req.on('error', reject);
+                    const oneMiB = Buffer.alloc(1024 * 1024, 0x7b);
+                    let sentMiB = 0;
+                    const writeNext = () => {
+                        if (responseStarted) return;
+                        if (sentMiB >= 18) {
+                            req.end();
+                            return;
+                        }
+                        sentMiB += 1;
+                        if (!req.write(oneMiB)) {
+                            req.once('drain', writeNext);
+                        } else {
+                            setImmediate(writeNext);
+                        }
+                    };
+                    writeNext();
+                });
+
+                expect(result.statusCode).toBe(413);
+                expect(JSON.parse(result.body)).toEqual({ error: 'Trace payload exceeds maximum size.' });
+            } finally {
+                await devServer.close();
+            }
         });
     });
 });

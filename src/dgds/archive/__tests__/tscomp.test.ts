@@ -393,5 +393,58 @@ describe('tscomp archive unpacker', () => {
                 compressedEntries: [],
             }),
         ).rejects.toThrow(/exceeds maximum allowed size/i);
+
+        // Forged STORED ZIP header (small originalSize=10, large compressed size>4 MiB) is rejected in filter
+        const storedOversizedZip = zipSync({ 'FORGED.IMA': oversizedIma }, { level: 0 });
+        const forgedZipView = new DataView(
+            storedOversizedZip.buffer,
+            storedOversizedZip.byteOffset,
+            storedOversizedZip.byteLength,
+        );
+        forgedZipView.setUint32(22, 10, true); // Local header uncompressedSize
+        for (let i = 0; i <= storedOversizedZip.length - 46; i++) {
+            if (
+                storedOversizedZip[i] === 0x50 &&
+                storedOversizedZip[i + 1] === 0x4b &&
+                storedOversizedZip[i + 2] === 0x01 &&
+                storedOversizedZip[i + 3] === 0x02
+            ) {
+                forgedZipView.setUint32(i + 24, 10, true); // Central directory uncompressedSize
+            }
+        }
+        await expect(
+            extractTscompArchive(storedOversizedZip, 'forged.zip', {
+                strictHash: false,
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toThrow(/exceeds maximum allowed size/i);
+
+        // Multi-floppy ZIP only decompresses the first valid .ima entry (ignores trailing oversized .ima)
+        const multiZip = zipSync({
+            'A_FIRST.IMA': ima,
+            'B_SECOND.IMA': oversizedIma,
+        });
+        const multiOut = await extractTscompArchive(multiZip, 'multi.zip', {
+            strictHash: false,
+            rawEntries: ['FILE.DAT'],
+            compressedEntries: [],
+        });
+        expect(new Uint8Array(multiOut['FILE.DAT']!)).toEqual(payload);
+    });
+
+    it('returns a null-prototype map and skips path-separator or dot-traversal FAT12 directory entries', () => {
+        const traversalIma = buildSyntheticFat12Image([
+            { name8: 'VALID', ext3: 'DAT', clusters: [2], data: new Uint8Array([7, 8]) },
+        ]);
+        const rootDir = traversalIma.subarray(9728, 16896);
+        writeDirEntry(rootDir, 1, '../BAD', 'DAT', 2, 2);
+        writeDirEntry(rootDir, 2, '..\\BAD2', 'DAT', 2, 2);
+        writeDirEntry(rootDir, 3, '..', '', 2, 2);
+
+        const files = extractFromFat12(traversalIma);
+        expect(Object.getPrototypeOf(files)).toBeNull();
+        expect(Object.keys(files)).toEqual(['VALID.DAT']);
+        expect(files['VALID.DAT']).toEqual(new Uint8Array([7, 8]));
     });
 });

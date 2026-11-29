@@ -142,4 +142,31 @@ describe('browser process lifecycle', () => {
         expect(__DEBUG__.getState()).toBeNull();
         expect(errSpy).toHaveBeenCalled();
     });
+
+    it('handles ADS startProcess when data is null without TypeError and errors clearly when adsSceneTag is requested', () => {
+        expect(() =>
+            startProcess({
+                type: 'ADS',
+                context: context(),
+                mainContext: context(),
+                data: null as never,
+                entries: [],
+                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                random: () => 0,
+            }),
+        ).not.toThrow();
+
+        expect(() =>
+            startProcess({
+                type: 'ADS',
+                adsSceneTag: 1,
+                context: context(),
+                mainContext: context(),
+                data: null as never,
+                entries: [],
+                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                random: () => 0,
+            }),
+        ).toThrow(RangeError);
+    });
 });

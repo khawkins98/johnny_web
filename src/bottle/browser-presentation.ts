@@ -103,6 +103,7 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
         sequenceTools?: StorySequenceApi | null;
         sceneFlow?: BrowserSceneFlowHandle | null;
         resolveEntry: (name: string) => unknown;
+        isCurrentMount?: () => boolean;
     }) => { destroy: () => void } | null;
     setupSettingsUI: (options: {
         getAudioManager: () => BrowserAudioManager | null;
@@ -528,16 +529,18 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     let session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>> | null = null;
     let debugRuns: ReturnType<typeof createDebugRunCoordinator> | null = null;
     let playbackActive = false;
+    const setPlaybackActive = (playing: boolean): void => {
+        if (playbackActive === playing) return;
+        playbackActive = playing;
+        notifyPlayback?.(playing);
+    };
 
     const onMountAbort = () => {
         session?.stopRuntime('aborted');
-        if (playbackActive) {
-            playbackActive = false;
-            try {
-                notifyPlayback?.(false);
-            } catch (err) {
-                browserLogger.warn('[DGDS] Failed to notify playback stop on abort:', err);
-            }
+        try {
+            setPlaybackActive(false);
+        } catch (err) {
+            browserLogger.warn('[DGDS] Failed to notify playback stop on abort:', err);
         }
         audioManager?.stopAll?.();
     };
@@ -670,7 +673,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 storage: resolvedStorage,
                 soundSettingKey,
                 onOverlayChange: notifyOverlay,
-                onPlaybackChange: notifyPlayback,
+                onPlaybackChange: setPlaybackActive,
                 onStartReady,
                 archiveBuffer: sndBuf,
                 baseUrl: base,
@@ -680,7 +683,6 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             autoStartPending = false;
             audioManager = start.audioManager;
             stopGestureResume = start.stopGestureResume ?? null;
-            playbackActive = true;
             if (!mountSession.isOwner()) break;
 
             enhancedUI = setupEnhancedUI({
@@ -688,6 +690,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 sequenceTools,
                 sceneFlow,
                 resolveEntry: (name) => resourceProvider.resolve(name),
+                isCurrentMount: mountSession.isCurrent,
             });
 
             // One host-owned raster per sequence (story day), persisting across
@@ -741,10 +744,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             audioManager?.stopAll?.();
             if (mountSession.isCurrent()) {
                 browserPlayback.reset();
-                if (playbackActive) {
-                    playbackActive = false;
-                    notifyPlayback?.(false);
-                }
+                setPlaybackActive(false);
             } else {
                 playbackActive = false;
             }
@@ -783,11 +783,12 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             enhancedUI = null;
         });
         if (playbackActive) {
-            playbackActive = false;
             if (mountSession.isCurrent()) {
                 runCleanup('playback stop notification', () => {
-                    notifyPlayback?.(false);
+                    setPlaybackActive(false);
                 });
+            } else {
+                playbackActive = false;
             }
         }
         runCleanup('audio stop', () => {

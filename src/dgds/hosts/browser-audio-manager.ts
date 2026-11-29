@@ -1,6 +1,7 @@
 /**
  * Web Audio API manager for DGDS game audio.
  */
+import { extractRiffSampleSlice } from '../audio-samples.ts';
 import { browserLogger } from './browser-logger.ts';
 
 interface AudioSampleCatalog {
@@ -154,26 +155,16 @@ const getSoundFxSource = (
             } else {
                 const loadFromBuffer = (fileBuffer: ArrayBuffer) => {
                     if (isDisposed() || source.bufferSource !== bufferSource) return;
-                    if (sampleOffset < 0 || sampleOffset + 8 > fileBuffer.byteLength) {
-                        browserLogger.error(
-                            new RangeError(
-                                `Audio sample ${index} offset ${sampleOffset} is outside buffer bounds (${fileBuffer.byteLength})`,
-                            ),
-                        );
+                    let buffer: ArrayBuffer;
+                    try {
+                        buffer = extractRiffSampleSlice(fileBuffer, sampleOffset, {
+                            sampleIndex: index,
+                            archiveName: archive,
+                        });
+                    } catch (err) {
+                        browserLogger.error(err);
                         return;
                     }
-                    const data = new DataView(fileBuffer);
-                    const chunkSize = data.getInt32(sampleOffset + 4, true);
-                    const size = chunkSize + 8;
-                    if (chunkSize < 0 || sampleOffset + size > fileBuffer.byteLength) {
-                        browserLogger.error(
-                            new RangeError(
-                                `Audio sample ${index} size ${size} at offset ${sampleOffset} is outside buffer bounds (${fileBuffer.byteLength})`,
-                            ),
-                        );
-                        return;
-                    }
-                    const buffer = data.buffer.slice(sampleOffset, sampleOffset + size);
 
                     try {
                         const result = context.decodeAudioData?.(

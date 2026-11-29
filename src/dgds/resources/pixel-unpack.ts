@@ -1,5 +1,26 @@
+import { DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
 import type { PaletteColor } from '../palette.ts';
 import type { SpriteImage } from './bmp.ts';
+
+export const resolvePixelDecompressionLimit = (
+    compressionType: number,
+    blockSize: number,
+    uncompressedSize: number,
+    totalPixels: number,
+    resourceName: string,
+): number => {
+    const requiredBytes = Math.ceil(totalPixels / 2);
+    if (
+        requiredBytes > DEFAULT_MAX_DECOMPRESSED_BYTES ||
+        uncompressedSize > DEFAULT_MAX_DECOMPRESSED_BYTES ||
+        blockSize > DEFAULT_MAX_DECOMPRESSED_BYTES
+    ) {
+        throw new RangeError(
+            `Image buffer size exceeds limit of ${DEFAULT_MAX_DECOMPRESSED_BYTES} bytes in ${resourceName}`,
+        );
+    }
+    return compressionType === 0 ? DEFAULT_MAX_DECOMPRESSED_BYTES : Math.max(uncompressedSize, requiredBytes);
+};
 
 export const unpack4BitImages = (
     data: readonly number[],

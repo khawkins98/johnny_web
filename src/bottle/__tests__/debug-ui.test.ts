@@ -793,6 +793,29 @@ describe('developer sequence controls', () => {
 
         anchor.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', bubbles: true }));
         expect(panel.classList.contains('is-open')).toBe(false);
+
+        // Ignored while a modal dialog is open or panel is inert, but allowed when modal wrapper is aria-hidden
+        const closedOverlay = document.createElement('div');
+        closedOverlay.setAttribute('aria-hidden', 'true');
+        const hiddenDialog = document.createElement('div');
+        hiddenDialog.setAttribute('role', 'dialog');
+        hiddenDialog.setAttribute('aria-modal', 'true');
+        closedOverlay.appendChild(hiddenDialog);
+        document.body.appendChild(closedOverlay);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(panel.classList.contains('is-open')).toBe(true);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(panel.classList.contains('is-open')).toBe(false);
+
+        closedOverlay.setAttribute('aria-hidden', 'false');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(panel.classList.contains('is-open')).toBe(false);
+        closedOverlay.remove();
+
+        panel.inert = true;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd' }));
+        expect(panel.classList.contains('is-open')).toBe(false);
     });
 
     it('supports DebugUIHandle open/close/toggle and cleans up DOM, listeners, and subscriptions on destroy', () => {

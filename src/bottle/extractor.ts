@@ -1,4 +1,5 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
+import { validateRiffSampleArchive } from '../dgds/audio-samples.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { isSupportedResourceType, loadResourceEntry, loadResources } from '../dgds/resource.ts';
 import type { GamePackageDefinition } from './game-package.ts';
@@ -82,8 +83,29 @@ const validateExtractedArchive = (
             typeof intro === 'object' && intro !== null && 'images' in intro
                 ? (intro as { images?: unknown }).images
                 : null;
-        if (!Array.isArray(images) || images.length === 0) {
-            throw new Error(`Invalid game data: missing ${game.resources.intro}.`);
+        const firstImage = Array.isArray(images)
+            ? (images[0] as { width?: unknown; height?: unknown } | undefined)
+            : undefined;
+        if (
+            !firstImage ||
+            typeof firstImage.width !== 'number' ||
+            typeof firstImage.height !== 'number' ||
+            firstImage.width <= 0 ||
+            firstImage.height <= 0
+        ) {
+            throw new Error(`Invalid game data: missing or empty ${game.resources.intro}.`);
+        }
+    }
+
+    if (game.audio?.archive && outputs[game.audio.archive]) {
+        if (signal?.aborted) throw abortReason(signal);
+        try {
+            validateRiffSampleArchive(outputs[game.audio.archive]!, game.audio.sampleOffsets, game.audio.archive);
+        } catch (err) {
+            throw new Error(
+                `Corrupted audio archive ${game.audio.archive}: ${err instanceof Error ? err.message : String(err)}`,
+                { cause: err },
+            );
         }
     }
 };

@@ -263,11 +263,26 @@ describe('loadADSResourceEntry', () => {
         expect(() => loadADSResourceEntry(unknownOp)).toThrow(/Unknown ADS opcode 0x1380 in UNKNOWN\.ADS at offset 12/);
     });
 
-    it('bounds SCR loop to actual data length and rejects SCR blockSize < 5', () => {
+    it('rejects truncated SCR payloads (uncompressed or LZW) and SCR blockSize < 5 with RangeError', () => {
         const truncated = makeUncompressedAds('TRUNC.ADS', [0x0001, 0x2005, 1]); // ADD_SCENE missing 3 params
         const truncatedArr = new Uint8Array(truncated.buffer);
         u32(truncatedArr, 51, 999); // uncompressedSize > actual payload
-        expect(() => loadADSResourceEntry(truncated)).not.toThrow();
+        expect(() => loadADSResourceEntry(truncated)).toThrow(RangeError);
+        expect(() => loadADSResourceEntry(truncated)).toThrow(/Truncated SCR script data/);
+
+        const base = new Uint8Array(makeADSEntry().buffer);
+        base[50] = 2; // LZW
+        u32(base, 46, 6); // 5 + 1 truncated compressed byte
+        u32(base, 51, 500);
+        base[55] = 0xff;
+        const truncatedLzw = {
+            ...truncated,
+            name: 'TRUNCLZW.ADS',
+            data: new DataView(base.buffer),
+            buffer: base.buffer,
+        };
+        expect(() => loadADSResourceEntry(truncatedLzw)).toThrow(RangeError);
+        expect(() => loadADSResourceEntry(truncatedLzw)).toThrow(/Truncated SCR script data/);
 
         const badBlock = makeUncompressedAds('BADBLOCK.ADS', [0x0001, 0xffff]);
         const badBlockArr = new Uint8Array(badBlock.buffer);

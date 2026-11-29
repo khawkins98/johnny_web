@@ -184,6 +184,28 @@ describe('canonical execution-path import boundary', () => {
             (await errorRules("export { dumpImages } from '../cli/dump-writer.ts';\n", bottleTarget)).sort(),
         ).toEqual(['import-x/no-restricted-paths', 'no-restricted-imports']);
 
+        const arbitraryDgdsSubdirProbe = path.join(repoRoot, 'src/dgds/new-feature/boundary-probe.ts');
+        expect((await errorRules("import '../scripting/trace.ts';\n", arbitraryDgdsSubdirProbe)).sort()).toEqual([
+            'import-x/no-restricted-paths',
+        ]);
+
+        expect(
+            (
+                await errorRules(
+                    "export { buildSyntheticDgds } from '../../test/e2e/fixtures/synthetic-dgds.ts';\n",
+                    bottleTarget,
+                )
+            ).sort(),
+        ).toEqual(['import-x/no-restricted-paths']);
+
+        const storyProbe = path.join(repoRoot, 'src/games/johnny/story/boundary-probe.ts');
+        expect(
+            await errorRules(
+                "import { readFileSync } from 'node:fs';\nexport const f = () => [readFileSync, window.location];\n",
+                storyProbe,
+            ),
+        ).toEqual(['no-restricted-imports', 'no-restricted-globals']);
+
         const [clean] = await eslint.lintText('export const add = (a: number, b: number): number => a + b;\n', {
             filePath: pureTarget,
         });

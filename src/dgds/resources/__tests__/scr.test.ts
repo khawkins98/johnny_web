@@ -180,4 +180,20 @@ describe('loadSCRResourceEntry', () => {
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
         expect(() => loadSCRResourceEntry(bad)).toThrow(RangeError);
     });
+
+    it('rejects non-positive SCR dimensions (0x0, 0x4, 4x0) with RangeError', () => {
+        for (const [w, h] of [
+            [0, 0],
+            [0, 4],
+            [4, 0],
+        ] as const) {
+            const entry = makeSCREntry();
+            const arr = new Uint8Array(entry.buffer);
+            u16(arr, 16, w);
+            u16(arr, 18, h);
+            const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+            expect(() => loadSCRResourceEntry(bad)).toThrow(RangeError);
+            expect(() => loadSCRResourceEntry(bad)).toThrow(/Invalid SCR dimensions/);
+        }
+    });
 });

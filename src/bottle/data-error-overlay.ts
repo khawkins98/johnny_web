@@ -1,3 +1,4 @@
+import { hasZipMagic } from '../dgds/archive/tscomp.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
@@ -165,6 +166,14 @@ export const showDataError = ({
         return low.endsWith('.zip') || low.endsWith('.ima') || low.endsWith('.img');
     };
 
+    const hasZipMagicHeader = async (selectedFile: File): Promise<boolean> => {
+        const headBuffer =
+            typeof selectedFile.slice === 'function'
+                ? await selectedFile.slice(0, 4).arrayBuffer()
+                : await selectedFile.arrayBuffer();
+        return hasZipMagic(headBuffer);
+    };
+
     const processFile = async (file: File | undefined | null, url: string | null) => {
         if (signal.aborted || card.dataset.isExtracting) return;
         activeImport = true;
@@ -196,6 +205,21 @@ export const showDataError = ({
             } catch (err) {
                 if (signal.aborted) return;
                 setInstructionNodes([`Could not download: ${(err as Error).message}`], '#e07070');
+                releaseImport();
+                return;
+            }
+        } else if (file && !file.name.includes('.')) {
+            try {
+                if (!(await hasZipMagicHeader(file))) {
+                    if (!signal.aborted) releaseImport();
+                    return;
+                }
+                buffer = await file.arrayBuffer();
+                if (signal.aborted) return;
+                filename = file.name || 'archive.zip';
+            } catch (err) {
+                if (signal.aborted) return;
+                setInstructionNodes([`Error: ${(err as Error).message}`], '#e07070');
                 releaseImport();
                 return;
             }

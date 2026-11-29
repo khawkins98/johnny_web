@@ -195,4 +195,20 @@ describe('loadBMPResourceEntry', () => {
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
         expect(() => loadBMPResourceEntry(bad)).toThrow(RangeError);
     });
+
+    it('rejects non-positive BMP frame dimensions (0x0, 0x2, 2x0) with RangeError', () => {
+        for (const [w, h] of [
+            [0, 0],
+            [0, 2],
+            [2, 0],
+        ] as const) {
+            const entry = makeBMPEntry();
+            const arr = new Uint8Array(entry.buffer);
+            u16(arr, 18, w);
+            u16(arr, 20, h);
+            const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+            expect(() => loadBMPResourceEntry(bad)).toThrow(RangeError);
+            expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid BMP frame 0 dimensions/);
+        }
+    });
 });

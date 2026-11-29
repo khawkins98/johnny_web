@@ -34,6 +34,7 @@ interface SetupEnhancedUIOptions {
     resolveEntry?: (name: string) => unknown;
     preferences?: PreferencesStore;
     uiState?: JohnnyUIState;
+    isCurrentMount?: () => boolean;
 }
 
 /** Shared playback chrome. The engine and coordinator remain the only playback owners. */
@@ -44,6 +45,7 @@ export function setupEnhancedUI({
     resolveEntry = () => null,
     preferences = getSharedPreferencesStore(),
     uiState = createJohnnyUIState(),
+    isCurrentMount = () => true,
 }: SetupEnhancedUIOptions = {}): EnhancedUIHandle {
     const hud = document.createElement('section');
     hud.id = 'enhanced-hud';
@@ -62,6 +64,7 @@ export function setupEnhancedUI({
         hud,
         preferences,
         uiState,
+        isCurrentMount,
         onCycleSpeed: () => shelf.cycleSpeed(),
         onCyclePicturePreset: () => settings?.cyclePicturePreset?.(),
         onTvTabChange: () => {
@@ -84,6 +87,7 @@ export function setupEnhancedUI({
         hud,
         preferences,
         uiState,
+        isCurrentMount,
         isTvTabVisible: tvCabinet.isTvTabVisible,
         onDismissTvTab: tvCabinet.dismissTvTab,
         onToggleLog: () => logDrawer.setOpen(!logDrawer.isOpen()),
@@ -266,7 +270,9 @@ export function setupEnhancedUI({
         shelf.destroy();
         tvCabinet.destroy();
         hud.remove();
-        refreshLayout();
+        if (isCurrentMount()) {
+            refreshLayout();
+        }
     };
 
     return {

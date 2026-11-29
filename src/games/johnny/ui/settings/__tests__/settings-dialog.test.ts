@@ -125,7 +125,11 @@ describe('settings-dialog', () => {
         expect(dialog.overlay.style.display).toBe('none');
         expect(onRestart).not.toHaveBeenCalled();
 
-        // Typing targets block S and R, but Escape still closes open Settings
+        // Typing targets (including focused buttons when closed) block opening on S and R
+        btn.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+        expect(dialog.overlay.style.display).toBe('none');
+
+        // When open, typing targets block S and R, while S still closes when closeBtn has focus and R stays blocked on buttons
         dialog.open();
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }));
@@ -133,8 +137,20 @@ describe('settings-dialog', () => {
         expect(dialog.overlay.style.display).toBe('flex');
         expect(onRestart).not.toHaveBeenCalled();
 
+        (document.activeElement as HTMLElement).dispatchEvent(
+            new KeyboardEvent('keydown', { key: 's', bubbles: true }),
+        );
+        expect(dialog.overlay.style.display).toBe('none');
+
+        dialog.open();
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         expect(dialog.overlay.style.display).toBe('none');
+
+        // Blocked on #data-error overlay
+        uiState.setOverlay('data-error');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+        expect(dialog.overlay.style.display).toBe('none');
+        uiState.setOverlay('none');
 
         // Blocked when another modal holds activeDialog === 'timeline'
         uiState.setActiveDialog('timeline');

@@ -10,7 +10,7 @@
  * browser-process.ts iterates `scenes[]` by index, running each scene's script in turn.
  */
 import { getString } from '../utils/string.ts';
-import { decompress } from '../compression.ts';
+import { decompress, DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
 import { ADSCommandByOpcode } from '../data/scripting.ts';
 import type { ResourceEntry } from '../resource.ts';
 
@@ -103,6 +103,11 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     if (blockSize < 5) {
         throw new RangeError(`Invalid SCR block size ${blockSize} in ${entry.name}`);
     }
+    if (uncompressedSize > DEFAULT_MAX_DECOMPRESSED_BYTES) {
+        throw new RangeError(
+            `SCR uncompressed size ${uncompressedSize} in ${entry.name} exceeds limit of ${DEFAULT_MAX_DECOMPRESSED_BYTES} bytes`,
+        );
+    }
     blockSize -= 5; // take type and size out of the block
     let data: DataView;
     if (compressionType === 0) {
@@ -112,8 +117,13 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
                 : Math.min(blockSize, entry.data.byteLength - offset);
         data = new DataView(entry.data.buffer, entry.data.byteOffset + offset, available);
     } else {
-        const decompressed = decompress(compressionType, entry.data, offset, blockSize);
+        const decompressed = decompress(compressionType, entry.data, offset, blockSize, uncompressedSize);
         data = new DataView(new Uint8Array(decompressed).buffer);
+    }
+    if (data.byteLength < uncompressedSize) {
+        throw new RangeError(
+            `Truncated SCR script data in ${entry.name}: decoded ${data.byteLength} bytes, expected ${uncompressedSize}`,
+        );
     }
     offset += blockSize;
 

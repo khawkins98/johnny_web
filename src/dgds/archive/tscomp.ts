@@ -239,7 +239,7 @@ export const extractFromFat12 = (
         throw new Error('Invalid FAT12 layout bounds: truncated or corrupt floppy image');
     }
     const wanted = wantedNames ? new Set(wantedNames.map((n) => n.toUpperCase())) : null;
-    const files: Record<string, Uint8Array> = {};
+    const files: Record<string, Uint8Array> = Object.create(null);
 
     for (let i = 0; i < layout.rootEntries; i++) {
         const entryOffset = layout.rootDirOffset + i * DIR_ENTRY_SIZE;
@@ -261,6 +261,16 @@ export const extractFromFat12 = (
         const fullName = cleanExt ? `${cleanName}.${cleanExt}` : cleanName;
         const normalized = fullName.toUpperCase();
 
+        if (
+            !normalized ||
+            normalized === '.' ||
+            normalized === '..' ||
+            normalized.includes('/') ||
+            normalized.includes('\\') ||
+            normalized.includes('\0')
+        ) {
+            continue;
+        }
         if (wanted && !wanted.has(normalized)) continue;
 
         const startCluster = readUint16LE(ima, entryOffset + 26);
@@ -323,9 +333,10 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     return { data, originalName };
 };
 
+const MAX_ARCHIVE_INPUT_BYTES = 16 * 1024 * 1024;
 const MAX_FLOPPY_IMAGE_BYTES = 4 * 1024 * 1024;
 
-const hasZipMagic = (input: ArrayBuffer | ArrayBufferView): boolean => {
+export const hasZipMagic = (input: ArrayBuffer | ArrayBufferView): boolean => {
     const view = ArrayBuffer.isView(input)
         ? new Uint8Array(input.buffer, input.byteOffset, Math.min(4, input.byteLength))
         : new Uint8Array(input, 0, Math.min(4, input.byteLength));
@@ -367,14 +378,21 @@ export const extractTscompArchive = async (
     hooks: ExtractTscompHooks = {},
 ): Promise<Record<string, ArrayBuffer>> => {
     const { onProgress, onHashWarning, onOutputHashWarning } = hooks;
+    const inputBuffer = toArrayBuffer(buffer);
+    if (inputBuffer.byteLength > MAX_ARCHIVE_INPUT_BYTES) {
+        throw new RangeError(
+            `Archive input size ${inputBuffer.byteLength} exceeds maximum allowed size (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+        );
+    }
+
     let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
     const cleanFilename = normalizeArchiveFilename(filename);
-    const isZip = cleanFilename.toLowerCase().endsWith('.zip') || hasZipMagic(buffer);
+    const isZip = cleanFilename.toLowerCase().endsWith('.zip') || hasZipMagic(inputBuffer);
 
     if (isZip) {
         if (spec.expectedZipSha256) {
             onProgress?.('Verifying ZIP hash...');
-            const actualHash = await sha256Hex(buffer);
+            const actualHash = await sha256Hex(inputBuffer);
             if (actualHash !== spec.expectedZipSha256) {
                 if (spec.strictHash) {
                     throw new ZipHashMismatchError(spec.expectedZipSha256, actualHash);
@@ -384,33 +402,39 @@ export const extractTscompArchive = async (
         }
 
         onProgress?.('Extracting floppy image from ZIP...');
-        const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)), {
+        let selectedEntryName: string | null = null;
+        const unzipped = fflate.unzipSync(new Uint8Array(inputBuffer), {
             filter: (file) => {
                 if (!isFloppyZipEntry(file.name)) return false;
-                if (file.originalSize > MAX_FLOPPY_IMAGE_BYTES) {
+                if (selectedEntryName !== null) return false;
+                if (file.size > MAX_FLOPPY_IMAGE_BYTES || file.originalSize > MAX_FLOPPY_IMAGE_BYTES) {
                     throw new Error(
                         `Floppy image ${file.name} inside ZIP exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`,
                     );
                 }
+                selectedEntryName = file.name;
                 return true;
             },
         });
-        for (const [entryName, entryData] of Object.entries(unzipped)) {
-            if (isFloppyZipEntry(entryName)) {
+        if (selectedEntryName !== null) {
+            const entryData = unzipped[selectedEntryName];
+            if (entryData) {
                 if (entryData.byteLength > MAX_FLOPPY_IMAGE_BYTES) {
                     throw new Error(
-                        `Floppy image ${entryName} inside ZIP exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`,
+                        `Floppy image ${selectedEntryName} inside ZIP exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`,
                     );
                 }
                 imaBuffer = entryData;
-                break;
             }
         }
         if (!imaBuffer) {
             throw new Error('No .ima/.img floppy image found inside ZIP.');
         }
     } else {
-        imaBuffer = buffer;
+        if (inputBuffer.byteLength > MAX_FLOPPY_IMAGE_BYTES) {
+            throw new Error(`Floppy image ${filename} exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`);
+        }
+        imaBuffer = inputBuffer;
     }
 
     onProgress?.('Parsing FAT12 floppy image...');

@@ -10,12 +10,20 @@
  *    corrupt streams terminate cleanly without throwing.
  *  - readBits reads across byte boundaries using a running current byte + nextBit cursor.
  */
+import { assertDecompressedLimit, assertValidDecompressionLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './limits.ts';
+
 interface CodeEntry {
     prefix: number;
     append: number;
 }
 
-export const decompressLZW = (data: DataView, offset: number, length: number): number[] => {
+export const decompressLZW = (
+    data: DataView,
+    offset: number,
+    length: number,
+    maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES,
+): number[] => {
+    assertValidDecompressionLimit(maxOutputBytes, 'LZW');
     const pdata: number[] = [];
     if (offset < 0 || length <= 0 || offset >= data.byteLength) {
         return pdata;
@@ -62,6 +70,7 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
     } else if (oldCode > 256) {
         return pdata;
     } else {
+        assertDecompressedLimit(pdata.length + 1, maxOutputBytes, 'LZW');
         lastByte = oldCode;
         pdata.push(oldCode);
     }
@@ -108,6 +117,7 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
             decodeStack[stackIndex] = code;
             stackIndex++;
             lastByte = code;
+            assertDecompressedLimit(pdata.length + stackIndex, maxOutputBytes, 'LZW');
             while (stackIndex > 0) {
                 stackIndex--;
                 pdata.push(decodeStack[stackIndex]!);

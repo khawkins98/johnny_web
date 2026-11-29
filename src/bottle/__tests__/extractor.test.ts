@@ -135,14 +135,44 @@ const buildBmp = ({ truncated }: { truncated: boolean }): Uint8Array => {
     return out;
 };
 
-const buildDgdsPair = (
+const buildScr = ({ width, height }: { width: number; height: number }): Uint8Array => {
+    const out = new Uint8Array(34);
+    const view = new DataView(out.buffer);
+    writeAscii(out, 0, 'SCR\0');
+    view.setUint16(4, width * height, true);
+    writeAscii(out, 8, 'DIM\0');
+    view.setUint32(12, 4, true);
+    view.setUint16(16, width, true);
+    view.setUint16(18, height, true);
+    writeAscii(out, 20, 'BIN\0');
+    view.setUint32(24, 6, true);
+    out[28] = 0; // uncompressed
+    view.setUint32(29, 1, true);
+    return out;
+};
+
+const buildTruncatedLzwTtm = (): Uint8Array => {
+    const out = new Uint8Array(53);
+    const view = new DataView(out.buffer);
+    writeAscii(out, 0, 'VER\0');
+    view.setUint32(4, 5, true);
+    writeAscii(out, 8, '4.09\0');
+    writeAscii(out, 13, 'PAG\0');
+    view.setUint32(17, 1, true);
+    writeAscii(out, 23, 'TT3\0');
+    view.setUint32(27, 6, true); // 5 + 1 truncated LZW byte
+    out[31] = 2;
+    view.setUint32(32, 500, true);
+    out[36] = 0xff;
+    writeAscii(out, 37, 'TTI\0');
+    writeAscii(out, 45, 'TAG\0');
+    return out;
+};
+
+const buildDgdsPairFromEntries = (
     archiveName: string,
-    { corruptBmp = false }: { corruptBmp?: boolean } = {},
+    entries: ReadonlyArray<{ readonly name: string; readonly payload: Uint8Array }>,
 ): { mapBytes: Uint8Array; archiveBytes: Uint8Array } => {
-    const entries: Array<{ name: string; payload: Uint8Array }> = [
-        { name: 'JOHN.PAL', payload: buildValidPal() },
-        { name: corruptBmp ? 'BAD.BMP' : 'GOOD.BMP', payload: buildBmp({ truncated: corruptBmp }) },
-    ];
     let totalArcSize = 0;
     for (const e of entries) totalArcSize += 17 + e.payload.length;
 
@@ -169,6 +199,15 @@ const buildDgdsPair = (
 
     return { mapBytes, archiveBytes };
 };
+
+const buildDgdsPair = (
+    archiveName: string,
+    { corruptBmp = false }: { corruptBmp?: boolean } = {},
+): { mapBytes: Uint8Array; archiveBytes: Uint8Array } =>
+    buildDgdsPairFromEntries(archiveName, [
+        { name: 'JOHN.PAL', payload: buildValidPal() },
+        { name: corruptBmp ? 'BAD.BMP' : 'GOOD.BMP', payload: buildBmp({ truncated: corruptBmp }) },
+    ]);
 
 describe('bottle archive extractor', () => {
     afterEach(() => {
@@ -365,5 +404,87 @@ describe('bottle archive extractor', () => {
             }),
         ).rejects.toThrow(/Corrupted game resource BAD\.BMP/i);
         expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+    });
+
+    it('rejects 0x0 INTRO.SCR, truncated LZW scripts, and corrupt audio archives before writing to IndexedDB', async () => {
+        // 1. 0x0 INTRO.SCR
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
+                { name: 'INTRO.SCR', payload: buildScr({ width: 0, height: 0 }) },
+            ]);
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3], data: archiveBytes },
+            ]);
+            const zip = zipSync({ 'BADINTRO.IMA': ima });
+            const game = defineGamePackage({
+                id: 'bad-intro',
+                title: 'Bad Intro',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'INTRO.SCR',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK'], compressedEntries: [] },
+                },
+            });
+            await expect(extractArchiveToIndexedDB({ buffer: zip, filename: 'badintro.zip', game })).rejects.toThrow(
+                /Invalid SCR dimensions 0x0/i,
+            );
+            expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        }
+
+        // 2. Truncated LZW TTM
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
+                { name: 'TRUNC.TTM', payload: buildTruncatedLzwTtm() },
+            ]);
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3], data: archiveBytes },
+            ]);
+            const zip = zipSync({ 'BADTTM.IMA': ima });
+            const game = defineGamePackage({
+                id: 'bad-ttm',
+                title: 'Bad TTM',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK'], compressedEntries: [] },
+                },
+            });
+            await expect(extractArchiveToIndexedDB({ buffer: zip, filename: 'badttm.zip', game })).rejects.toThrow(
+                /Truncated TT3 script data/i,
+            );
+            expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        }
+
+        // 3. Corrupt audio archive when active sampleOffsets are configured
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPair('GAME.PAK');
+            const badSnd = new Uint8Array(64); // Missing RIFF/WAVE header at offset 16
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3, 4], data: archiveBytes },
+                { name8: 'AUDIO', ext3: 'SND', clusters: [5], data: badSnd },
+            ]);
+            const zip = zipSync({ 'BADSND.IMA': ima });
+            const game = defineGamePackage({
+                id: 'bad-snd',
+                title: 'Bad Sound',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK', 'AUDIO.SND'], compressedEntries: [] },
+                },
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1, 16] },
+            });
+            await expect(extractArchiveToIndexedDB({ buffer: zip, filename: 'badsnd.zip', game })).rejects.toThrow(
+                /Corrupted audio archive AUDIO\.SND/i,
+            );
+            expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        }
     });
 });

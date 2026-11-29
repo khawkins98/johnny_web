@@ -19,4 +19,11 @@ describe('decompress', () => {
     it('throws RangeError for unsupported compression types', () => {
         expect(() => decompress(99, dv(0x00), 0, 1)).toThrow(RangeError);
     });
+
+    it('enforces maxOutputBytes across uncompressed, RLE, and LZW modes', () => {
+        expect(() => decompress(0, dv(1, 2, 3, 4), 0, 4, 3)).toThrow(RangeError);
+        expect(() => decompress(1, dv(0x84, 0xaa), 0, 2, 3)).toThrow(RangeError);
+        expect(() => decompress(2, dv(0x41, 0x42, 0x80), 0, 3, 1)).toThrow(RangeError);
+        expect(() => decompress(0, dv(1), 0, 1, -1)).toThrow(RangeError);
+    });
 });

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Plugin } from 'vite';
@@ -30,6 +31,33 @@ const isAllowedTraceOrigin = (request: { headers: Record<string, string | string
     }
 };
 
+const rejectTraceRequest = (
+    request: IncomingMessage,
+    response: ServerResponse,
+    statusCode: number,
+    error: string,
+    closeAfterFlush = false,
+): void => {
+    response.statusCode = statusCode;
+    response.setHeader('content-type', 'application/json');
+    if (closeAfterFlush) {
+        response.setHeader('connection', 'close');
+        request.resume();
+        let closed = false;
+        const closeTimer = setTimeout(() => {
+            if (!closed) request.destroy();
+        }, 250);
+        closeTimer.unref();
+        const clearCloseTimer = () => {
+            closed = true;
+            clearTimeout(closeTimer);
+        };
+        request.once('close', clearCloseTimer);
+        response.once('close', clearCloseTimer);
+    }
+    response.end(JSON.stringify({ error }));
+};
+
 const dgdsTracePlugin = (): Plugin => {
     let traceSequence = 0;
     return {
@@ -38,22 +66,21 @@ const dgdsTracePlugin = (): Plugin => {
             server.middlewares.use('/__dgds_trace', (request, response, next) => {
                 if (request.method !== 'POST') return next();
                 if (!isAllowedTraceOrigin(request)) {
-                    response.statusCode = 403;
-                    response.setHeader('content-type', 'application/json');
-                    response.end(JSON.stringify({ error: 'Cross-origin trace uploads are forbidden.' }));
+                    rejectTraceRequest(request, response, 403, 'Cross-origin trace uploads are forbidden.');
                     return;
                 }
                 const declaredLength = Number(request.headers['content-length']);
                 if (Number.isFinite(declaredLength) && declaredLength > MAX_TRACE_BYTES) {
-                    response.statusCode = 413;
-                    response.setHeader('content-type', 'application/json');
-                    response.end(JSON.stringify({ error: 'Trace payload exceeds maximum size.' }));
-                    request.destroy();
+                    rejectTraceRequest(request, response, 413, 'Trace payload exceeds maximum size.', true);
                     return;
                 }
                 const chunks: Buffer[] = [];
                 let receivedBytes = 0;
                 let rejected = false;
+                request.on('error', () => {
+                    rejected = true;
+                    chunks.length = 0;
+                });
                 request.on('data', (chunk: Buffer | Uint8Array) => {
                     if (rejected) return;
                     const buf = Buffer.from(chunk);
@@ -61,10 +88,7 @@ const dgdsTracePlugin = (): Plugin => {
                     if (receivedBytes > MAX_TRACE_BYTES) {
                         rejected = true;
                         chunks.length = 0;
-                        response.statusCode = 413;
-                        response.setHeader('content-type', 'application/json');
-                        response.end(JSON.stringify({ error: 'Trace payload exceeds maximum size.' }));
-                        request.destroy();
+                        rejectTraceRequest(request, response, 413, 'Trace payload exceeds maximum size.', true);
                         return;
                     }
                     chunks.push(buf);
@@ -145,9 +169,9 @@ const emitDistributablePublicPlugin = (): Plugin => {
     };
 };
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, isPreview }) => ({
     base: process.env.VITE_BASE_PATH ?? '/',
-    publicDir: command === 'build' || process.env.VITE_EMPTY_PUBLIC ? false : 'public',
+    publicDir: command === 'build' || isPreview || process.env.VITE_EMPTY_PUBLIC ? false : 'public',
     plugins: [dgdsTracePlugin(), emitDistributablePublicPlugin()],
     define: {
         __BOTTLE_VERSION__: JSON.stringify(process.env.npm_package_version || '0.1.0'),

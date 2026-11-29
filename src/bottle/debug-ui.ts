@@ -253,10 +253,20 @@ export function setupDebugUI({
         container.setAttribute('aria-hidden', 'true');
     };
 
+    const hasOpenModalDialog = (): boolean => {
+        if (container.inert) return true;
+        const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
+        for (const dialog of dialogs) {
+            if (dialog.closest('[aria-hidden="true"], [hidden], [inert]')) continue;
+            return true;
+        }
+        return false;
+    };
+
     const toggle = (): void => {
         if (destroyed) return;
         if (isOpen) close();
-        else open();
+        else if (!hasOpenModalDialog()) open();
     };
 
     const onKeydown = (e: KeyboardEvent): void => {

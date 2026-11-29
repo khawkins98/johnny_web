@@ -80,9 +80,9 @@ export function createIslandLogDrawer({
         <details class="jc-log-details"><summary>Choose a specific gag</summary><label for="jc-jump-gag">Gag on this day</label><select id="jc-jump-gag"></select><button id="jc-play-gag" class="jc-full-width jc-play-day">Play gag</button></details>
         <button id="jc-return-live" class="jc-full-width" title="Return to the day and gag you left">↶ Go back</button><p id="jc-log-error" class="jc-log-error" role="status"></p>
         </section>`;
-    hud.append(rail);
+    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => rail.querySelector<T>(`[id="${id}"]`)!;
 
-    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => rail.querySelector<T>('#' + id)!;
+    hud.append(rail);
     const logClose = rail.querySelector<HTMLButtonElement>('.jc-log-close');
     const jumpDaySelect = $<HTMLSelectElement>('jc-jump-day');
     const jumpBandSelect = $<HTMLSelectElement>('jc-jump-band');

@@ -13,6 +13,7 @@ interface PlaybackShelfOptions {
     hud: HTMLElement;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
+    isCurrentMount?: () => boolean;
     isTvTabVisible: () => boolean;
     onDismissTvTab: () => void;
     onToggleLog: () => void;
@@ -53,6 +54,7 @@ export function createPlaybackShelf({
     hud,
     preferences,
     uiState,
+    isCurrentMount = () => true,
     isTvTabVisible,
     onDismissTvTab,
     onToggleLog,
@@ -87,15 +89,15 @@ export function createPlaybackShelf({
         <div class="jc-deck-brand"><div><strong><img src="${islandTitle}" alt="Johnny Web"></strong><small id="enhanced-hud-status"><span id="enhanced-hud-stage">Day 1</span> · <span id="enhanced-hud-name">On island time</span></small></div></div>
         <div class="jc-deck-tools"></div><span id="jc-deck-announcement" role="status"></span>`;
 
-    hud.append(shelfEdge, shelfHandle, deck);
-
-    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => deck.querySelector<T>('#' + id)!;
+    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => deck.querySelector<T>(`[id="${id}"]`)!;
     const deckTabs = $('jc-deck-tabs');
     const recede = $<HTMLButtonElement>('jc-deck-recede');
     const tools = deck.querySelector<HTMLElement>('.jc-deck-tools')!;
     const stageEl = $('enhanced-hud-stage');
     const nameEl = $('enhanced-hud-name');
     const announcementEl = $('jc-deck-announcement');
+
+    hud.append(shelfEdge, shelfHandle, deck);
 
     const restore = document.createElement('button');
     restore.id = 'jc-deck-restore';
@@ -460,7 +462,9 @@ export function createPlaybackShelf({
         }
         observer?.disconnect();
         unsubscribeFullView();
-        uiState.setFullView(false);
+        if (isCurrentMount()) {
+            uiState.setFullView(false);
+        }
         clearTimeout(peekTimer);
         document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerdown', onOutsidePointerDown, true);
@@ -477,7 +481,9 @@ export function createPlaybackShelf({
         restore.onclick = null;
         restoreClose.onclick = null;
         for (const b of deckButtons) b.onclick = null;
-        document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
+        if (isCurrentMount()) {
+            document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
+        }
         restoreBar.remove();
         deck.remove();
         shelfHandle.remove();

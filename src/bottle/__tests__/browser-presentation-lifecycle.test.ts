@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browserPlayback } from '../../dgds/hosts/browser-playback.ts';
+import { createMemoryStorage } from '../../dgds/utils/memory-storage.ts';
+import { createPreferencesStore } from '../../games/johnny/state/preferences-store.ts';
+import { createJohnnyUIState } from '../../games/johnny/state/ui-events.ts';
+import { setupEnhancedUI } from '../../games/johnny/ui/enhanced.ts';
 import { defineGamePackage } from '../game-package.ts';
 import type * as IdbModule from '../idb.ts';
 
@@ -49,6 +53,9 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
     stopProcess: mocks.stopProcess,
     __DEBUG__: {
         getState: vi.fn(() => null),
+        getPresentation: vi.fn(() => ({ scene: 1, name: 'TEST', playbackRate: browserPlayback.rate })),
+        stepScene: vi.fn(),
+        setPlaybackRate: vi.fn(),
         jumpToScene: vi.fn(),
         setNightMode: vi.fn(),
         refreshBackground: vi.fn(),
@@ -520,5 +527,177 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
 
         expect(browserPlayback.paused).toBe(false);
         expect(browserPlayback.rate).toBe(1);
+    });
+
+    it('keeps real setupEnhancedUI playback rate, pause, fullView, and body classes intact when a superseded mount unwinds late', async () => {
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn(() => 1),
+        );
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const sharedUiState = createJohnnyUIState();
+        const sharedPreferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        let releaseMountAInterlude!: () => void;
+        let mountBStarted!: () => void;
+        const waitForMountB = new Promise<void>((resolve) => {
+            mountBStarted = resolve;
+        });
+
+        let enhancedCount = 0;
+        const realEnhancedFactory = (options: {
+            settings: { open: () => void; refreshLayout?: () => void };
+            sequenceTools?: unknown;
+            sceneFlow?: { open: () => void } | null;
+            resolveEntry: (name: string) => unknown;
+            isCurrentMount?: () => boolean;
+        }) => {
+            enhancedCount += 1;
+            const handle = setupEnhancedUI({
+                ...options,
+                sequenceTools: options.sequenceTools as never,
+                preferences: sharedPreferences,
+                uiState: sharedUiState,
+            });
+            if (enhancedCount === 2) {
+                mountBStarted();
+            }
+            return handle;
+        };
+
+        let mountBComplete: ((res: { reason: string }) => void) | null = null;
+        let mountBOwner: object | undefined;
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner: object; onComplete: (res: { reason: string }) => void }) => {
+                mountBOwner = owner;
+                mountBComplete = onComplete;
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === mountBOwner) {
+                mountBComplete?.({ reason });
+                return true;
+            }
+            return false;
+        });
+
+        const mountA = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: realEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { spot: 1 } }),
+            runInterlude: () =>
+                new Promise<void>((resolve) => {
+                    releaseMountAInterlude = resolve;
+                }),
+        });
+
+        await vi.waitFor(() => expect(releaseMountAInterlude).toBeTypeOf('function'));
+
+        const mountBController = new AbortController();
+        const mountB = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: mountBController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: realEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await waitForMountB;
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+        browserPlayback.setRate(4);
+        browserPlayback.setPaused(true);
+        sharedUiState.setFullView(true);
+        document.body.classList.add('jc-shelf-receded');
+
+        // Unwind superseded Mount A (runs real enhancedUI.destroy() -> tvCabinet.destroy() & playbackShelf.destroy())
+        releaseMountAInterlude();
+        await expect(mountA).resolves.toBeUndefined();
+
+        expect(browserPlayback.rate).toBe(4);
+        expect(browserPlayback.paused).toBe(true);
+        expect(sharedUiState.getState().fullView).toBe(true);
+        expect(document.body.classList.contains('jc-full-view')).toBe(true);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+
+        // Active Mount B still responds to fullView transitions and owns final body-class teardown
+        sharedUiState.setFullView(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+
+        // Now Mount B owns teardown cleanly
+        mountBController.abort(new DOMException('Done', 'AbortError'));
+        await expect(mountB).rejects.toThrow('Done');
+        expect(browserPlayback.rate).toBe(1);
+        expect(browserPlayback.paused).toBe(false);
+        expect(sharedUiState.getState().fullView).toBe(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+    });
+
+    it('emits notifyPlayback(false) when superseded in the microtask window right after waitForStart resolves', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const events: string[] = [];
+        let triggerMountAStart!: () => void;
+        let mountBComplete: ((res: { reason: string }) => void) | null = null;
+        let mountBOwner: object | undefined;
+
+        const mountA = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            onStartReady: (start) => {
+                triggerMountAStart = start;
+            },
+            onPlaybackChange: (playing) => events.push(`A:${playing}`),
+            autoStart: () => false,
+        });
+
+        await vi.waitFor(() => expect(triggerMountAStart).toBeTypeOf('function'));
+
+        // Start Mount A (synchronously publishes A:true and resolves waitForStart),
+        // then supersede immediately on the next synchronous line before A's await resumes.
+        triggerMountAStart();
+        const mountBController = new AbortController();
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner: object; onComplete: (res: { reason: string }) => void }) => {
+                mountBOwner = owner;
+                mountBComplete = onComplete;
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === mountBOwner) {
+                mountBComplete?.({ reason });
+                return true;
+            }
+            return false;
+        });
+        const mountB = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: mountBController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            onPlaybackChange: (playing) => events.push(`B:${playing}`),
+            autoStart: () => true,
+        });
+
+        await expect(mountA).resolves.toBeUndefined();
+        await vi.waitFor(() => expect(events).toContain('B:true'));
+        expect(events).toEqual(['A:true', 'A:false', 'B:true']);
+
+        mountBController.abort(new DOMException('Done', 'AbortError'));
+        await expect(mountB).rejects.toThrow('Done');
+        expect(events).toEqual(['A:true', 'A:false', 'B:true', 'B:false']);
     });
 });

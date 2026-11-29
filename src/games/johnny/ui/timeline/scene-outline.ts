@@ -97,8 +97,13 @@ const linkTo = (href: string, text: string): HTMLAnchorElement => {
 /** Build external diagram, extractor source, and methodology links for an ADS gag. */
 export function renderSourceLinks(adsName: string | undefined): HTMLAnchorElement[] {
     return [
-        ...(/\.ADS$/.test(adsName ?? '')
-            ? [linkTo(`${DOCS_BASE}/${adsName}.md`, `See every gag's full flow for ${adsName} (diagram)`)]
+        ...(/\.ADS$/.test(adsName ?? '') && adsName
+            ? [
+                  linkTo(
+                      `${DOCS_BASE}/${encodeURIComponent(adsName)}.md`,
+                      `See every gag's full flow for ${adsName} (diagram)`,
+                  ),
+              ]
             : []),
         linkTo(EXTRACTOR_URL, 'See the code that reads this straight from the original data'),
         linkTo(METHODOLOGY_URL, 'How our reverse-engineering works'),

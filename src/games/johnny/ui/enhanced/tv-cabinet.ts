@@ -12,6 +12,7 @@ interface TvCabinetOptions {
     hud: HTMLElement;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
+    isCurrentMount?: () => boolean;
     onCycleSpeed?: () => void;
     onCyclePicturePreset?: () => string | undefined;
     onTvTabChange?: (visible: boolean) => void;
@@ -33,6 +34,7 @@ export function createTvCabinet({
     hud,
     preferences,
     uiState,
+    isCurrentMount = () => true,
     onCycleSpeed,
     onCyclePicturePreset,
     onTvTabChange,
@@ -49,14 +51,14 @@ export function createTvCabinet({
     cabinet.setAttribute('aria-label', 'TV controls');
     cabinet.innerHTML = `<div class="island-cabinet-art" aria-hidden="true">${cabinetArtwork}</div><span id="jc-tv-picture-paint" class="jc-tv-knob-paint jc-tv-knob-picture" aria-hidden="true"></span><span id="jc-tv-speed-paint" class="jc-tv-knob-paint jc-tv-knob-speed" aria-hidden="true"></span><button id="jc-tv-picture" class="jc-tv-dial" type="button" aria-label="Next picture preset" title="Next picture preset"><span class="jc-tv-caption">Picture preset</span></button><button id="jc-tv-speed" class="jc-tv-dial" type="button" aria-label="Change playback speed" title="Change playback speed"><span class="jc-tv-caption">Speed</span></button><button id="jc-tv-pause" type="button" aria-label="Pause screensaver" title="Pause screensaver" aria-pressed="false"><span class="jc-tv-caption">Pause</span></button>`;
 
-    hud.append(cabinetMatte, cabinet);
-
-    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => cabinet.querySelector<T>('#' + id)!;
+    const $ = <T extends HTMLElement = HTMLElement>(id: string): T => cabinet.querySelector<T>(`[id="${id}"]`)!;
     const tvPictureBtn = $<HTMLButtonElement>('jc-tv-picture');
     const tvPicturePaint = $<HTMLElement>('jc-tv-picture-paint');
     const tvSpeedBtn = $<HTMLButtonElement>('jc-tv-speed');
     const tvSpeedPaint = $<HTMLElement>('jc-tv-speed-paint');
     const tvPauseBtn = $<HTMLButtonElement>('jc-tv-pause');
+
+    hud.append(cabinetMatte, cabinet);
 
     const pauseOverlay = document.createElement('div');
     pauseOverlay.id = 'jc-pause-overlay';
@@ -211,7 +213,9 @@ export function createTvCabinet({
         if (pauseBtn) pauseBtn.onclick = null;
         tvSpeedBtn.onclick = null;
         tvPictureBtn.onclick = null;
-        browserPlayback.reset();
+        if (isCurrentMount()) {
+            browserPlayback.reset();
+        }
         pauseOverlay.remove();
         osd.remove();
         cabinet.remove();

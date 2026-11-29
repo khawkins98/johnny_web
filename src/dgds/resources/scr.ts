@@ -6,7 +6,7 @@ import { decompress } from '../compression.ts';
 import { OPAQUE_INDEXED_PALETTE_COLORS } from '../palette.ts';
 import type { ResourceEntry } from '../resource.ts';
 import type { SpriteImage } from './bmp.ts';
-import { unpack4BitImages } from './pixel-unpack.ts';
+import { resolvePixelDecompressionLimit, unpack4BitImages } from './pixel-unpack.ts';
 
 export interface LoadedScrResource {
     name: string;
@@ -36,6 +36,9 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     let blockSize = entry.data.getUint32(offset + 4, true);
     const width = entry.data.getUint16(offset + 8, true);
     const height = entry.data.getUint16(offset + 10, true);
+    if (width <= 0 || height <= 0) {
+        throw new RangeError(`Invalid SCR dimensions ${width}x${height} in ${entry.name}`);
+    }
     offset += 12;
 
     block = getString(entry.data, offset, 3);
@@ -44,14 +47,21 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     }
     blockSize = entry.data.getUint32(offset + 4, true);
     const compressionType = entry.data.getUint8(offset + 8);
-    /* const uncompressedSize = */ entry.data.getUint32(offset + 9, true);
+    const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;
     if (blockSize < 5) {
         throw new RangeError(`Invalid BIN block size ${blockSize} in ${entry.name}`);
     }
     blockSize -= 5; // take type and size out of the block
+    const maxOutputBytes = resolvePixelDecompressionLimit(
+        compressionType,
+        blockSize,
+        uncompressedSize,
+        width * height,
+        entry.name,
+    );
 
-    const data = decompress(compressionType, entry.data, offset, blockSize);
+    const data = decompress(compressionType, entry.data, offset, blockSize, maxOutputBytes);
 
     const numImages = 1;
     const image: SpriteImage = {

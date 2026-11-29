@@ -120,12 +120,9 @@ export default [
                         {
                             target: [
                                 'src/dgds/*.{mjs,ts}',
-                                'src/dgds/archive/**',
-                                'src/dgds/compression/**',
-                                'src/dgds/data/**',
-                                'src/dgds/resources/**',
-                                'src/dgds/utils/**',
+                                'src/dgds/!(hosts|scripting)/**',
                                 'src/dgds/scripting/!(scene-flow|faithful-rng|timing-compatibility|trace|diagnostics|overrides-index).{mjs,ts}',
+                                'src/dgds/scripting/!(oracle)/**',
                             ],
                             from: [
                                 'src/index.{mjs,ts}',
@@ -199,8 +196,8 @@ export default [
                         },
                         {
                             target: 'src/**',
-                            from: ['tools/**', 'src/**/__tests__/**'],
-                            message: 'Production src/ modules cannot import tools/ or __tests__/.',
+                            from: ['tools/**', 'test/**', 'src/**/__tests__/**'],
+                            message: 'Production src/ modules cannot import tools/, test/, or __tests__/.',
                         },
                     ],
                 },
@@ -278,6 +275,25 @@ export default [
                 {
                     selector: `TSExternalModuleReference > Literal.expression[value=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
                     message: PURE_BOUNDARY_MESSAGE,
+                },
+            ],
+        },
+    },
+    {
+        files: ['src/games/johnny/story/**/*.{mjs,ts}'],
+        ignores: ['src/**/__tests__/**', 'src/**/*.test.{mjs,ts}'],
+        rules: {
+            'no-restricted-globals': ['error', { globals: RESTRICTED_PLATFORM_GLOBALS, checkGlobalObject: true }],
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        {
+                            regex: '^node:',
+                            message: 'Pure Johnny story domain modules cannot import Node built-ins.',
+                        },
+                    ],
+                    paths: BARE_NODE_BUILTINS,
                 },
             ],
         },

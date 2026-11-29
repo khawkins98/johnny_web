@@ -10,7 +10,7 @@ import { decompress } from '../compression.ts';
 import { INDEXED_PALETTE_COLORS } from '../palette.ts';
 import type { PaletteColor } from '../palette.ts';
 import type { ResourceEntry } from '../resource.ts';
-import { unpack4BitImages } from './pixel-unpack.ts';
+import { resolvePixelDecompressionLimit, unpack4BitImages } from './pixel-unpack.ts';
 
 export interface SpriteImage {
     width: number;
@@ -51,10 +51,16 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
         offset += 2;
         images.push({ width: w, height: 0, pixels: [], buffer: [] });
     }
+    let totalPixels = 0;
     for (let i = 0; i < numImages; i += 1) {
         const h = entry.data.getUint16(offset, true);
         offset += 2;
-        images[i]!.height = h;
+        const image = images[i]!;
+        if (image.width <= 0 || h <= 0) {
+            throw new RangeError(`Invalid BMP frame ${i} dimensions ${image.width}x${h} in ${entry.name}`);
+        }
+        image.height = h;
+        totalPixels += image.width * h;
     }
     block = getString(entry.data, offset, 3);
     if (block !== 'BIN') {
@@ -62,13 +68,20 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
     }
     let blockSize = entry.data.getUint32(offset + 4, true);
     const compressionType = entry.data.getUint8(offset + 8);
-    /* const uncompressedSize = */ entry.data.getUint32(offset + 9, true);
+    const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;
     if (blockSize < 5) {
         throw new RangeError(`Invalid BIN block size ${blockSize} in ${entry.name}`);
     }
     blockSize -= 5; // take type and size out of the block
-    const data = decompress(compressionType, entry.data, offset, blockSize);
+    const maxOutputBytes = resolvePixelDecompressionLimit(
+        compressionType,
+        blockSize,
+        uncompressedSize,
+        totalPixels,
+        entry.name,
+    );
+    const data = decompress(compressionType, entry.data, offset, blockSize, maxOutputBytes);
     unpack4BitImages(data, images, INDEXED_PALETTE_COLORS, entry.name);
 
     return {
