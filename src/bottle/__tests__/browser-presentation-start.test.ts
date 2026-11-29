@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
-import { showDataError } from '../data-error-overlay.ts';
+import { showDataError, clearDataErrorListeners } from '../data-error-overlay.ts';
 import * as extractorModule from '../extractor.ts';
 import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
 
@@ -71,6 +71,8 @@ const options = (
 
 describe('starting playback', () => {
     afterEach(() => {
+        clearDataErrorListeners();
+        vi.unstubAllGlobals();
         document.body.innerHTML = '';
     });
 
@@ -315,7 +317,6 @@ describe('starting playback', () => {
 
     it('surfaces data-error overlay when RESOURCE.MAP omits the configured archive entry', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const origFetch = globalThis.fetch;
         try {
             document.body.innerHTML = `
                 <canvas id="bg" width="640" height="480"></canvas>
@@ -376,7 +377,6 @@ describe('starting playback', () => {
                 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
             );
         } finally {
-            globalThis.fetch = origFetch;
             errSpy.mockRestore();
         }
     });

@@ -50,6 +50,8 @@ export const buildSpriteCanvas = (image: SpriteImageLike): HTMLCanvasElement | n
 export const drawScreen = (data: { images: readonly SpriteImageLike[] }, context: CanvasRenderingContext2D): void => {
     context.canvas.width = 640;
     context.canvas.height = 480;
+    context.fillStyle = 'black';
+    context.fillRect(0, 0, 640, 480);
 
     const first = data.images[0];
     if (first) putImagePixels(first, context);

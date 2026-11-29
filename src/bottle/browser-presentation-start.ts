@@ -77,6 +77,9 @@ export const resolvePresentationCallbacks = ({
  * With `autoStart` there is no overlay and no click, so the browser keeps the
  * new AudioContext suspended: playback begins silent and sound joins at the
  * first click or key press.
+ *
+ * Rejects with `signal.reason` (or an `AbortError` `DOMException`) if `signal`
+ * aborts before playback starts; callers aborting mid-wait should catch it.
  */
 export function waitForStart({
     mountTargets = null,

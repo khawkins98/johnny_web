@@ -8,6 +8,7 @@ interface TraceEventEntry {
 
 interface TraceRecorderOptions {
     pixelHashes?: boolean;
+    /** Maximum events retained in the rolling buffer (default `50000`; non-finite falls back to `50000`; `0` drops all). */
     maxEvents?: number;
 }
 

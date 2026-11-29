@@ -45,6 +45,7 @@ export interface LoadedAdsResource {
     adsUnknown02: number;
     resources: AdsResourceRef[];
     tags: AdsTag[];
+    /** Read via `DataView` (`byteOffset`/`byteLength`); uncompressed blocks alias the shared archive `ArrayBuffer`. */
     buffer: DataView;
     scripts: AdsCommand[];
     scenes: AdsScene[];

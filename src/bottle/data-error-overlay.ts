@@ -4,6 +4,11 @@ import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } fro
 
 const wiredDropWindows = new WeakMap<Window, AbortController>();
 
+export const clearDataErrorListeners = (win: Window = window): void => {
+    wiredDropWindows.get(win)?.abort();
+    wiredDropWindows.delete(win);
+};
+
 export const showDataError = ({
     game,
     mountTargets,
@@ -35,7 +40,7 @@ export const showDataError = ({
 
     const doc = card.ownerDocument ?? document;
     const win = doc.defaultView ?? window;
-    wiredDropWindows.get(win)?.abort();
+    clearDataErrorListeners(win);
     const dropController = new AbortController();
     wiredDropWindows.set(win, dropController);
     const { signal } = dropController;

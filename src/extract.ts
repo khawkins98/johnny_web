@@ -31,18 +31,34 @@ const JOHNNY_ARCHIVE_SPEC: TscompArchiveSpec = {
     ],
 };
 
+function printUsage(exitCode: number): never {
+    const out = exitCode === 0 ? console.log : console.error;
+    out('Usage: pnpm run extract -- [--force] "<path-to-zip-or-ima>"');
+    out('');
+    out('Download the ZIP from Archive.org:');
+    out('  https://archive.org/details/screen-antics-johnny-castaway-16-color-v1.01-int.-1.4.93-win3.1-1.44m');
+    process.exit(exitCode);
+}
+
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
-const allowUnverifiedZip = args.includes('--force');
-const archivePath = args.find((arg) => arg !== '--force');
+let allowUnverifiedZip = false;
+let archivePath: string | undefined;
+
+for (const arg of args) {
+    if (arg === '--force') {
+        allowUnverifiedZip = true;
+    } else if (arg === '--help' || arg === '-h') {
+        printUsage(0);
+    } else if (arg.startsWith('-')) {
+        console.error(`✗  Unknown option: ${arg}`);
+        printUsage(1);
+    } else {
+        archivePath ??= arg;
+    }
+}
 
 if (!archivePath) {
-    console.error('Usage: pnpm run extract -- [--force] "<path-to-zip-or-ima>"');
-    console.error('');
-    console.error('Download the ZIP from Archive.org:');
-    console.error(
-        '  https://archive.org/details/screen-antics-johnny-castaway-16-color-v1.01-int.-1.4.93-win3.1-1.44m',
-    );
-    process.exit(1);
+    printUsage(1);
 }
 
 if (!existsSync(archivePath)) {

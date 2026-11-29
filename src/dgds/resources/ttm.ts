@@ -33,6 +33,7 @@ export interface LoadedTtmResource {
     ttiUnknown01: number;
     ttiUnknown02: number;
     tags: TtmTag[];
+    /** Read via `DataView` (`byteOffset`/`byteLength`); uncompressed blocks alias the shared archive `ArrayBuffer`. */
     buffer: DataView;
     scripts: TtmCommand[];
     scenes: TtmScene[];

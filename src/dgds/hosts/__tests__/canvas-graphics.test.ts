@@ -85,11 +85,13 @@ describe('canvas-graphics', () => {
         expect(createSpy).not.toHaveBeenCalled();
     });
 
-    it('drawScreen resizes canvas to 640x480 and draws only images[0] when present', () => {
+    it('drawScreen resizes canvas to 640x480, fills black backdrop, and draws images[0] when present', () => {
         const emptyCtx = makeMock2dContext({ width: 10, height: 10 });
         drawScreen({ images: [] }, emptyCtx as unknown as CanvasRenderingContext2D);
         expect(emptyCtx.canvas.width).toBe(640);
         expect(emptyCtx.canvas.height).toBe(480);
+        expect(emptyCtx.fillStyle).toBe('black');
+        expect(emptyCtx.fillRect).toHaveBeenCalledWith(0, 0, 640, 480);
         expect(emptyCtx.putImageData).not.toHaveBeenCalled();
 
         const first: SpriteImageLike = {
@@ -107,6 +109,11 @@ describe('canvas-graphics', () => {
 
         expect(imageCtx.canvas.width).toBe(640);
         expect(imageCtx.canvas.height).toBe(480);
+        expect(imageCtx.fillStyle).toBe('black');
+        expect(imageCtx.fillRect).toHaveBeenCalledWith(0, 0, 640, 480);
+        expect(imageCtx.fillRect.mock.invocationCallOrder[0]).toBeLessThan(
+            imageCtx.putImageData.mock.invocationCallOrder[0]!,
+        );
         expect(imageCtx.createImageData).toHaveBeenCalledTimes(1);
         expect(imageCtx.createImageData).toHaveBeenCalledWith(2, 1);
         expect(imageCtx.putImageData).toHaveBeenCalledTimes(1);
