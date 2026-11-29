@@ -325,6 +325,32 @@ describe('F1: CLI extract & dump contracts', () => {
             expect(dashFile.exitCode).toBe(1);
             expect(dashFile.stderr).toContain('File not found: -backup.zip');
         });
+
+        it('[cli] F1-T2-07: extract preflights non-file destinations so a blocked output never leaves mixed files', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const sandbox = createTempSandbox('f1-t2-07-');
+            const bundle = buildSyntheticArchiveBundle();
+            const zipPath = sandbox.writeFile('synthetic.zip', bundle.zipBytes);
+            const targetDir = sandbox.path('mixed-guard-out');
+
+            const mapSentinel = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+            const sndSentinel = new Uint8Array([0xca, 0xfe, 0xba, 0xbe]);
+            fs.mkdirSync(path.join(targetDir, 'RESOURCE.001'), { recursive: true });
+            fs.writeFileSync(path.join(targetDir, 'RESOURCE.MAP'), mapSentinel);
+            fs.writeFileSync(path.join(targetDir, 'SCRANTIC.SCR'), sndSentinel);
+
+            const res = await runNode(['src/extract.ts', '--force', zipPath], {
+                env: { JOHNNY_DATA_DIR: targetDir },
+            });
+
+            expect(res.exitCode).toBe(1);
+            expect(res.stderr).toMatch(/Cannot overwrite non-file destination|RESOURCE\.001/i);
+            expect(new Uint8Array(fs.readFileSync(path.join(targetDir, 'RESOURCE.MAP')))).toEqual(mapSentinel);
+            expect(new Uint8Array(fs.readFileSync(path.join(targetDir, 'SCRANTIC.SCR')))).toEqual(sndSentinel);
+            expect(fs.lstatSync(path.join(targetDir, 'RESOURCE.001')).isDirectory()).toBe(true);
+            expect(fs.readdirSync(targetDir).sort()).toEqual(['RESOURCE.001', 'RESOURCE.MAP', 'SCRANTIC.SCR']);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+        });
     });
 });
 
@@ -649,6 +675,7 @@ describe('F2: Production build (vite build) & static output', () => {
                 }
                 const result = await new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
                     let responseStarted = false;
+                    let settled = false;
                     const req = http.request({
                         hostname: '127.0.0.1',
                         port: addr.port,
@@ -667,11 +694,25 @@ describe('F2: Production build (vite build) & static output', () => {
                             body += chunk;
                         });
                         res.on('end', () => {
-                            resolve({ statusCode: res.statusCode ?? 0, body });
+                            if (!settled) {
+                                settled = true;
+                                resolve({ statusCode: res.statusCode ?? 0, body });
+                            }
+                            req.destroy();
                         });
-                        res.on('error', reject);
+                        res.on('error', (err) => {
+                            if (!settled) {
+                                settled = true;
+                                reject(err);
+                            }
+                        });
                     });
-                    req.on('error', reject);
+                    req.on('error', (err) => {
+                        if (!settled) {
+                            settled = true;
+                            reject(err);
+                        }
+                    });
                     const oneMiB = Buffer.alloc(1024 * 1024, 0x7b);
                     let sentMiB = 0;
                     const writeNext = () => {

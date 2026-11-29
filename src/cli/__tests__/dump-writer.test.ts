@@ -154,4 +154,16 @@ describe('dump-writer path sanitization & bounds checks', () => {
         expect(sandbox.exists('dump/riffs/sample2.wav')).toBe(false);
         expect(sandbox.exists('dump/riffs/sample3.wav')).toBe(false);
     });
+
+    it('propagates filesystem write errors when dumpSamples cannot write a valid sample file', () => {
+        const sandbox = createTempSandbox('dump-samples-write-err-');
+        const validRiff = new Uint8Array(12);
+        ws(validRiff, 0, 'RIFF');
+        u32(validRiff, 4, 4);
+        ws(validRiff, 8, 'WAVE');
+
+        fs.mkdirSync(sandbox.path('dump/riffs/sample1.wav'), { recursive: true });
+
+        expect(() => dumpSamples(sandbox.dir, validRiff.buffer, [-1, 0])).toThrow(/EISDIR|illegal operation/i);
+    });
 });

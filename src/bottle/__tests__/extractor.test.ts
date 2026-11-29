@@ -487,4 +487,125 @@ describe('bottle archive extractor', () => {
             expect(idbMocks.saveFiles).not.toHaveBeenCalled();
         }
     });
+
+    it('rejects incomplete packages missing audio or declared activity before writing to IndexedDB, and accepts complete ones', async () => {
+        const buildValidScr = (): Uint8Array => {
+            const out = new Uint8Array(34);
+            const view = new DataView(out.buffer);
+            writeAscii(out, 0, 'SCR\0');
+            view.setUint16(4, 1, true);
+            writeAscii(out, 8, 'DIM\0');
+            view.setUint32(12, 4, true);
+            view.setUint16(16, 1, true);
+            view.setUint16(18, 1, true);
+            writeAscii(out, 20, 'BIN\0');
+            view.setUint32(24, 6, true);
+            out[28] = 0;
+            view.setUint32(29, 1, true);
+            return out;
+        };
+        const buildMinimalAds = (): Uint8Array => {
+            const out = new Uint8Array(56);
+            const view = new DataView(out.buffer);
+            writeAscii(out, 0, 'VER\0');
+            view.setUint32(4, 5, true);
+            writeAscii(out, 8, '4.09\0');
+            writeAscii(out, 13, 'ADS\0');
+            writeAscii(out, 21, 'RES\0');
+            writeAscii(out, 31, 'SCR\0');
+            view.setUint32(35, 7, true);
+            view.setUint32(40, 2, true);
+            view.setUint16(44, 0xffff, true);
+            writeAscii(out, 46, 'TAG\0');
+            return out;
+        };
+
+        // 1. Missing declared audio.archive due to partial custom archiveSpec
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
+                { name: 'INTRO.SCR', payload: buildValidScr() },
+            ]);
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3], data: archiveBytes },
+            ]);
+            const zip = zipSync({ 'NOAUDIO.IMA': ima });
+            const game = defineGamePackage({
+                id: 'missing-audio-pkg',
+                title: 'Missing Audio',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'INTRO.SCR',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK'], compressedEntries: [] },
+                },
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+            await expect(extractArchiveToIndexedDB({ buffer: zip, filename: 'noaudio.zip', game })).rejects.toThrow(
+                /missing required file\(s\): AUDIO\.SND/i,
+            );
+            expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        }
+
+        // 2. Missing declared resources.activity entry inside the archive
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
+                { name: 'INTRO.SCR', payload: buildValidScr() },
+            ]);
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3], data: archiveBytes },
+                { name8: 'AUDIO', ext3: 'SND', clusters: [4], data: new Uint8Array([1, 2, 3]) },
+            ]);
+            const zip = zipSync({ 'NOACT.IMA': ima });
+            const game = defineGamePackage({
+                id: 'missing-activity-pkg',
+                title: 'Missing Activity',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'INTRO.SCR',
+                    activity: 'ACTIVITY.ADS',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK', 'AUDIO.SND'], compressedEntries: [] },
+                },
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+            await expect(extractArchiveToIndexedDB({ buffer: zip, filename: 'noact.zip', game })).rejects.toThrow(
+                /missing ACTIVITY\.ADS/i,
+            );
+            expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        }
+
+        // 3. Complete package with valid intro, activity, and audio succeeds and persists
+        {
+            const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
+                { name: 'INTRO.SCR', payload: buildValidScr() },
+                { name: 'ACTIVITY.ADS', payload: buildMinimalAds() },
+            ]);
+            const ima = buildSyntheticFat12Image([
+                { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+                { name8: 'GAME', ext3: 'PAK', clusters: [3, 4], data: archiveBytes },
+                { name8: 'AUDIO', ext3: 'SND', clusters: [5], data: new Uint8Array([1, 2, 3]) },
+            ]);
+            const zip = zipSync({ 'COMPLETE.IMA': ima });
+            const game = defineGamePackage({
+                id: 'complete-pkg',
+                title: 'Complete Package',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'INTRO.SCR',
+                    activity: 'ACTIVITY.ADS',
+                    archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK', 'AUDIO.SND'], compressedEntries: [] },
+                },
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+            const outputs = await extractArchiveToIndexedDB({ buffer: zip, filename: 'complete.zip', game });
+            expect(Object.keys(outputs)).toEqual(['WORLD.MAP', 'GAME.PAK', 'AUDIO.SND']);
+            expect(idbMocks.saveFiles).toHaveBeenCalledOnce();
+        }
+    });
 });

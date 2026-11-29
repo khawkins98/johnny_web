@@ -2,7 +2,7 @@ import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/ts
 import { validateRiffSampleArchive } from '../dgds/audio-samples.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { isSupportedResourceType, loadResourceEntry, loadResources } from '../dgds/resource.ts';
-import type { GamePackageDefinition } from './game-package.ts';
+import { getRequiredPackageFiles, type GamePackageDefinition } from './game-package.ts';
 import { resolvePackageDbName, saveFiles } from './idb.ts';
 
 interface ExtractArchiveOptions {
@@ -28,13 +28,9 @@ export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec
         };
     }
 
-    const rawEntries = [game.resources.map, game.resources.archive];
-    if (game.audio?.archive && !rawEntries.includes(game.audio.archive)) {
-        rawEntries.push(game.audio.archive);
-    }
     return {
         strictHash: false,
-        rawEntries,
+        rawEntries: [...getRequiredPackageFiles(game)],
         compressedEntries: [],
     };
 };
@@ -45,59 +41,77 @@ const validateExtractedArchive = (
     onProgress?: (stage: string) => void,
     signal?: AbortSignal,
 ): void => {
-    const mapBuf = outputs[game.resources.map];
-    const arcBuf = outputs[game.resources.archive];
-    if (!mapBuf || !arcBuf || game.resources.map === game.resources.archive) return;
+    const missingFiles = getRequiredPackageFiles(game).filter((name) => !outputs[name]);
+    if (missingFiles.length > 0) {
+        throw new Error(`Invalid game data: missing required file(s): ${missingFiles.join(', ')}.`);
+    }
+
+    const mapBuf = outputs[game.resources.map]!;
+    const arcBuf = outputs[game.resources.archive]!;
 
     onProgress?.('Validating game data...');
-    let resIndex;
-    try {
-        resIndex = loadResources(mapBuf, arcBuf);
-    } catch (err) {
-        throw new Error(`Could not validate game data: ${err instanceof Error ? err.message : String(err)}`, {
-            cause: err,
-        });
-    }
-
-    const archive = resIndex.getResource(game.resources.archive);
-    if (!archive) {
-        throw new Error(`Invalid game data: missing archive entry ${game.resources.archive} in ${game.resources.map}.`);
-    }
-
-    for (const entry of archive.entries) {
-        if (signal?.aborted) throw abortReason(signal);
-        if (!isSupportedResourceType(entry.type)) continue;
+    if (game.resources.map !== game.resources.archive) {
+        let resIndex;
         try {
-            loadResourceEntry(entry);
+            resIndex = loadResources(mapBuf, arcBuf);
         } catch (err) {
+            throw new Error(`Could not validate game data: ${err instanceof Error ? err.message : String(err)}`, {
+                cause: err,
+            });
+        }
+
+        const archive = resIndex.getResource(game.resources.archive);
+        if (!archive) {
             throw new Error(
-                `Corrupted game resource ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
-                { cause: err },
+                `Invalid game data: missing archive entry ${game.resources.archive} in ${game.resources.map}.`,
             );
         }
-    }
 
-    if (game.resources.intro) {
-        const intro = archive.loadEntry(game.resources.intro);
-        const images =
-            typeof intro === 'object' && intro !== null && 'images' in intro
-                ? (intro as { images?: unknown }).images
-                : null;
-        const firstImage = Array.isArray(images)
-            ? (images[0] as { width?: unknown; height?: unknown } | undefined)
-            : undefined;
-        if (
-            !firstImage ||
-            typeof firstImage.width !== 'number' ||
-            typeof firstImage.height !== 'number' ||
-            firstImage.width <= 0 ||
-            firstImage.height <= 0
-        ) {
-            throw new Error(`Invalid game data: missing or empty ${game.resources.intro}.`);
+        for (const entry of archive.entries) {
+            if (signal?.aborted) throw abortReason(signal);
+            if (!isSupportedResourceType(entry.type)) continue;
+            try {
+                loadResourceEntry(entry);
+            } catch (err) {
+                throw new Error(
+                    `Corrupted game resource ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
+                    { cause: err },
+                );
+            }
+        }
+
+        if (game.resources.intro) {
+            const intro = archive.loadEntry(game.resources.intro);
+            const images =
+                typeof intro === 'object' && intro !== null && 'images' in intro
+                    ? (intro as { images?: unknown }).images
+                    : null;
+            const firstImage = Array.isArray(images)
+                ? (images[0] as { width?: unknown; height?: unknown } | undefined)
+                : undefined;
+            if (
+                !firstImage ||
+                typeof firstImage.width !== 'number' ||
+                typeof firstImage.height !== 'number' ||
+                firstImage.width <= 0 ||
+                firstImage.height <= 0
+            ) {
+                throw new Error(`Invalid game data: missing or empty ${game.resources.intro}.`);
+            }
+        }
+
+        if (game.resources.activity) {
+            const activityEntry = archive.getEntry(game.resources.activity);
+            if (!activityEntry) {
+                throw new Error(`Invalid game data: missing ${game.resources.activity}.`);
+            }
+            if (isSupportedResourceType(activityEntry.type) && !archive.loadEntry(game.resources.activity)) {
+                throw new Error(`Invalid game data: could not load ${game.resources.activity}.`);
+            }
         }
     }
 
-    if (game.audio?.archive && outputs[game.audio.archive]) {
+    if (game.audio?.archive) {
         if (signal?.aborted) throw abortReason(signal);
         try {
             validateRiffSampleArchive(outputs[game.audio.archive]!, game.audio.sampleOffsets, game.audio.archive);

@@ -64,6 +64,7 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { runBrowserPresentation } from '../browser-presentation.ts';
+import { acquireMountSession } from '../presentation-resources.ts';
 
 const testGame = defineGamePackage({
     id: 'lifecycle-test',
@@ -699,5 +700,173 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         mountBController.abort(new DOMException('Done', 'AbortError'));
         await expect(mountB).rejects.toThrow('Done');
         expect(events).toEqual(['A:true', 'A:false', 'B:true', 'B:false']);
+    });
+
+    it('resets inherited paused/rate playback state at mount handoff while preserving subsequent replacement changes', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const sharedUiState = createJohnnyUIState();
+        const sharedPreferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        let releaseMountAInterlude!: () => void;
+        let mountBObservedPlayback: { paused: boolean; rate: number } | null = null;
+        let resolveMountBReady!: () => void;
+        const mountBReady = new Promise<void>((resolve) => {
+            resolveMountBReady = resolve;
+        });
+
+        let enhancedCall = 0;
+        const observedEnhancedFactory = (options: {
+            settings: { open: () => void; refreshLayout?: () => void };
+            sequenceTools?: unknown;
+            sceneFlow?: { open: () => void } | null;
+            resolveEntry: (name: string) => unknown;
+            isCurrentMount?: () => boolean;
+        }) => {
+            enhancedCall += 1;
+            const handle = setupEnhancedUI({
+                ...options,
+                sequenceTools: options.sequenceTools as never,
+                preferences: sharedPreferences,
+                uiState: sharedUiState,
+            });
+            if (enhancedCall === 2) {
+                mountBObservedPlayback = { paused: browserPlayback.paused, rate: browserPlayback.rate };
+                resolveMountBReady();
+            }
+            return handle;
+        };
+
+        let mountBComplete: ((res: { reason: string }) => void) | null = null;
+        let mountBOwner: object | undefined;
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner: object; onComplete: (res: { reason: string }) => void }) => {
+                mountBOwner = owner;
+                mountBComplete = onComplete;
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === mountBOwner) {
+                mountBComplete?.({ reason });
+                return true;
+            }
+            return false;
+        });
+
+        const mountA = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: observedEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { id: 'hold-a' } }),
+            runInterlude: () =>
+                new Promise<void>((resolve) => {
+                    releaseMountAInterlude = resolve;
+                }),
+        });
+
+        await vi.waitFor(() => expect(releaseMountAInterlude).toBeTypeOf('function'));
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(4);
+
+        const mountBController = new AbortController();
+        const mountB = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: mountBController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: observedEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await mountBReady;
+        expect(mountBObservedPlayback).toEqual({ paused: false, rate: 1 });
+
+        // Mutate Mount B's playback before Mount A finishes unwinding -> late teardown must not clobber B
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(2);
+        releaseMountAInterlude();
+        await expect(mountA).resolves.toBeUndefined();
+
+        expect(browserPlayback.paused).toBe(true);
+        expect(browserPlayback.rate).toBe(2);
+
+        mountBController.abort(new DOMException('Done', 'AbortError'));
+        await expect(mountB).rejects.toThrow('Done');
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+    });
+
+    it('leaves the live mount intact when acquireMountSession or runBrowserPresentation is invoked with an already-aborted signal', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+
+        // Direct acquireMountSession probe
+        const liveSession = acquireMountSession(mountTargets);
+        const abortedSession = acquireMountSession(
+            mountTargets,
+            AbortSignal.abort(new DOMException('Pre-aborted', 'AbortError')),
+        );
+        expect(liveSession.isOwner()).toBe(true);
+        expect(liveSession.signal.aborted).toBe(false);
+        expect(abortedSession.isCurrent()).toBe(false);
+        expect(abortedSession.isOwner()).toBe(false);
+        expect(abortedSession.signal.aborted).toBe(true);
+        abortedSession.release();
+        expect(liveSession.isOwner()).toBe(true);
+        liveSession.release();
+
+        // Full runBrowserPresentation probe
+        let activeOwner: object | undefined;
+        let finishActive: ((res: { reason: string }) => void) | null = null;
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner: object; onComplete: (res: { reason: string }) => void }) => {
+                activeOwner = owner;
+                finishActive = onComplete;
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === activeOwner) {
+                finishActive?.({ reason });
+                return true;
+            }
+            return false;
+        });
+
+        const liveController = new AbortController();
+        const liveRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: liveController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+        });
+
+        await vi.waitFor(() => expect(finishActive).toBeTypeOf('function'));
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(4);
+
+        const cancelledRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: AbortSignal.abort(new DOMException('Cancelled before mount', 'AbortError')),
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+        });
+
+        await expect(cancelledRun).rejects.toThrow('Cancelled before mount');
+        expect(liveController.signal.aborted).toBe(false);
+        expect(mocks.stopProcess).not.toHaveBeenCalled();
+        expect(browserPlayback.paused).toBe(true);
+        expect(browserPlayback.rate).toBe(4);
+
+        liveController.abort(new DOMException('Live done', 'AbortError'));
+        await expect(liveRun).rejects.toThrow('Live done');
     });
 });

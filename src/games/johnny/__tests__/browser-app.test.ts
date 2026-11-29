@@ -139,7 +139,7 @@ describe('Johnny Castaway composition root', () => {
         document.body.innerHTML = '';
     });
 
-    it('consumes ?reset before opening IDB while preserving other params, and sets data-error overlay immediately to lift #jc-loading', async () => {
+    it('consumes ?reset after resetting IDB while preserving other params, and sets data-error overlay immediately to lift #jc-loading', async () => {
         window.history.replaceState(null, '', '/?reset=1&faithfulRng=on#stage=ACTIVITY.ADS:1&day=2&mode=preview');
         vi.stubGlobal(
             'fetch',

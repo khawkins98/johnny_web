@@ -16,6 +16,7 @@ const buildId =
     })();
 
 const MAX_TRACE_BYTES = 16 * 1024 * 1024;
+const MAX_TRACE_DRAIN_EXCESS = 4 * 1024 * 1024;
 
 const isAllowedTraceOrigin = (request: { headers: Record<string, string | string[] | undefined> }): boolean => {
     const fetchSite = request.headers['sec-fetch-site'];
@@ -38,24 +39,56 @@ const rejectTraceRequest = (
     error: string,
     closeAfterFlush = false,
 ): void => {
+    const payload = Buffer.from(JSON.stringify({ error }), 'utf8');
     response.statusCode = statusCode;
     response.setHeader('content-type', 'application/json');
-    if (closeAfterFlush) {
-        response.setHeader('connection', 'close');
-        request.resume();
-        let closed = false;
-        const closeTimer = setTimeout(() => {
-            if (!closed) request.destroy();
-        }, 250);
-        closeTimer.unref();
-        const clearCloseTimer = () => {
-            closed = true;
-            clearTimeout(closeTimer);
-        };
-        request.once('close', clearCloseTimer);
-        response.once('close', clearCloseTimer);
+    response.setHeader('content-length', payload.byteLength);
+    if (!closeAfterFlush) {
+        response.end(payload);
+        return;
     }
-    response.end(JSON.stringify({ error }));
+
+    response.setHeader('connection', 'close');
+    if (request.complete) {
+        response.end(payload);
+        return;
+    }
+
+    // Write the full response body immediately via Content-Length while briefly
+    // draining in-flight request chunks so clients read 413 without TCP RST.
+    response.write(payload);
+    let finished = false;
+    let drainedExcess = 0;
+    const finish = (forceDestroy = false): void => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(drainTimer);
+        request.off('data', onDrain);
+        request.off('end', onEnd);
+        request.off('close', onClose);
+        response.off('close', onClose);
+        if (!response.writableEnded && !response.destroyed) {
+            response.end();
+        }
+        if (forceDestroy && !request.destroyed) {
+            request.destroy();
+        }
+    };
+    const onDrain = (chunk: Buffer | Uint8Array): void => {
+        drainedExcess += chunk.byteLength;
+        if (drainedExcess >= MAX_TRACE_DRAIN_EXCESS) {
+            finish(true);
+        }
+    };
+    const onEnd = (): void => finish(false);
+    const onClose = (): void => finish(false);
+    const drainTimer = setTimeout(() => finish(true), 250);
+    drainTimer.unref();
+    request.on('data', onDrain);
+    request.once('end', onEnd);
+    request.once('close', onClose);
+    response.once('close', onClose);
+    request.resume();
 };
 
 const dgdsTracePlugin = (): Plugin => {

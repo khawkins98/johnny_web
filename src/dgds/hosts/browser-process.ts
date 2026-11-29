@@ -1,5 +1,8 @@
 /**
  * Browser host for an instance-owned DGDS runtime.
+ *
+ * Manages a single active browser runtime per tab; explicit `owner` tokens ensure
+ * delayed teardown from a superseded mount cannot stop its replacement.
  */
 import { browserPlayback } from './browser-playback.ts';
 import { createSoftwareSurface } from '../scripting/surface.ts';
@@ -68,8 +71,13 @@ const beginDiagnosticTrace = (): TraceRecorder => {
     return diagnosticTrace;
 };
 
+const ensureDiagnosticTrace = (): TraceRecorder | null => {
+    if (!diagnostics.trace) return null;
+    return diagnosticTrace?.active ? diagnosticTrace : beginDiagnosticTrace();
+};
+
 diagnostics.subscribeEvents((type, data) => {
-    diagnosticTrace?.record(type, { recordedAt: new Date().toISOString(), ...data });
+    ensureDiagnosticTrace()?.record(type, { recordedAt: new Date().toISOString(), ...data });
 });
 
 diagnostics.subscribe((current, previous) => {
@@ -174,13 +182,15 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
     });
     activeFramePresenter = framePresenter;
 
-    if (!runtimeInitialState.trace && diagnostics.trace) {
-        const activeTrace = diagnosticTrace?.active ? diagnosticTrace : beginDiagnosticTrace();
-        runtime.state.trace = activeTrace;
-        activeTrace.record('runtime-start', {
-            recordedAt: new Date().toISOString(),
-            engine: runtime.describe(),
-        });
+    if (!runtimeInitialState.trace) {
+        const activeTrace = ensureDiagnosticTrace();
+        if (activeTrace) {
+            runtime.state.trace = activeTrace;
+            activeTrace.record('runtime-start', {
+                recordedAt: new Date().toISOString(),
+                engine: runtime.describe(),
+            });
+        }
     }
     if (diagnostics.console) {
         browserLogger.log('[DGDS] Diagnostics session', runtimeSessionInfo());
@@ -270,12 +280,12 @@ export const __DEBUG__ = {
     getState: () => activeRuntime?.state ?? null,
     getTrace: () => diagnosticTrace?.snapshot() || [],
     saveTrace: () => {
-        const trace = diagnosticTrace;
+        const trace = diagnosticTrace ?? ensureDiagnosticTrace();
         if (!trace) throw new Error('Diagnostics are disabled; enable them in Settings first');
         return downloadJSONLines(trace.toJSONLines());
     },
     persistTrace: () => {
-        const trace = diagnosticTrace;
+        const trace = diagnosticTrace ?? ensureDiagnosticTrace();
         if (!trace) throw new Error('Diagnostics are disabled; enable them in Settings first');
         return persistTrace(trace);
     },

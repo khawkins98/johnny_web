@@ -10,9 +10,10 @@
  * Output written to: public/data/RESOURCE.MAP, RESOURCE.001, SCRANTIC.SCR
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFilesAtomically } from './cli/atomic-write.ts';
 import { ArchiveOutputHashMismatchError, extractTscompArchive, ZipHashMismatchError } from './dgds/archive/tscomp.ts';
 import type { TscompArchiveSpec } from './dgds/archive/tscomp.ts';
 import { johnnyCastaway } from './games/johnny/manifest.ts';
@@ -35,36 +36,6 @@ function printUsage(exitCode: number): never {
     out('  https://archive.org/details/screen-antics-johnny-castaway-16-color-v1.01-int.-1.4.93-win3.1-1.44m');
     process.exit(exitCode);
 }
-
-const writeFilesAtomically = (targetDir: string, files: Record<string, ArrayBuffer>): void => {
-    mkdirSync(targetDir, { recursive: true });
-    const staged: Array<{ readonly tmpPath: string; readonly targetPath: string; readonly byteLength: number }> = [];
-    try {
-        let index = 0;
-        for (const [name, data] of Object.entries(files)) {
-            const safeName = path.basename(name);
-            const targetPath = path.join(targetDir, safeName);
-            const tmpPath = path.join(targetDir, `.tmp-${process.pid}-${index++}-${safeName}`);
-            staged.push({ tmpPath, targetPath, byteLength: data.byteLength });
-            writeFileSync(tmpPath, Buffer.from(data));
-        }
-        for (const entry of staged) {
-            renameSync(entry.tmpPath, entry.targetPath);
-        }
-        for (const entry of staged) {
-            console.log(`   ${path.basename(entry.targetPath)}: ${(entry.byteLength / 1024).toFixed(1)} KB`);
-        }
-    } catch (error) {
-        for (const entry of staged) {
-            try {
-                rmSync(entry.tmpPath, { force: true });
-            } catch {
-                // Best-effort cleanup of temp staging files
-            }
-        }
-        throw error;
-    }
-};
 
 const rawArgs = process.argv.slice(2);
 // pnpm 10 forwards a single leading '--' when invoked as `pnpm run extract -- ...`.
@@ -121,7 +92,10 @@ try {
         },
     );
 
-    writeFilesAtomically(outDir, files);
+    const written = writeFilesAtomically(outDir, files);
+    for (const entry of written) {
+        console.log(`   ${entry.name}: ${(entry.byteLength / 1024).toFixed(1)} KB`);
+    }
 
     console.log('');
     console.log(`✓  Done! Files written to ${outDirLabel}`);

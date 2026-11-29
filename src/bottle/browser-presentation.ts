@@ -552,6 +552,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             throw mountSession.signal.reason ?? new DOMException('Aborted', 'AbortError');
         }
 
+        // Establish fresh playback state at mount handoff because superseded mounts
+        // intentionally skip resetting browserPlayback during late teardown.
+        browserPlayback.reset();
+
         const mainCanvas = mountTargets.mainCanvas;
         const mainContext = mainCanvas.getContext('2d')!;
         mainContext.clearRect(0, 0, 640, 480);

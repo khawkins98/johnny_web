@@ -255,3 +255,15 @@ export const defineGamePackage = <T extends GamePackageDefinition>(definition: T
     requireStringField(definition.resources?.archive, 'resources.archive');
     return deepFreeze(definition);
 };
+
+/**
+ * Return the deduplicated list of top-level files required to boot and run a
+ * Bottle game package (map, resource archive, and optional audio archive).
+ */
+export const getRequiredPackageFiles = (game: GamePackageDefinition): readonly string[] => {
+    const files = [game.resources.map, game.resources.archive];
+    if (game.audio?.archive && !files.includes(game.audio.archive)) {
+        files.push(game.audio.archive);
+    }
+    return files;
+};

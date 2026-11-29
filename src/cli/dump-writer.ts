@@ -19,12 +19,14 @@ export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffs
     for (let index = 0; index < sampleOffsets.length; index += 1) {
         const offset = sampleOffsets[index];
         if (offset === undefined || offset < 0) continue;
+        let buffer: ArrayBuffer;
         try {
-            const buffer = extractRiffSampleSlice(scrbuffer, offset, { sampleIndex: index });
-            fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
-        } catch {
-            // Skip invalid/out-of-bounds offsets cleanly while dumping valid samples
+            buffer = extractRiffSampleSlice(scrbuffer, offset, { sampleIndex: index });
+        } catch (error) {
+            if (error instanceof RangeError) continue;
+            throw error;
         }
+        fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
     }
 };
 

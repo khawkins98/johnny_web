@@ -5,6 +5,7 @@ import { createEntryResourceProvider, type ResourceProvider } from '../dgds/reso
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
 import { dismissDataError, showDataError } from './data-error-overlay.ts';
 import {
+    getRequiredPackageFiles,
     requireStringField,
     type BottleMountTargets,
     type BottleOverlayKind,
@@ -12,6 +13,13 @@ import {
 } from './game-package.ts';
 import { getDB, IdbResetError, loadFiles, resolvePackageDbName } from './idb.ts';
 
+/**
+ * Single-active-browser-presentation contract:
+ * `browser-process`, `browserPlayback`, and the enhanced HUD manage one active
+ * presentation per browser tab. `activeMountControllers` tracks per-canvas
+ * ownership without retaining detached canvases via WeakMap so superseded mounts
+ * unwind without clobbering their replacement.
+ */
 const activeMountControllers = new WeakMap<object, AbortController>();
 
 export class MountSupersededError extends Error {
@@ -30,6 +38,19 @@ export interface MountSession {
 }
 
 export function acquireMountSession(mountTargets: BottleMountTargets, externalSignal?: AbortSignal): MountSession {
+    // Do not evict or supersede a live presentation for an already-cancelled startup attempt.
+    if (externalSignal?.aborted) {
+        const controller = new AbortController();
+        controller.abort(externalSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+        return {
+            controller,
+            signal: controller.signal,
+            isCurrent: () => false,
+            isOwner: () => false,
+            release: () => {},
+        };
+    }
+
     const key: object = mountTargets.mainCanvas ?? mountTargets;
     const previous = activeMountControllers.get(key);
     const controller = new AbortController();
@@ -42,11 +63,7 @@ export function acquireMountSession(mountTargets: BottleMountTargets, externalSi
         controller.abort(externalSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
     };
     if (externalSignal) {
-        if (externalSignal.aborted) {
-            onExternalAbort();
-        } else {
-            externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-        }
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
     return {
@@ -166,10 +183,9 @@ export async function loadBrowserPresentationResources({
 
         // 1. Try to load from IndexedDB first
         const dbName = resolvePackageDbName(game);
+        const requiredFiles = getRequiredPackageFiles(game);
         let idbReady = false;
-        let mapBuf: ArrayBuffer | undefined;
-        let arcBuf: ArrayBuffer | undefined;
-        let sndBuf: ArrayBuffer | undefined;
+        const fileBuffers = new Map<string, ArrayBuffer>();
         try {
             await getDB({ reset: resetStorage, dbName });
             idbReady = true;
@@ -177,7 +193,7 @@ export async function loadBrowserPresentationResources({
             if (!isActive()) return null;
             if (e instanceof IdbResetError) {
                 return reportDataError({
-                    missing: [game.resources.map, game.resources.archive, game.audio.archive],
+                    missing: [...requiredFiles],
                     detail: e.message,
                     allowImport: false,
                 });
@@ -192,13 +208,12 @@ export async function loadBrowserPresentationResources({
         }
         if (idbReady) {
             try {
-                [mapBuf, arcBuf, sndBuf] = await loadFiles(
-                    [game.resources.map, game.resources.archive, game.audio.archive],
-                    {
-                        dbName,
-                    },
-                );
+                const loadedBuffers = await loadFiles(requiredFiles, { dbName });
                 if (!isActive()) return null;
+                requiredFiles.forEach((name, index) => {
+                    const buffer = loadedBuffers[index];
+                    if (buffer) fileBuffers.set(name, buffer);
+                });
             } catch (e) {
                 if (!isActive()) return null;
                 browserLogger.warn('IndexedDB read failed:', e);
@@ -206,14 +221,13 @@ export async function loadBrowserPresentationResources({
         }
 
         // 2. Fallback to network fetch if not in IDB
-        if (!mapBuf || !arcBuf || !sndBuf) {
-            const names = [game.resources.map, game.resources.archive, game.audio.archive] as const;
+        if (requiredFiles.some((name) => !fileBuffers.has(name))) {
             const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
             const fetchResults = await Promise.allSettled(
-                names.map((name) => fetch(`${baseUrl}data/${name}`, { signal: session.signal })),
+                requiredFiles.map((name) => fetch(`${baseUrl}data/${name}`, { signal: session.signal })),
             );
             if (!isActive()) return null;
-            const failedFetches = names.filter((_name, index) => {
+            const failedFetches = requiredFiles.filter((_name, index) => {
                 const result = fetchResults[index]!;
                 return result.status === 'rejected' || isMissing(result.value);
             });
@@ -224,15 +238,19 @@ export async function loadBrowserPresentationResources({
             const responses = fetchResults.map((result) => (result as PromiseFulfilledResult<Response>).value);
             const bodyResults = await Promise.allSettled(responses.map((r) => r.arrayBuffer()));
             if (!isActive()) return null;
-            const failedBodies = names.filter((_name, index) => bodyResults[index]!.status === 'rejected');
+            const failedBodies = requiredFiles.filter((_name, index) => bodyResults[index]!.status === 'rejected');
             if (failedBodies.length) {
                 return reportDataError({ missing: failedBodies });
             }
 
-            [mapBuf, arcBuf, sndBuf] = bodyResults.map(
-                (result) => (result as PromiseFulfilledResult<ArrayBuffer>).value,
-            ) as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
+            requiredFiles.forEach((name, index) => {
+                fileBuffers.set(name, (bodyResults[index] as PromiseFulfilledResult<ArrayBuffer>).value);
+            });
         }
+
+        const mapBuf = fileBuffers.get(game.resources.map)!;
+        const arcBuf = fileBuffers.get(game.resources.archive)!;
+        const sndBuf = fileBuffers.get(game.audio.archive)!;
 
         let res;
         try {
