@@ -249,6 +249,70 @@ describe('starting playback', () => {
         }
     });
 
+    it('falls back to mountTargets.storage for sound state when waitForStart receives storage: null', async () => {
+        const { playButton, mountTargets } = page();
+        const targets: BottleMountTargets = {
+            ...mountTargets,
+            storage: {
+                getItem: vi.fn((key: string) => (key === 'jc-sound' ? 'off' : null)),
+                setItem: vi.fn(),
+                removeItem: vi.fn(),
+            },
+        };
+
+        const autoAudio = manager('running');
+        await waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: autoAudio as unknown as Parameters<typeof waitForStart>[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: null,
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+            autoStart: true,
+        });
+        expect(autoAudio.setEnabled).toHaveBeenCalledWith(false);
+
+        const manualAudio = manager('running');
+        const manualPromise = waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: manualAudio as unknown as Parameters<typeof waitForStart>[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: null,
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+        });
+        playButton.click();
+        await manualPromise;
+        expect(manualAudio.setEnabled).toHaveBeenCalledWith(false);
+
+        const explicitAudio = manager('running');
+        await waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: explicitAudio as unknown as Parameters<
+                typeof waitForStart
+            >[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: {
+                getItem: vi.fn(() => 'on'),
+                setItem: vi.fn(),
+                removeItem: vi.fn(),
+            },
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+            autoStart: true,
+        });
+        expect(explicitAudio.setEnabled).toHaveBeenCalledWith(true);
+    });
+
     it('surfaces data-error overlay when RESOURCE.MAP omits the configured archive entry', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const origFetch = globalThis.fetch;

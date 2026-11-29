@@ -95,7 +95,8 @@ export function waitForStart({
 }: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager | null }> {
     const { notifyOverlay, notifyPlayback, resolvedIsSoundEnabled } = resolvePresentationCallbacks({
         mountTargets,
-        storage,
+        // Preserve waitForStart's null-coalescing fallback to mountTargets.storage.
+        storage: storage ?? undefined,
         isSoundEnabled,
         soundSettingKey,
         onOverlayChange,
