@@ -381,6 +381,75 @@ describe('starting playback', () => {
         }
     });
 
+    it('surfaces data-error overlay when a 200 fetch response body rejects mid-stream', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg" width="640" height="480"></canvas>
+                <canvas id="fg" width="640" height="480"></canvas>
+                <div id="err-overlay"><div id="err-card"><p id="err-detail"></p></div></div>`;
+            for (const canvas of document.querySelectorAll('canvas')) {
+                vi.spyOn(canvas, 'getContext').mockReturnValue({
+                    clearRect: vi.fn(),
+                    drawImage: vi.fn(),
+                } as unknown as CanvasRenderingContext2D);
+            }
+
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async (url: string) => ({
+                    ok: true,
+                    headers: new Headers({ 'content-type': 'application/octet-stream' }),
+                    arrayBuffer: async () => {
+                        if (url.endsWith('GAME.PAK')) {
+                            throw new TypeError('stream interrupted');
+                        }
+                        return new Uint8Array(0).buffer;
+                    },
+                })),
+            );
+
+            const overlays: BottleOverlayKind[] = [];
+            const game = defineGamePackage({
+                id: 'dropped-body-test',
+                title: 'Dropped Body Test',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'TITLE.SCR',
+                    activity: 'BRIDGE.SCN',
+                    archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
+                },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            await expect(
+                runBrowserPresentation({
+                    game,
+                    mountTargets: {
+                        mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                        canvas: document.getElementById('fg') as HTMLCanvasElement,
+                        dataErrorOverlay: document.getElementById('err-overlay'),
+                        dataErrorCard: document.getElementById('err-card'),
+                        dataErrorDetail: document.getElementById('err-detail'),
+                        onOverlayChange: (overlay) => overlays.push(overlay),
+                    },
+                    setupSettingsUI: () => ({ open: vi.fn() }),
+                }),
+            ).resolves.toBeUndefined();
+
+            expect(overlays).toEqual(['data-error']);
+            expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+            expect(errSpy).toHaveBeenCalledWith('[bottle-dgds:dropped-body-test]', 'GAME.PAK', '');
+        } finally {
+            warnSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
     it('rejects and removes all start-screen listeners when signal aborts while waiting or beforehand', async () => {
         const { overlay, playButton, mountTargets } = page();
         const audioManager = manager('running');
@@ -660,6 +729,80 @@ describe('starting playback', () => {
 
             await expect(startPromise).rejects.toThrow('Aborted autoStart');
             expect(playbackStates).toEqual([]);
+            expect(audioManager.stopAll).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('finishes fallible start preparation before notifying playback and rolls back published true on abort', async () => {
+        // 1. autoStart: onPlaybackChange(true) aborts synchronously -> publishes [true, false], stops audio, detaches gesture listeners
+        {
+            const { mountTargets } = page();
+            const audioManager = manager('suspended');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    autoStart: true,
+                    signal: controller.signal,
+                    onPlaybackChange: (playing: boolean) => {
+                        playbackStates.push(playing);
+                        if (playing) controller.abort(new DOMException('Aborted on auto playback', 'AbortError'));
+                    },
+                }),
+            );
+
+            await expect(startPromise).rejects.toThrow('Aborted on auto playback');
+            expect(playbackStates).toEqual([true, false]);
+            expect(audioManager.stopAll).toHaveBeenCalledOnce();
+
+            window.dispatchEvent(new Event('keydown'));
+            expect(audioManager.context.resume).not.toHaveBeenCalled();
+        }
+
+        // 2. Manual Play: refreshLayout throws -> rejects without ever notifying playback
+        {
+            const { playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    settings: {
+                        open: vi.fn(),
+                        refreshLayout: vi.fn(() => {
+                            throw new Error('Layout failed');
+                        }),
+                    },
+                    onPlaybackChange: (playing: boolean) => playbackStates.push(playing),
+                }),
+            );
+            playButton.click();
+
+            await expect(startPromise).rejects.toThrow('Layout failed');
+            expect(playbackStates).toEqual([]);
+        }
+
+        // 3. Manual Play: onPlaybackChange(true) aborts synchronously -> publishes [true, false] and stops audio
+        {
+            const { playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    signal: controller.signal,
+                    onPlaybackChange: (playing: boolean) => {
+                        playbackStates.push(playing);
+                        if (playing) controller.abort(new DOMException('Aborted on manual playback', 'AbortError'));
+                    },
+                }),
+            );
+            playButton.click();
+
+            await expect(startPromise).rejects.toThrow('Aborted on manual playback');
+            expect(playbackStates).toEqual([true, false]);
             expect(audioManager.stopAll).toHaveBeenCalledOnce();
         }
     });

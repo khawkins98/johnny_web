@@ -440,7 +440,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     });
     if (!loaded) return;
 
-    const { arcBuf, sndBuf, resourceProvider, introRes, title, titleBounds } = loaded;
+    const { sndBuf, resourceProvider, introRes, title, titleBounds } = loaded;
 
     // One faithful stream shared across the whole session (matches the binary's
     // single generator). Opt-in: its pick() drives ADS RANDOM choices. We
@@ -451,7 +451,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     let faithfulPick: FaithfulRng['pick'] | null = null;
     if (faithfulRngEnabled()) {
         try {
-            faithfulRandom = faithfulRandomFromArchive(new Uint8Array(arcBuf));
+            faithfulRandom = faithfulRandomFromArchive(new Uint8Array(sndBuf));
             faithfulPick = faithfulRandom.pick;
             configureStoryRandom(faithfulRandom);
             browserLogger.log('[DGDS] Experimental faithful RNG enabled for confirmed authored choices');
@@ -615,5 +615,6 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         debugUI = null;
         sceneFlow?.destroy?.();
         sceneFlow = null;
+        debugRuns?.destroy();
     }
 };

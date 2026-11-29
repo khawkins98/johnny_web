@@ -305,4 +305,46 @@ describe('debug run coordinator', () => {
         coordinator.activate(coordinator.takeOverride()!);
         expect(coordinator.status()).toMatchObject({ preview: true, band: 'night' });
     });
+
+    it('unsubscribes upstream status, aborts active attempt, and clears listeners on destroy()', () => {
+        const upstreamUnsubscribe = vi.fn();
+        let publishFromUpstream: (status: StorySequenceStatus | null) => void = () => {};
+        const upstreamStatus = vi.fn<() => StorySequenceStatus | null>(() => ({ storyDay: 1 }));
+        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
+            publishFromUpstream = listener;
+            return upstreamUnsubscribe;
+        });
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview: (script, tagId) => ({ script, tagId, preview: true }),
+                planFrom: vi.fn(),
+                status: upstreamStatus,
+                subscribeStatus,
+            },
+            stopRuntime: vi.fn(),
+        })!;
+
+        const downstreamListener = vi.fn();
+        coordinator.subscribeStatus(downstreamListener);
+        downstreamListener.mockClear();
+        upstreamStatus.mockClear();
+        const attempt = coordinator.beginAttempt();
+
+        coordinator.destroy();
+        coordinator.destroy();
+
+        expect(upstreamUnsubscribe).toHaveBeenCalledOnce();
+        expect(attempt.signal.aborted).toBe(true);
+        expect(attempt.signal.reason).toBe('destroy');
+
+        // Upstream publications after teardown neither query status nor reach downstream listeners.
+        publishFromUpstream({ storyDay: 2 });
+        expect(upstreamStatus).not.toHaveBeenCalled();
+        expect(downstreamListener).not.toHaveBeenCalled();
+
+        // New subscriptions after destroy do not retain listeners either.
+        const lateListener = vi.fn();
+        coordinator.subscribeStatus(lateListener);
+        expect(lateListener).not.toHaveBeenCalled();
+    });
 });

@@ -149,25 +149,52 @@ export function waitForStart({
             }
         };
 
+        const rollbackStart = (
+            audioManager: BrowserAudioManager | null,
+            playbackPublished: boolean,
+            stopGestureResume?: () => void,
+        ) => {
+            stopGestureResume?.();
+            audioManager?.stopAll?.();
+            if (!playbackPublished) return;
+            try {
+                notifyPlayback?.(false);
+            } catch (err) {
+                browserLogger.warn('[DGDS] Failed to roll back playback notification:', err);
+            }
+        };
+
         if (autoStart) {
-            const audioManager = audioManagerForStart();
-            if (rejectIfAborted()) {
-                audioManager?.stopAll?.();
-                return;
+            let audioManager: BrowserAudioManager | null = null;
+            let stopGestureResume: (() => void) | undefined;
+            let playbackPublished = false;
+            try {
+                audioManager = audioManagerForStart();
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                notifyOverlay?.('none');
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                stopGestureResume = resumeAudioOnFirstGesture(audioManager, signal);
+                playbackPublished = true;
+                notifyPlayback?.(true);
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                settled = true;
+                resolve({ audioManager });
+            } catch (err) {
+                rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                if (!settled) {
+                    settled = true;
+                    reject(err);
+                }
             }
-            notifyOverlay?.('none');
-            if (rejectIfAborted()) {
-                audioManager?.stopAll?.();
-                return;
-            }
-            notifyPlayback?.(true);
-            if (rejectIfAborted()) {
-                audioManager?.stopAll?.();
-                return;
-            }
-            resumeAudioOnFirstGesture(audioManager, signal);
-            settled = true;
-            resolve({ audioManager });
             return;
         }
 
@@ -216,23 +243,30 @@ export function waitForStart({
 
         const start = () => {
             startAbort.abort();
+            let audioManager: BrowserAudioManager | null = null;
+            let playbackPublished = false;
             try {
                 overlay?.classList.remove('visible');
                 notifyOverlay?.('none');
                 if (rejectIfAborted()) return;
-                notifyPlayback?.(true);
-                if (rejectIfAborted()) return;
                 settings.refreshLayout?.();
                 if (rejectIfAborted()) return;
-                const audioManager = audioManagerForStart();
+                audioManager = audioManagerForStart();
                 if (rejectIfAborted()) {
-                    audioManager?.stopAll?.();
+                    rollbackStart(audioManager, playbackPublished);
+                    return;
+                }
+                playbackPublished = true;
+                notifyPlayback?.(true);
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished);
                     return;
                 }
                 settled = true;
                 signal?.removeEventListener('abort', onAbort);
                 resolve({ audioManager });
             } catch (err) {
+                rollbackStart(audioManager, playbackPublished);
                 if (!settled) {
                     settled = true;
                     signal?.removeEventListener('abort', onAbort);
@@ -254,8 +288,8 @@ export function waitForStart({
  * as an interaction, and the resume it asks for is left waiting. So keep listening until
  * the context has really started.
  */
-function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, signal?: AbortSignal): void {
-    if (signal?.aborted || audioManager?.context?.state !== 'suspended') return;
+function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, signal?: AbortSignal): () => void {
+    if (signal?.aborted || audioManager?.context?.state !== 'suspended') return () => {};
     const listenerAbort = new AbortController();
     const stopListening = () => {
         signal?.removeEventListener('abort', stopListening);
@@ -272,4 +306,5 @@ function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, sig
     };
     window.addEventListener('pointerdown', resume, { capture: true, signal: listenerAbort.signal });
     window.addEventListener('keydown', resume, { capture: true, signal: listenerAbort.signal });
+    return stopListening;
 }

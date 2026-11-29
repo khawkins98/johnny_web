@@ -57,8 +57,11 @@ for (const arg of args) {
     } else if (!endOfOptions && arg.startsWith('-')) {
         console.error(`✗  Unknown option: ${arg}`);
         printUsage(1);
+    } else if (archivePath !== undefined) {
+        console.error(`✗  Unexpected extra argument: ${arg}`);
+        printUsage(1);
     } else {
-        archivePath ??= arg;
+        archivePath = arg;
     }
 }
 

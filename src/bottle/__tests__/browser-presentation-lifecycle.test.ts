@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../idb.ts', () => ({
     getDB: vi.fn(async () => ({}) as IDBDatabase),
     loadFile: vi.fn(async () => new ArrayBuffer(16)),
+    loadFiles: vi.fn(async (names: readonly string[]) => names.map(() => new ArrayBuffer(16))),
     saveFile: vi.fn(async () => {}),
     saveFiles: vi.fn(async () => {}),
 }));

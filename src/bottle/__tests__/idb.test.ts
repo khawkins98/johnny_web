@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDB, loadFile, saveFile, saveFiles } from '../idb.ts';
+import { getDB, loadFile, loadFiles, saveFile, saveFiles } from '../idb.ts';
 
 interface FakeIdbHarness {
     events: string[];
+    txEvents: string[];
     storeData: Map<string, ArrayBuffer | ArrayBufferView>;
     closeCalls: number[];
     handles: Map<number, FakeDbHandle>;
@@ -38,11 +39,17 @@ interface FakeDbHandle {
     onclose: ((ev: Event) => void) | null;
     onversionchange: ((ev: Event) => void) | null;
     close: () => void;
-    transaction: () => FakeTransaction;
+    transaction: (storeNames?: string | string[], mode?: IDBTransactionMode) => FakeTransaction;
 }
+
+const isDetachedBuffer = (value: ArrayBuffer | ArrayBufferView): boolean => {
+    const buffer = value instanceof ArrayBuffer ? value : value.buffer;
+    return buffer instanceof ArrayBuffer && buffer.detached;
+};
 
 const createFakeIndexedDB = (): FakeIdbHarness => {
     const events: string[] = [];
+    const txEvents: string[] = [];
     const storeData = new Map<string, ArrayBuffer | ArrayBufferView>();
     const closeCalls: number[] = [];
     const handles = new Map<number, FakeDbHandle>();
@@ -59,6 +66,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
 
     const harness: FakeIdbHarness = {
         events,
+        txEvents,
         storeData,
         closeCalls,
         handles,
@@ -75,9 +83,19 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                         closeCalls.push(id);
                         events.push(`close:${id}`);
                     },
-                    transaction: () => {
+                    transaction: (_storeNames, mode = 'readwrite') => {
                         const snapshot = new Map(storeData);
                         let aborted = false;
+                        let pendingRequests = 0;
+                        txEvents.push(`tx:${mode}`);
+                        const finishRequest = () => {
+                            pendingRequests--;
+                            if (pendingRequests === 0 && !harness.deferTxCompletion && !aborted) {
+                                queueMicrotask(() => {
+                                    if (!aborted) tx.oncomplete?.();
+                                });
+                            }
+                        };
                         const tx: FakeTransaction = {
                             error: null,
                             abort: () => {
@@ -89,22 +107,29 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                                 queueMicrotask(() => tx.onabort?.());
                             },
                             objectStore: () => ({
-                                put: (value: ArrayBuffer | ArrayBufferView, key: string) =>
-                                    makeRequest<void>((req) => {
+                                put: (value: ArrayBuffer | ArrayBufferView, key: string) => {
+                                    if (isDetachedBuffer(value)) {
+                                        throw new DOMException('ArrayBuffer is detached', 'DataCloneError');
+                                    }
+                                    pendingRequests++;
+                                    return makeRequest<void>((req) => {
                                         if (aborted) return;
                                         storeData.set(key, value);
                                         req.onsuccess?.();
-                                        if (!harness.deferTxCompletion && !aborted) {
-                                            queueMicrotask(() => {
-                                                if (!aborted) tx.oncomplete?.();
-                                            });
-                                        }
-                                    }),
-                                get: (key: string) =>
-                                    makeRequest<ArrayBuffer | undefined>((req) => {
-                                        req.result = storeData.get(key) as ArrayBuffer | undefined;
+                                        finishRequest();
+                                    });
+                                },
+                                get: (key: string) => {
+                                    pendingRequests++;
+                                    return makeRequest<ArrayBuffer | undefined>((req) => {
+                                        if (aborted) return;
+                                        const source = mode === 'readonly' ? snapshot : storeData;
+                                        req.result = source.get(key) as ArrayBuffer | undefined;
+                                        txEvents.push(`get:${key}`);
                                         req.onsuccess?.();
-                                    }),
+                                        finishRequest();
+                                    });
+                                },
                             }),
                         };
                         harness.lastTx = tx;
@@ -249,8 +274,77 @@ describe('bottle idb store', () => {
         });
         controller.abort(new DOMException('Superseded import', 'AbortError'));
         await expect(abortedWrite).rejects.toThrow('Superseded import');
+        harness.deferTxCompletion = false;
         expect(harness.events).toContain('tx:abort');
         expect(harness.storeData.has('NEW.SCR')).toBe(false);
         expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([1, 2]));
+    });
+
+    it('saveFiles aborts and preserves existing entries when a later put throws synchronously', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestSyncThrowRollbackDB';
+
+        await saveFile('A.MAP', new Uint8Array([1, 2]).buffer, { dbName });
+
+        const toDetach = new Uint8Array([9, 9]).buffer;
+        structuredClone(toDetach, { transfer: [toDetach] });
+        expect(toDetach.detached).toBe(true);
+
+        const controller = new AbortController();
+        await expect(
+            saveFiles(
+                [
+                    ['A.MAP', new Uint8Array([42]).buffer],
+                    ['B.001', toDetach],
+                ],
+                { dbName, signal: controller.signal },
+            ),
+        ).rejects.toMatchObject({ name: 'DataCloneError' });
+
+        expect(harness.events.filter((e) => e === 'tx:abort')).toHaveLength(1);
+        expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([1, 2]));
+        expect(await loadFile('B.001', { dbName })).toBeUndefined();
+
+        // AbortSignal listener must have been detached when saveFiles settled on sync failure.
+        controller.abort();
+        expect(harness.events.filter((e) => e === 'tx:abort')).toHaveLength(1);
+    });
+
+    it('loadFiles reads all keys from one readonly snapshot transaction even if overwritten mid-read', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestAtomicReadDB';
+
+        await saveFiles(
+            [
+                ['A.MAP', new Uint8Array([1, 1]).buffer],
+                ['B.001', new Uint8Array([1, 2]).buffer],
+                ['C.SCR', new Uint8Array([1, 3]).buffer],
+            ],
+            { dbName },
+        );
+
+        harness.txEvents.length = 0;
+        harness.deferTxCompletion = true;
+        const readPromise = loadFiles(['A.MAP', 'B.001', 'C.SCR'], { dbName });
+        await Promise.resolve();
+        expect(harness.txEvents.filter((e) => e === 'tx:readonly')).toHaveLength(1);
+        const readTx = harness.lastTx!;
+
+        // Simulate another tab committing a newer generation before the readonly tx requests finish.
+        harness.storeData.set('A.MAP', new Uint8Array([2, 1]).buffer);
+        harness.storeData.set('B.001', new Uint8Array([2, 2]).buffer);
+        harness.storeData.set('C.SCR', new Uint8Array([2, 3]).buffer);
+
+        await vi.waitFor(() => {
+            expect(harness.txEvents.filter((e) => e.startsWith('get:'))).toHaveLength(3);
+        });
+        readTx.oncomplete?.();
+        const [a, b, c] = await readPromise;
+        expect(harness.txEvents.filter((e) => e === 'tx:readonly')).toHaveLength(1);
+        expect(new Uint8Array(a!)).toEqual(new Uint8Array([1, 1]));
+        expect(new Uint8Array(b!)).toEqual(new Uint8Array([1, 2]));
+        expect(new Uint8Array(c!)).toEqual(new Uint8Array([1, 3]));
     });
 });

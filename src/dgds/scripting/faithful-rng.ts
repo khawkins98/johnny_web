@@ -37,9 +37,20 @@ export function extractFaithfulSeed(
         data instanceof ArrayBuffer ? new DataView(data) : new DataView(data.buffer, data.byteOffset, data.byteLength);
     const j = view.getUint16(offset, true);
     const i = view.getUint16(offset + 2, true);
+    if (i >= FAITHFUL_RNG_TABLE_SIZE || j >= FAITHFUL_RNG_TABLE_SIZE) {
+        throw new RangeError(
+            `extractFaithfulSeed: invalid lag indices (${i}, ${j}); expected < ${FAITHFUL_RNG_TABLE_SIZE}`,
+        );
+    }
     const table = new Uint16Array(FAITHFUL_RNG_TABLE_SIZE);
+    let hasNonZero = false;
     for (let k = 0; k < FAITHFUL_RNG_TABLE_SIZE; k++) {
-        table[k] = view.getUint16(offset + 4 + k * 2, true);
+        const word = view.getUint16(offset + 4 + k * 2, true);
+        table[k] = word;
+        if (word !== 0) hasNonZero = true;
+    }
+    if (!hasNonZero) {
+        throw new RangeError('extractFaithfulSeed: seed table is all zeros');
     }
     return { i, j, table };
 }

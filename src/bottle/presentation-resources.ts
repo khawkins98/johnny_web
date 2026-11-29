@@ -10,7 +10,7 @@ import {
     type BottleOverlayKind,
     type GamePackageDefinition,
 } from './game-package.ts';
-import { getDB, loadFile } from './idb.ts';
+import { getDB, loadFiles } from './idb.ts';
 
 type ValidatedBrowserPackage = GamePackageDefinition & {
     readonly resources: GamePackageDefinition['resources'] & {
@@ -22,7 +22,6 @@ type ValidatedBrowserPackage = GamePackageDefinition & {
 };
 
 interface LoadedBrowserPresentationResources {
-    readonly arcBuf: ArrayBuffer;
     readonly sndBuf: ArrayBuffer;
     readonly resourceProvider: ResourceProvider;
     readonly introRes: LoadedScrResource;
@@ -94,47 +93,36 @@ export async function loadBrowserPresentationResources({
     let sndBuf: ArrayBuffer | undefined;
     try {
         await getDB({ reset: resetStorage });
-        mapBuf = await loadFile(game.resources.map);
-        arcBuf = await loadFile(game.resources.archive);
-        sndBuf = await loadFile(game.audio.archive);
+        [mapBuf, arcBuf, sndBuf] = await loadFiles([game.resources.map, game.resources.archive, game.audio.archive]);
     } catch (e) {
         browserLogger.warn('IndexedDB read failed:', e);
     }
 
     // 2. Fallback to network fetch if not in IDB
     if (!mapBuf || !arcBuf || !sndBuf) {
-        let resMapResp: Response, resFileResp: Response, resSndResp: Response;
-        try {
-            [resMapResp, resFileResp, resSndResp] = await Promise.all([
-                fetch(`${baseUrl}data/${game.resources.map}`),
-                fetch(`${baseUrl}data/${game.resources.archive}`),
-                fetch(`${baseUrl}data/${game.audio.archive}`),
-            ]);
-        } catch {
-            showDataError({
-                game,
-                mountTargets,
-                missing: [game.resources.map, game.resources.archive, game.audio.archive],
-                onOverlayChange,
-            });
-            return null;
-        }
-
+        const names = [game.resources.map, game.resources.archive, game.audio.archive] as const;
         const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
-        const missing = [
-            isMissing(resMapResp) && game.resources.map,
-            isMissing(resFileResp) && game.resources.archive,
-            isMissing(resSndResp) && game.audio.archive,
-        ].filter((name): name is string => Boolean(name));
-
-        if (missing.length) {
-            showDataError({ game, mountTargets, missing, onOverlayChange });
+        const fetchResults = await Promise.allSettled(names.map((name) => fetch(`${baseUrl}data/${name}`)));
+        const failedFetches = names.filter((_name, index) => {
+            const result = fetchResults[index]!;
+            return result.status === 'rejected' || isMissing(result.value);
+        });
+        if (failedFetches.length) {
+            showDataError({ game, mountTargets, missing: failedFetches, onOverlayChange });
             return null;
         }
 
-        mapBuf = await resMapResp.arrayBuffer();
-        arcBuf = await resFileResp.arrayBuffer();
-        sndBuf = await resSndResp.arrayBuffer();
+        const responses = fetchResults.map((result) => (result as PromiseFulfilledResult<Response>).value);
+        const bodyResults = await Promise.allSettled(responses.map((r) => r.arrayBuffer()));
+        const failedBodies = names.filter((_name, index) => bodyResults[index]!.status === 'rejected');
+        if (failedBodies.length) {
+            showDataError({ game, mountTargets, missing: failedBodies, onOverlayChange });
+            return null;
+        }
+
+        [mapBuf, arcBuf, sndBuf] = bodyResults.map(
+            (result) => (result as PromiseFulfilledResult<ArrayBuffer>).value,
+        ) as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
     }
 
     let res;
@@ -195,5 +183,5 @@ export async function loadBrowserPresentationResources({
     // visible source pixel and keeping native 640×480 buffers for live playback.
     const titleBounds = titleArtworkBounds(title);
 
-    return { arcBuf, sndBuf, resourceProvider, introRes, title, titleBounds };
+    return { sndBuf, resourceProvider, introRes, title, titleBounds };
 }

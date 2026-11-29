@@ -23,6 +23,7 @@ interface DebugRunCoordinator {
     interrupted: (attempt: DebugRunAttempt) => boolean;
     interruptionReason: (attempt: DebugRunAttempt) => unknown;
     takeOverride: () => StorySequenceSelection | null;
+    destroy: () => void;
 }
 
 /**
@@ -46,6 +47,7 @@ export const createDebugRunCoordinator = ({
     let keptSelection: StorySequenceSelection | null = null;
     let generation = 0;
     let interruptionReason = 'script_override';
+    let destroyed = false;
     const statusListeners = new Set<(status: StorySequenceStatus | null) => void>();
 
     const status = (): StorySequenceStatus | null => {
@@ -80,11 +82,12 @@ export const createDebugRunCoordinator = ({
     };
 
     const publishStatus = (): void => {
+        if (destroyed) return;
         const current = status();
         for (const listener of statusListeners) listener(current);
     };
 
-    sequenceTools.subscribeStatus?.(publishStatus);
+    const unsubscribeUpstream = sequenceTools.subscribeStatus?.(publishStatus);
 
     const request = ({
         mode,
@@ -163,6 +166,7 @@ export const createDebugRunCoordinator = ({
         },
         status,
         subscribeStatus(listener: (status: StorySequenceStatus | null) => void) {
+            if (destroyed) return () => {};
             statusListeners.add(listener);
             listener(status());
             return () => statusListeners.delete(listener);
@@ -194,6 +198,19 @@ export const createDebugRunCoordinator = ({
             const override = pendingOverride;
             pendingOverride = null;
             return override;
+        },
+        destroy() {
+            if (destroyed) return;
+            destroyed = true;
+            if (typeof unsubscribeUpstream === 'function') {
+                unsubscribeUpstream();
+            }
+            statusListeners.clear();
+            activeAttempt?.controller.abort('destroy');
+            activeAttempt = null;
+            pendingOverride = null;
+            activeSelection = null;
+            keptSelection = null;
         },
     });
 };
