@@ -310,6 +310,17 @@ const isFloppyZipEntry = (entryName: string): boolean => {
     return lower.endsWith('.ima') || lower.endsWith('.img');
 };
 
+const URL_SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//;
+
+const normalizeArchiveFilename = (filename: string): string => {
+    if (!URL_SCHEME_PATTERN.test(filename)) return filename;
+    try {
+        return new URL(filename).pathname;
+    } catch {
+        return filename.split(/[?#]/, 1)[0] ?? filename;
+    }
+};
+
 export const extractTscompArchive = async (
     buffer: ArrayBuffer | ArrayBufferView,
     filename: string,
@@ -318,7 +329,7 @@ export const extractTscompArchive = async (
 ): Promise<Record<string, ArrayBuffer>> => {
     const { onProgress, onHashWarning } = hooks;
     let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
-    const cleanFilename = filename.split(/[?#]/, 1)[0] ?? filename;
+    const cleanFilename = normalizeArchiveFilename(filename);
     const isZip = cleanFilename.toLowerCase().endsWith('.zip');
 
     if (isZip) {

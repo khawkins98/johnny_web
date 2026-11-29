@@ -24,6 +24,7 @@ export class MountSupersededError extends Error {
 export interface MountSession {
     readonly controller: AbortController;
     readonly signal: AbortSignal;
+    readonly isCurrent: () => boolean;
     readonly isOwner: () => boolean;
     readonly release: () => void;
 }
@@ -31,11 +32,11 @@ export interface MountSession {
 export function acquireMountSession(mountTargets: BottleMountTargets, externalSignal?: AbortSignal): MountSession {
     const key: object = mountTargets.mainCanvas ?? mountTargets;
     const previous = activeMountControllers.get(key);
+    const controller = new AbortController();
+    activeMountControllers.set(key, controller);
     if (previous && !previous.signal.aborted) {
         previous.abort(new MountSupersededError('Superseded by newer mount attempt'));
     }
-    const controller = new AbortController();
-    activeMountControllers.set(key, controller);
 
     const onExternalAbort = () => {
         controller.abort(externalSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
@@ -51,6 +52,7 @@ export function acquireMountSession(mountTargets: BottleMountTargets, externalSi
     return {
         controller,
         signal: controller.signal,
+        isCurrent: () => activeMountControllers.get(key) === controller,
         isOwner: () => !controller.signal.aborted && activeMountControllers.get(key) === controller,
         release: () => {
             externalSignal?.removeEventListener('abort', onExternalAbort);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startProcess, stopProcess } from '../../hosts/browser-process.ts';
+import { __DEBUG__, startProcess, stopProcess } from '../../hosts/browser-process.ts';
 import { diagnostics } from '../../hosts/browser-diagnostics.ts';
 
 const context = () =>
@@ -66,5 +66,45 @@ describe('browser process lifecycle', () => {
         expect(call[1].headers['x-dgds-trace-id']).toMatch(/^dgds-/);
         expect(call[1].body).toContain('"type":"runtime-stop"');
         expect(call[1].body).toContain('"reason":"observed-glitch"');
+    });
+
+    it('stops only the runtime belonging to a matching owner token', () => {
+        const ownerA = {};
+        const ownerB = {};
+        const onCompleteA = vi.fn();
+        const onCompleteB = vi.fn();
+
+        startProcess({
+            type: 'ADS',
+            owner: ownerA,
+            context: context(),
+            mainContext: context(),
+            data: { name: 'a', resources: [], scenes: [] } as never,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete: onCompleteA,
+        });
+
+        startProcess({
+            type: 'ADS',
+            owner: ownerB,
+            context: context(),
+            mainContext: context(),
+            data: { name: 'b', resources: [], scenes: [] } as never,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete: onCompleteB,
+        });
+
+        expect(onCompleteA).toHaveBeenCalledWith({ reason: 'replaced' });
+        expect(stopProcess('teardown', ownerA)).toBe(false);
+        expect(onCompleteB).not.toHaveBeenCalled();
+        expect(__DEBUG__.getState()).not.toBeNull();
+
+        expect(stopProcess('restart', ownerB)).toBe(true);
+        expect(onCompleteB).toHaveBeenCalledWith({ reason: 'restart' });
+        expect(__DEBUG__.getState()).toBeNull();
     });
 });

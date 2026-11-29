@@ -20,6 +20,8 @@ const isPureDgdsForbiddenImport = (specifier: string) =>
     /(^|\/)hosts\//.test(specifier) ||
     /(^|\/)bottle\//.test(specifier) ||
     /(^|\/)games\//.test(specifier) ||
+    /(^|\/)cli\//.test(specifier) ||
+    /^(?:\.\.\/)+(?:extract|dump)(?:\.(?:mjs|ts|js))?$/.test(specifier) ||
     /^node:/.test(specifier) ||
     NODE_BUILTINS.has(specifier);
 const isBoundaryImport = (specifier: string) =>
@@ -109,6 +111,8 @@ describe('canonical execution-path import boundary', () => {
         const probe = `
             import './timing.ts';
             import '../hosts/browser-logger.ts';
+            import '../../cli/dump-writer.ts';
+            import '../../extract.ts';
             import assert from 'assert';
             export { x } from '../../games/other-title/manifest.ts';
             const load = () => import('./timing-compatibility.ts');
@@ -118,6 +122,8 @@ describe('canonical execution-path import boundary', () => {
         const flagged = collectModuleSpecifiers(probe).filter(isBoundaryImport);
         expect(flagged).toEqual([
             '../hosts/browser-logger.ts',
+            '../../cli/dump-writer.ts',
+            '../../extract.ts',
             'assert',
             '../../games/other-title/manifest.ts',
             './timing-compatibility.ts',
@@ -162,6 +168,21 @@ describe('canonical execution-path import boundary', () => {
         expect(await errorRules("export { x } from '../games/other-title/manifest.ts';\n", bottleTarget)).toEqual([
             'no-restricted-imports',
         ]);
+        const dgdsRootProbe = path.join(repoRoot, 'src/dgds/boundary-probe.ts');
+        expect(
+            (await errorRules("export { dumpImages } from '../cli/dump-writer.ts';\n", dgdsRootProbe)).sort(),
+        ).toEqual(['import-x/no-restricted-paths', 'no-restricted-imports']);
+        expect((await errorRules("import '../extract.ts';\n", dgdsRootProbe)).sort()).toEqual([
+            'import-x/no-restricted-paths',
+            'no-restricted-imports',
+        ]);
+        expect((await errorRules("export const load = () => import('../../cli/dump-writer.ts');\n")).sort()).toEqual([
+            'import-x/no-restricted-paths',
+            'no-restricted-syntax',
+        ]);
+        expect(
+            (await errorRules("export { dumpImages } from '../cli/dump-writer.ts';\n", bottleTarget)).sort(),
+        ).toEqual(['import-x/no-restricted-paths', 'no-restricted-imports']);
 
         const [clean] = await eslint.lintText('export const add = (a: number, b: number): number => a + b;\n', {
             filePath: pureTarget,

@@ -235,6 +235,8 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
     faithfulPick,
     session,
     debugRuns,
+    runtimeOwner,
+    setRuntimeRunning,
     mountSignal,
     isActive,
 }: {
@@ -258,6 +260,8 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
     faithfulPick: FaithfulRng['pick'] | null;
     session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
     debugRuns: ReturnType<typeof createDebugRunCoordinator>;
+    runtimeOwner: object;
+    setRuntimeRunning: (running: boolean) => void;
     mountSignal: AbortSignal;
     isActive: () => boolean;
 }): Promise<{ outcome: { reason: string }; sharedRaster: DgdsSurface }> => {
@@ -357,36 +361,46 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
             const resolvedData = resourceProvider.resolve(script);
             const data = isLoadedAdsResource(resolvedData) ? resolvedData : null;
 
-            outcome = await new Promise<{ reason: string }>((resolve) => {
+            outcome = await new Promise<{ reason: string }>((resolve, reject) => {
                 if (!isActive()) {
                     resolve({ reason: 'aborted' });
                     return;
                 }
-                startProcess({
-                    type: 'ADS',
-                    context,
-                    mainContext,
-                    data,
-                    ...(faithfulPick ? { faithfulPick } : {}),
-                    ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
-                    resourceProvider,
-                    backgroundDecorator: hasPersistentBackground
-                        ? withHostBackground({
-                              presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
-                              backgroundDecorator,
-                          })
-                        : backgroundDecorator,
-                    game,
-                    audioManager,
-                    adsSceneTag: tagId,
-                    singleAdsScene: tagId !== null,
-                    ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
-                    titleState: isDgdsTitleState(selection.titleState) ? selection.titleState : null,
-                    hostManagedTransitions: Boolean(selectScene),
-                    presentationPolicy,
-                    surface: sharedRaster,
-                    onComplete: resolve,
-                });
+                setRuntimeRunning(true);
+                try {
+                    startProcess({
+                        type: 'ADS',
+                        owner: runtimeOwner,
+                        context,
+                        mainContext,
+                        data,
+                        ...(faithfulPick ? { faithfulPick } : {}),
+                        ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
+                        resourceProvider,
+                        backgroundDecorator: hasPersistentBackground
+                            ? withHostBackground({
+                                  presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
+                                  backgroundDecorator,
+                              })
+                            : backgroundDecorator,
+                        game,
+                        audioManager,
+                        adsSceneTag: tagId,
+                        singleAdsScene: tagId !== null,
+                        ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
+                        titleState: isDgdsTitleState(selection.titleState) ? selection.titleState : null,
+                        hostManagedTransitions: Boolean(selectScene),
+                        presentationPolicy,
+                        surface: sharedRaster,
+                        onComplete: (result) => {
+                            setRuntimeRunning(false);
+                            resolve(result);
+                        },
+                    });
+                } catch (err) {
+                    setRuntimeRunning(false);
+                    reject(err);
+                }
             });
             diagnostics.record('host-event', { phase: 'runtime-stop', script, tagId, reason: outcome?.reason });
         }
@@ -497,6 +511,13 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     });
 
     const mountSession = acquireMountSession(mountTargets, signal);
+    const runtimeOwner = {};
+    let runtimeRunning = false;
+    const stopOwnedRuntime = (reason = 'stopped'): boolean => {
+        if (!runtimeRunning) return false;
+        runtimeRunning = false;
+        return stopProcess(reason, runtimeOwner);
+    };
     let audioManager: BrowserAudioManager | null = null;
     let stopGestureResume: (() => void) | null = null;
     let unsubscribePlayback: (() => void) | null = null;
@@ -570,10 +591,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
         const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
 
-        session = createBottleSessionController<StorySequenceSelection>({ stopRuntime: stopProcess });
+        session = createBottleSessionController<StorySequenceSelection>({ stopRuntime: stopOwnedRuntime });
         debugRuns = createDebugRunCoordinator({
             sequenceTools: debugSequence,
-            stopRuntime: stopProcess,
+            stopRuntime: stopOwnedRuntime,
             stopAudio: () => audioManager?.stopAll?.(),
         });
         const sequenceTools: StorySequenceApi | null =
@@ -592,6 +613,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         let autoStartPending = true;
 
         unsubscribePlayback = browserPlayback.subscribe(({ paused }) => {
+            if (!mountSession.isOwner()) return;
             void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
         });
         debugUI =
@@ -619,10 +641,11 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         settings = setupSettingsUI({
             getAudioManager: () => audioManager,
             onRestart: () => {
+                if (!mountSession.isOwner()) return;
                 if (debugRuns) debugRuns.reset();
                 else {
                     audioManager?.stopAll?.();
-                    stopProcess('restart');
+                    stopOwnedRuntime('restart');
                 }
             },
             storyController: debugSequence,
@@ -697,6 +720,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                     faithfulPick,
                     session,
                     debugRuns,
+                    runtimeOwner,
+                    setRuntimeRunning: (running) => {
+                        runtimeRunning = running;
+                    },
                     mountSignal: mountSession.signal,
                     isActive: mountSession.isOwner,
                 });
@@ -712,10 +739,14 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             stopGestureResume?.();
             stopGestureResume = null;
             audioManager?.stopAll?.();
-            browserPlayback.reset();
-            if (playbackActive) {
+            if (mountSession.isCurrent()) {
+                browserPlayback.reset();
+                if (playbackActive) {
+                    playbackActive = false;
+                    notifyPlayback?.(false);
+                }
+            } else {
                 playbackActive = false;
-                notifyPlayback?.(false);
             }
         }
         if (mountSession.signal.aborted) {
@@ -734,7 +765,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             unsubscribePlayback = null;
             stopGestureResume?.();
             stopGestureResume = null;
-            browserPlayback.reset();
+            if (mountSession.isCurrent()) {
+                browserPlayback.reset();
+            }
         });
         if (!mountSession.signal.aborted) {
             mountSession.controller.abort();
@@ -751,9 +784,11 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         });
         if (playbackActive) {
             playbackActive = false;
-            runCleanup('playback stop notification', () => {
-                notifyPlayback?.(false);
-            });
+            if (mountSession.isCurrent()) {
+                runCleanup('playback stop notification', () => {
+                    notifyPlayback?.(false);
+                });
+            }
         }
         runCleanup('audio stop', () => {
             audioManager?.stopAll?.();

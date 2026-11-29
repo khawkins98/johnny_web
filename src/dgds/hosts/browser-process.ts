@@ -30,6 +30,7 @@ import type { ChildScenePreviewRoute } from './preview-route-stepper.ts';
 let activeRuntime: DgdsRuntime | null = null;
 let activeFramePresenter: BrowserFramePresenter | null = null;
 let activeStop: ((reason?: string) => boolean) | null = null;
+let activeOwner: object | null = null;
 let diagnosticTrace: TraceRecorder | null = null;
 let diagnosticSession = 0;
 let diagnosticTraceId: string | null = null;
@@ -108,6 +109,7 @@ setLogging({
 });
 
 interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
+    owner?: object;
     audioManager?: BrowserAudioManagerLike | null;
     onComplete?: (result: { reason: string }) => void;
     context: CanvasRenderingContext2D;
@@ -119,12 +121,16 @@ interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
     previewRoute?: ChildScenePreviewRoute | null;
 }
 
-export const stopProcess = (reason = 'stopped'): boolean => activeStop?.(reason) ?? false;
+export const stopProcess = (reason = 'stopped', owner?: object): boolean => {
+    if (owner !== undefined && activeOwner !== owner) return false;
+    return activeStop?.(reason) ?? false;
+};
 
 export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeState => {
     activeStop?.('replaced');
 
     const {
+        owner,
         audioManager = null,
         onComplete,
         context,
@@ -197,6 +203,7 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         }
         if (activeStop === finish) {
             activeStop = null;
+            activeOwner = null;
         }
         if (reason !== 'completed' && activeRuntime === runtime) {
             framePresenter.clear();
@@ -207,6 +214,7 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         return true;
     };
     activeStop = finish;
+    activeOwner = owner ?? null;
     scheduler.start((baseTicks) => {
         const state = runtime.state;
         state.speedRemainder += baseTicks * state.playbackRate;

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
     createAudioManager: vi.fn(),
     loadResources: vi.fn(),
     startProcess: vi.fn(),
+    stopProcess: vi.fn((_reason?: string, _owner?: object) => true),
 }));
 
 vi.mock('../idb.ts', async (importOriginal) => {
@@ -45,7 +46,7 @@ vi.mock('../../dgds/hosts/browser-audio-manager.ts', () => ({
 
 vi.mock('../../dgds/hosts/browser-process.ts', () => ({
     startProcess: mocks.startProcess,
-    stopProcess: vi.fn(() => true),
+    stopProcess: mocks.stopProcess,
     __DEBUG__: {
         getState: vi.fn(() => null),
         jumpToScene: vi.fn(),
@@ -75,6 +76,7 @@ const testGame = defineGamePackage({
 describe('runBrowserPresentation lifecycle cleanup', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.stopProcess.mockReturnValue(true);
         browserPlayback.reset();
         mocks.audioManagers.length = 0;
         mocks.createAudioManager.mockImplementation(() => {
@@ -333,13 +335,109 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         await vi.waitFor(() => expect(callOrder).toEqual(['startProcess(tag=2)']));
         expect(oldSignal!.aborted).toBe(true);
 
-        // Old walk resolves AFTER new run has started tag=2 -> old run must exit cleanly without starting tag=1
+        // Old walk resolves AFTER new run has started tag=2 -> old run must exit cleanly without
+        // starting tag=1, stopping tag=2, or resetting B's pause/rate state
+        mocks.stopProcess.mockClear();
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(2);
         finishOldWalk();
         await expect(oldRun).resolves.toBeUndefined();
         expect(callOrder).toEqual(['startProcess(tag=2)']);
+        expect(mocks.stopProcess).not.toHaveBeenCalled();
+        expect(browserPlayback.paused).toBe(true);
+        expect(browserPlayback.rate).toBe(2);
 
         newRunController.abort(new DOMException('Done', 'AbortError'));
+        expect(mocks.stopProcess).toHaveBeenCalledWith('aborted', expect.any(Object));
         finishNewRun({ reason: 'aborted' });
+        await expect(newRun).rejects.toThrow('Done');
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+    });
+
+    it('prevents a superseded mount unwinding from an active runtime from stopping the replacement or resetting playback', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const activeOwners = new Map<number, object>();
+        const onCompletes = new Map<number, (res: { reason: string }) => void>();
+        const started: number[] = [];
+
+        mocks.startProcess.mockImplementation(
+            ({
+                adsSceneTag,
+                owner,
+                onComplete,
+            }: {
+                adsSceneTag: number;
+                owner: object;
+                onComplete: (res: { reason: string }) => void;
+            }) => {
+                started.push(adsSceneTag);
+                activeOwners.set(adsSceneTag, owner);
+                onCompletes.set(adsSceneTag, onComplete);
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === activeOwners.get(1)) {
+                return true;
+            }
+            if (owner && owner === activeOwners.get(2)) {
+                onCompletes.get(2)?.({ reason });
+                return true;
+            }
+            return false;
+        });
+
+        let unblockOldTeardown!: () => void;
+        const oldRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({
+                open: vi.fn(),
+                destroy: () => {},
+            }),
+            setupEnhancedUI: () => ({
+                destroy: () => {},
+            }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1 }),
+        });
+
+        await vi.waitFor(() => expect(started).toEqual([1]));
+
+        const newRunController = new AbortController();
+        const newRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: newRunController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await vi.waitFor(() => expect(started).toEqual([1, 2]));
+        expect(activeOwners.get(1)).not.toBe(activeOwners.get(2));
+
+        // Simulate A's delayed completion arriving AFTER B already started tag=2 and user paused/sped up B
+        mocks.stopProcess.mockClear();
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(2);
+        const holdOldResolve = new Promise<void>((resolve) => {
+            unblockOldTeardown = resolve;
+        });
+        onCompletes.get(1)?.({ reason: 'aborted' });
+        unblockOldTeardown();
+        await holdOldResolve;
+        await expect(oldRun).resolves.toBeUndefined();
+
+        expect(mocks.stopProcess).not.toHaveBeenCalled();
+        expect(browserPlayback.paused).toBe(true);
+        expect(browserPlayback.rate).toBe(2);
+
+        newRunController.abort(new DOMException('Done', 'AbortError'));
+        expect(mocks.stopProcess).toHaveBeenCalledWith('aborted', activeOwners.get(2));
         await expect(newRun).rejects.toThrow('Done');
     });
 

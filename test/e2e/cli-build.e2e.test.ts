@@ -1,6 +1,7 @@
 import * as fflate from 'fflate';
 import fs from 'node:fs';
 import path from 'node:path';
+import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
     dumpADSScripts,
@@ -470,6 +471,89 @@ describe('F2: Production build (vite build) & static output', () => {
                 await browser.close();
                 await server.close();
             }
+        });
+
+        it('[cli] F2-T2-06: production asset plugin excludes synthetic public/data across one-shot, watch, redirected outDir, and write:false builds', async () => {
+            const sandbox = createTempSandbox('f2-t2-06-');
+            const manifestJson = JSON.stringify({ name: 'Sentinel App' });
+            const faviconBytes = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0xde, 0xad, 0xbe, 0xef]);
+            const sentinelBytes = new TextEncoder().encode('PROPRIETARY-SENTINEL');
+
+            sandbox.writeFile(
+                'index.html',
+                '<!doctype html><html><head><link rel="manifest" href="manifest.json" /></head><body><script type="module" src="./main.js"></script></body></html>\n',
+            );
+            sandbox.writeFile('main.js', 'console.log("synthetic-app");\n');
+            sandbox.writeFile('public/manifest.json', manifestJson);
+            sandbox.writeFile('public/favicon.ico', faviconBytes);
+            sandbox.writeFile('public/data/sentinel.bin', sentinelBytes);
+            sandbox.writeFile('public/data/nested/secret.bin', sentinelBytes);
+
+            const configFile = path.join(REPO_ROOT, 'vite.config.ts');
+
+            // 1. One-shot production build emits manifest & favicon while excluding data/**
+            await build({ configFile, root: sandbox.dir, logLevel: 'silent' });
+            expect(fs.readFileSync(sandbox.path('dist/manifest.json'), 'utf8')).toBe(manifestJson);
+            expect(new Uint8Array(fs.readFileSync(sandbox.path('dist/favicon.ico')))).toEqual(faviconBytes);
+            expect(fs.existsSync(sandbox.path('dist/data'))).toBe(false);
+
+            // 2. Watched production build must never materialize data/** even before watcher.close()
+            fs.rmSync(sandbox.path('dist'), { recursive: true, force: true });
+            const watchResult = await build({
+                configFile,
+                root: sandbox.dir,
+                logLevel: 'silent',
+                build: { watch: {} },
+            });
+            if (!('on' in watchResult)) {
+                throw new Error('Expected Vite watch build to return a watcher');
+            }
+            try {
+                await new Promise<void>((resolve, reject) => {
+                    watchResult.on('event', (event) => {
+                        if (event.code === 'END') resolve();
+                        else if (event.code === 'ERROR') reject(event.error);
+                    });
+                });
+                // Assert BEFORE closing watcher: watched output must never contain proprietary data/
+                expect(fs.existsSync(sandbox.path('dist/manifest.json'))).toBe(true);
+                expect(fs.existsSync(sandbox.path('dist/favicon.ico'))).toBe(true);
+                expect(fs.existsSync(sandbox.path('dist/data'))).toBe(false);
+            } finally {
+                await watchResult.close();
+            }
+
+            // 3. Redirected output dir via rolldownOptions.output.dir still excludes data/** and emits public assets
+            const altOutDir = sandbox.path('custom-out');
+            await build({
+                configFile,
+                root: sandbox.dir,
+                logLevel: 'silent',
+                build: {
+                    rolldownOptions: {
+                        output: { dir: altOutDir },
+                    },
+                },
+            });
+            expect(fs.readFileSync(path.join(altOutDir, 'manifest.json'), 'utf8')).toBe(manifestJson);
+            expect(fs.existsSync(path.join(altOutDir, 'favicon.ico'))).toBe(true);
+            expect(fs.existsSync(path.join(altOutDir, 'data'))).toBe(false);
+
+            // 4. In-memory build (write: false) preserves pre-existing dist/data/ on disk
+            const preservedBytes = new TextEncoder().encode('KEEP-ON-DISK');
+            sandbox.writeFile('dist/data/existing.bin', preservedBytes);
+            const memoryResult = await build({
+                configFile,
+                root: sandbox.dir,
+                logLevel: 'silent',
+                build: { write: false },
+            });
+            const outputs = Array.isArray(memoryResult) ? memoryResult : 'output' in memoryResult ? [memoryResult] : [];
+            const emittedFiles = outputs.flatMap((bundle) => bundle.output.map((chunk) => chunk.fileName));
+            expect(emittedFiles).toContain('manifest.json');
+            expect(emittedFiles).toContain('favicon.ico');
+            expect(emittedFiles.some((name) => name === 'data' || name.startsWith('data/'))).toBe(false);
+            expect(new Uint8Array(fs.readFileSync(sandbox.path('dist/data/existing.bin')))).toEqual(preservedBytes);
         });
     });
 });

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Plugin } from 'vite';
@@ -48,24 +48,60 @@ const dgdsTracePlugin = (): Plugin => {
     };
 };
 
-const stripProprietaryDataPlugin = (): Plugin => {
-    let resolvedOutDir = path.resolve(process.cwd(), 'dist');
+interface PublicAssetEntry {
+    readonly fileName: string;
+    readonly fullPath: string;
+}
+
+const collectDistributablePublicAssets = async (dir: string, prefix = ''): Promise<PublicAssetEntry[]> => {
+    let entries;
+    try {
+        entries = await readdir(dir, { withFileTypes: true });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
+        throw error;
+    }
+
+    const out: PublicAssetEntry[] = [];
+    for (const entry of entries) {
+        if (!prefix && entry.name.toLowerCase() === 'data') continue;
+        const fullPath = path.join(dir, entry.name);
+        const relPosix = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+            out.push(...(await collectDistributablePublicAssets(fullPath, relPosix)));
+        } else if (entry.isFile()) {
+            out.push({ fileName: relPosix, fullPath });
+        }
+    }
+    return out;
+};
+
+const emitDistributablePublicPlugin = (): Plugin => {
+    let publicSourceDir = path.resolve(process.cwd(), 'public');
     return {
-        name: 'strip-proprietary-data',
+        name: 'emit-distributable-public',
         apply: 'build',
         configResolved(config) {
-            resolvedOutDir = path.resolve(config.root, config.build.outDir);
+            publicSourceDir = path.resolve(config.root, 'public');
         },
-        async closeBundle() {
-            await rm(path.join(resolvedOutDir, 'data'), { recursive: true, force: true });
+        async generateBundle() {
+            if (process.env.VITE_EMPTY_PUBLIC) return;
+            const assets = await collectDistributablePublicAssets(publicSourceDir);
+            for (const asset of assets) {
+                this.emitFile({
+                    type: 'asset',
+                    fileName: asset.fileName,
+                    source: await readFile(asset.fullPath),
+                });
+            }
         },
     };
 };
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
     base: process.env.VITE_BASE_PATH ?? '/',
-    publicDir: process.env.VITE_EMPTY_PUBLIC ? false : 'public',
-    plugins: [dgdsTracePlugin(), stripProprietaryDataPlugin()],
+    publicDir: command === 'build' || process.env.VITE_EMPTY_PUBLIC ? false : 'public',
+    plugins: [dgdsTracePlugin(), emitDistributablePublicPlugin()],
     define: {
         __BOTTLE_VERSION__: JSON.stringify(process.env.npm_package_version || '0.1.0'),
         __BOTTLE_BUILD__: JSON.stringify(buildId),
@@ -90,4 +126,4 @@ export default defineConfig({
             ],
         },
     },
-});
+}));

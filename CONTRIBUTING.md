@@ -75,7 +75,7 @@ pnpm run build
 pnpm run test:e2e
 ```
 
-For app changes, also check the affected behavior in the browser (use `pnpm run test:e2e:cli` for CLI/build/tool E2E checks only, or `pnpm run test:e2e:browser` for browser E2E checks). Use `pnpm run test:watch` while developing, or `pnpm run test:coverage` for a coverage report.
+For app changes, also check the affected behavior in the browser (use `pnpm run test:e2e:cli` for CLI/build/tool E2E checks only, or `pnpm run test:e2e:browser` for browser E2E checks). The browser E2E checks (`test:e2e` and `test:e2e:browser`) require the `agent-browser` CLI on `PATH` (or `/opt/homebrew/bin/agent-browser`, or an explicit `AGENT_BROWSER_BIN` override) and a working Chromium installation. Use `pnpm run test:watch` while developing, or `pnpm run test:coverage` for a coverage report.
 
 For rendering or scheduling changes, extract the game data first, then run:
 
@@ -84,7 +84,7 @@ pnpm test
 pnpm run test:golden
 ```
 
-**CI has no game data.** It runs `typecheck`, `lint`, `format:check`, `test`, `test:tools`, `build`, and `test:e2e:cli`, while skipping data-dependent gag, faithfulness, and rendering checks. `pnpm run build` strips `public/data/` from `dist/`, and `pnpm run test:e2e` isolates its no-data CLI/build/browser checks so it is safe to run locally even after extracting `public/data/`. A green CI run therefore doesn't establish fidelity to the original. Run those checks locally with data present; `test:golden` also skips when data is absent.
+**CI has no game data.** It runs `typecheck`, `lint`, `format:check`, `test`, `test:tools`, `build`, and `test:e2e:cli`, while skipping data-dependent gag, faithfulness, and rendering checks. `pnpm run build` excludes `public/data/` from `dist/`, and `pnpm run test:e2e` isolates its no-data CLI/build/browser checks so it is safe to run locally even after extracting `public/data/`. A green CI run therefore doesn't establish fidelity to the original. Run those checks locally with data present; `test:golden` also skips when data is absent.
 
 Only run `pnpm run test:golden:update` after visually reviewing an intentional rendering change. To run just the comparison with the original program, use `pnpm run test:faithful`. Regenerating its reference recordings requires a patched DOSBox-X build; see the [oracle methodology](tools/faithfulness-oracle/METHODOLOGY.md). If a change makes the port differ from the original on purpose, add it to [accepted differences](docs/accepted-deviations.md).
 

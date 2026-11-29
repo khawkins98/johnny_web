@@ -68,8 +68,10 @@ const RESTRICTED_PLATFORM_GLOBALS = [
 
 const BARE_NODE_BUILTINS = [...new Set(builtinModules.map((mod) => mod.replace(/^node:/, '')))];
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-const RESTRICTED_PURE_SPECIFIER_REGEX = `^((?:node:.*)|(?:${BARE_NODE_BUILTINS.map(escapeRegex).join('|')})|(?:.*\\/)?(?:hosts|bottle|games)\\/.*)$`;
-const PURE_BOUNDARY_MESSAGE = 'Pure dgds modules cannot import Node built-ins, hosts/, bottle/, or games/.';
+const NODE_CLI_FROM = ['src/cli/**', 'src/extract.{mjs,ts}', 'src/dump.{mjs,ts}'];
+const RESTRICTED_PURE_SPECIFIER_REGEX = `^((?:node:.*)|(?:${BARE_NODE_BUILTINS.map(escapeRegex).join('|')})|(?:.*\\/)?(?:hosts|bottle|games|cli)\\/.*|(?:\\.\\.\\/)+(?:extract|dump)(?:\\.(?:mjs|ts|js))?)$`;
+const PURE_BOUNDARY_MESSAGE =
+    'Pure dgds modules cannot import Node built-ins, hosts/, bottle/, games/, cli/, or CLI entrypoints.';
 
 export default [
     {
@@ -132,29 +134,41 @@ export default [
                                 'src/dgds/hosts/**',
                                 'src/bottle/**',
                                 'src/games/**',
+                                ...NODE_CLI_FROM,
                                 'tools/**',
                                 'src/**/__tests__/**',
                             ],
                             message:
-                                'dgds Core must remain pure and cannot import scripting tools, hosts, bottle, games, tools, or tests.',
+                                'dgds Core must remain pure and cannot import scripting tools, hosts, bottle, games, cli, tools, or tests.',
                         },
                         {
                             target: [
                                 'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
                                 'src/dgds/scripting/oracle/**',
                             ],
-                            from: ['src/index.{mjs,ts}', 'src/dgds/hosts/**', 'src/bottle/**', 'src/games/**'],
-                            message: 'dgds/scripting tools cannot import dgds/hosts, bottle, or games.',
+                            from: [
+                                'src/index.{mjs,ts}',
+                                'src/dgds/hosts/**',
+                                'src/bottle/**',
+                                'src/games/**',
+                                ...NODE_CLI_FROM,
+                            ],
+                            message: 'dgds/scripting tools cannot import dgds/hosts, bottle, games, or cli.',
                         },
                         {
                             target: 'src/dgds/hosts/**',
-                            from: ['src/index.{mjs,ts}', 'src/bottle/**', 'src/games/**'],
-                            message: 'dgds/hosts cannot import bottle or games.',
+                            from: ['src/index.{mjs,ts}', 'src/bottle/**', 'src/games/**', ...NODE_CLI_FROM],
+                            message: 'dgds/hosts cannot import bottle, games, or cli.',
                         },
                         {
                             target: 'src/bottle/**',
-                            from: ['src/index.{mjs,ts}', 'src/games/**'],
-                            message: 'bottle cannot import games.',
+                            from: ['src/index.{mjs,ts}', 'src/games/**', ...NODE_CLI_FROM],
+                            message: 'bottle cannot import games or cli.',
+                        },
+                        {
+                            target: 'src/games/**',
+                            from: NODE_CLI_FROM,
+                            message: 'Browser games cannot import Node CLI modules or entrypoints.',
                         },
                         {
                             target: [
@@ -167,9 +181,10 @@ export default [
                                 'src/games/johnny/browser-app.{mjs,ts}',
                                 'src/games/johnny/ui/**',
                                 'src/bottle/!(game-package|debug-stage-link).{mjs,ts}',
+                                ...NODE_CLI_FROM,
                             ],
                             message:
-                                'games/johnny domain and state cannot import UI or non-domain bottle modules (only game-package and debug-stage-link).',
+                                'games/johnny domain and state cannot import UI, CLI modules, or non-domain bottle modules (only game-package and debug-stage-link).',
                         },
                         {
                             target: 'src/games/johnny/ui/**',
@@ -177,9 +192,10 @@ export default [
                                 'src/index.{mjs,ts}',
                                 'src/games/johnny/browser-app.{mjs,ts}',
                                 'src/bottle/!(host-background|debug-stage-link).{mjs,ts}',
+                                ...NODE_CLI_FROM,
                             ],
                             message:
-                                'games/johnny/ui cannot import the App Composition Root or non-UI bottle modules (only host-background and debug-stage-link).',
+                                'games/johnny/ui cannot import the App Composition Root, CLI modules, or non-UI bottle modules (only host-background and debug-stage-link).',
                         },
                         {
                             target: 'src/**',
@@ -203,6 +219,14 @@ export default [
                             regex: '(^|/)games/',
                             message: 'Shared bottle and host modules cannot import game packages under games/.',
                         },
+                        {
+                            regex: '(^|/)cli/',
+                            message: 'Shared bottle and host modules cannot import Node CLI modules under cli/.',
+                        },
+                        {
+                            regex: '^(\\.\\./)+(extract|dump)(\\.(mjs|ts|js))?$',
+                            message: 'Shared bottle and host modules cannot import Node CLI entrypoints.',
+                        },
                     ],
                 },
             ],
@@ -222,7 +246,11 @@ export default [
                             message: 'Pure dgds modules must stay browser-safe and cannot import Node built-ins.',
                         },
                         {
-                            regex: '(^|/)(hosts|bottle|games)/',
+                            regex: '(^|/)(hosts|bottle|games|cli)/',
+                            message: PURE_BOUNDARY_MESSAGE,
+                        },
+                        {
+                            regex: '^(\\.\\./)+(extract|dump)(\\.(mjs|ts|js))?$',
                             message: PURE_BOUNDARY_MESSAGE,
                         },
                     ],

@@ -48,6 +48,8 @@ pnpm run test:e2e      # Opaque-box E2E suite (CLI, build, and browser)
 pnpm run preview       # Serve the production build locally
 ```
 
+`pnpm run test:e2e` and `pnpm run test:e2e:browser` require the `agent-browser` CLI and a working Chromium installation (set `AGENT_BROWSER_BIN` to override the binary path). Use `pnpm run test:e2e:cli` for the pure-Node CLI and build E2E checks.
+
 Start with [Contributing](CONTRIBUTING.md) for the source layout, local data setup, and checks to run before a PR. The [architecture guide](docs/architecture.md) explains how the engine fits together.
 
 See the [changelog](CHANGELOG.md) for what each release changed.

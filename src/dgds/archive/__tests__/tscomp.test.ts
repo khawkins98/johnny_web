@@ -306,16 +306,29 @@ describe('tscomp archive unpacker', () => {
         expect(() => extractFromFat12(truncated, ['SHORT.DAT'])).toThrow(/Invalid FAT12 layout bounds|exceeds/i);
     });
 
-    it('treats ZIP filenames with query strings or hash fragments as ZIP archives', async () => {
+    it('distinguishes URLs from local filenames containing literal # or ? characters', async () => {
         const payload = new TextEncoder().encode('QUERY-ZIP-TEST');
         const ima = buildSyntheticFat12Image([{ name8: 'FILE', ext3: 'DAT', clusters: [2], data: payload }]);
         const zip = zipSync({ 'DISK.IMA': ima });
 
-        const extracted = await extractTscompArchive(zip, 'https://example.com/SCRANTIC.ZIP?download=1#frag', {
+        for (const zipName of [
+            'Johnny (Disk #1).zip',
+            'Johnny?v1.zip',
+            'https://example.com/SCRANTIC.ZIP?download=1#frag',
+        ]) {
+            const extracted = await extractTscompArchive(zip, zipName, {
+                strictHash: false,
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            });
+            expect(new Uint8Array(extracted['FILE.DAT']!)).toEqual(payload);
+        }
+
+        const extractedIma = await extractTscompArchive(ima, 'Johnny (Disk #1).ima', {
             strictHash: false,
             rawEntries: ['FILE.DAT'],
             compressedEntries: [],
         });
-        expect(new Uint8Array(extracted['FILE.DAT']!)).toEqual(payload);
+        expect(new Uint8Array(extractedIma['FILE.DAT']!)).toEqual(payload);
     });
 });

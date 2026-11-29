@@ -435,7 +435,11 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
         })`);
         expect(afterKeep.time).toBe('original');
         expect(afterKeep.day).toBe('5');
-        expect(afterKeep.hhmm).toMatch(/^\d{3,4}$/);
+        // `preferences-store` removes `jc-start-time-hhmm` when `startTimeForPhase` equals the 09:00 default (900),
+        // and serializes 00:00 / 00:30 as '0' / '30' (1-2 digits) rather than zero-padded 4 digits.
+        if (afterKeep.hhmm !== null) {
+            expect(afterKeep.hhmm).toMatch(/^(?:0|30|[1-9][03]0|1\d[03]0|2[0-3][03]0)$/);
+        }
 
         // Reload and confirm Day 5 and original clock survive
         await browser.open(server.url);
