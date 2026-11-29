@@ -172,4 +172,12 @@ describe('loadSCRResourceEntry', () => {
         expect(() => loadSCRResourceEntry(entry)).toThrow(RangeError);
         expect(() => loadSCRResourceEntry(entry)).toThrow(/Truncated pixel data for INTRO\.SCR/);
     });
+
+    it('rejects BIN blockSize < 5 with RangeError', () => {
+        const entry = makeSCREntry();
+        const arr = new Uint8Array(entry.buffer);
+        u32(arr, 24, 4);
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadSCRResourceEntry(bad)).toThrow(RangeError);
+    });
 });

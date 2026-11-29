@@ -413,7 +413,7 @@ describe('developer sequence controls', () => {
             'Now playing — host event',
         );
         expect((document.querySelector('[data-debug-status="scene-context"]') as HTMLElement).textContent).toContain(
-            'compatible island events → Test scene finale',
+            'compatible events → Test scene finale',
         );
         expect((document.querySelector('[data-debug-status="sequence"]') as HTMLElement).textContent).toContain(
             'Chapter 2 · Event 3 of 8',
@@ -1062,5 +1062,66 @@ describe('developer sequence controls', () => {
             active: { script: 'MARY.ADS', tagId: 1 },
         });
         expect(nightCheckbox.checked).toBe(false);
+    });
+
+    it('syncs linkedStage help copy, external storyDay changes, late resourceProvider scenes, and optional lowTide labels', () => {
+        let savedDay = 4;
+        const currentStatus: Record<string, unknown> = {
+            storyDay: 4,
+            current: 1,
+            total: 2,
+            remaining: 1,
+            active: { script: 'BRIDGE.ADS', tagId: 1 },
+            next: { script: 'BRIDGE.ADS', tagId: 2 },
+            final: { script: 'BRIDGE.ADS', tagId: 2 },
+        };
+        const resourceProvider: ResourceProvider = {
+            names: () => ['BRIDGE.ADS'],
+            resolve: () =>
+                ({
+                    scenes: [
+                        { tagId: { id: 1, description: 'Bridge scene' }, script: [] },
+                        { tagId: { id: 2, description: 'Bridge finale' }, script: [] },
+                    ],
+                }) as never,
+        };
+        processMocks.debug.getState.mockReturnValue({
+            resourceProvider,
+            data: { name: 'BRIDGE.ADS', scenes: [{ tagId: { id: 1, description: 'Bridge' } }] },
+            currentScene: 0,
+        });
+        const sequenceTools = {
+            status: vi.fn(() => currentStatus),
+            getStoryDay: vi.fn(() => savedDay),
+            startRun: vi.fn(),
+            subscribeStatus: vi.fn(() => () => {}),
+        };
+
+        const firstHandle = mountDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider([]),
+            storage,
+            initialStageHash: '#stage=BRIDGE.ADS:1&day=2&mode=preview',
+            dayCount: 11,
+        });
+        const followHelp = document.querySelector('#debug-menu .debug-help') as HTMLElement;
+        expect(followHelp.textContent).toContain('Debug target paused');
+        firstHandle.destroy();
+
+        const handle = mountDebugUI({
+            sequenceTools: sequenceTools as never,
+            storage,
+            dayCount: 11,
+        });
+        savedDay = 9;
+        handle.open();
+
+        const storyDayInput = document.querySelector('[data-debug-control="story-day-value"]') as HTMLInputElement;
+        expect(storyDayInput.value).toBe('9');
+        const seqStatus = document.querySelector('[data-debug-status="sequence"]') as HTMLElement;
+        expect(seqStatus.textContent).not.toContain('Low tide');
+        expect(seqStatus.textContent).not.toContain('High tide');
+        const sceneSelect = document.querySelectorAll('#debug-menu select')[1] as HTMLSelectElement;
+        expect([...sceneSelect.options].length).toBeGreaterThan(0);
     });
 });

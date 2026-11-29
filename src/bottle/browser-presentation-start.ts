@@ -19,6 +19,7 @@ interface WaitForStartOptions {
     existingAudioManager?: BrowserAudioManager | null;
     game: GamePackageDefinition;
     isSoundEnabled?: () => boolean;
+    isPaused?: () => boolean;
     storage?: BottleStorageAdapter | null;
     soundSettingKey?: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
@@ -28,6 +29,11 @@ interface WaitForStartOptions {
     baseUrl?: string;
     autoStart?: boolean;
     signal?: AbortSignal;
+}
+
+export interface WaitForStartResult {
+    audioManager: BrowserAudioManager | null;
+    stopGestureResume?: () => void;
 }
 
 export const resolvePresentationCallbacks = ({
@@ -88,6 +94,7 @@ export function waitForStart({
     existingAudioManager = null,
     game,
     isSoundEnabled,
+    isPaused,
     storage,
     soundSettingKey,
     onOverlayChange,
@@ -97,7 +104,7 @@ export function waitForStart({
     baseUrl,
     autoStart = false,
     signal,
-}: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager | null }> {
+}: WaitForStartOptions): Promise<WaitForStartResult> {
     const { notifyOverlay, notifyPlayback, resolvedIsSoundEnabled } = resolvePresentationCallbacks({
         mountTargets,
         // Preserve waitForStart's null-coalescing fallback to mountTargets.storage.
@@ -184,7 +191,7 @@ export function waitForStart({
                     rollbackStart(audioManager, playbackPublished, stopGestureResume);
                     return;
                 }
-                stopGestureResume = resumeAudioOnFirstGesture(audioManager, signal);
+                stopGestureResume = resumeAudioOnFirstGesture(audioManager, signal, isPaused);
                 playbackPublished = true;
                 notifyPlayback?.(true);
                 if (rejectIfAborted()) {
@@ -192,7 +199,7 @@ export function waitForStart({
                     return;
                 }
                 settled = true;
-                resolve({ audioManager });
+                resolve({ audioManager, stopGestureResume });
             } catch (err) {
                 rollbackStart(audioManager, playbackPublished, stopGestureResume);
                 if (!settled) {
@@ -324,7 +331,11 @@ export function waitForStart({
  * as an interaction, and the resume it asks for is left waiting. So keep listening until
  * the context has really started.
  */
-function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, signal?: AbortSignal): () => void {
+function resumeAudioOnFirstGesture(
+    audioManager: BrowserAudioManager | null,
+    signal?: AbortSignal,
+    isPaused?: () => boolean,
+): () => void {
     if (signal?.aborted || audioManager?.context?.state !== 'suspended') return () => {};
     const listenerAbort = new AbortController();
     const stopListening = () => {
@@ -333,9 +344,20 @@ function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, sig
     };
     signal?.addEventListener('abort', stopListening, { once: true });
     const settle = () => {
+        if (isPaused?.()) {
+            void Promise.resolve(audioManager.setPaused?.(true)).catch(() => {});
+            return;
+        }
         if (audioManager.context!.state !== 'suspended') stopListening();
     };
-    const resume = () => {
+    const resume = (event: Event) => {
+        if (isPaused?.()) return;
+        if (
+            event.type === 'keydown' &&
+            ((event as KeyboardEvent).key === ' ' || (event as KeyboardEvent).code === 'Space')
+        ) {
+            return;
+        }
         if (audioManager.context!.state !== 'suspended') return stopListening();
         audioManager.stopAll?.();
         Promise.resolve(audioManager.context!.resume?.()).then(settle, () => {});

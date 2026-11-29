@@ -46,6 +46,9 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     const compressionType = entry.data.getUint8(offset + 8);
     /* const uncompressedSize = */ entry.data.getUint32(offset + 9, true);
     offset += 13;
+    if (blockSize < 5) {
+        throw new RangeError(`Invalid BIN block size ${blockSize} in ${entry.name}`);
+    }
     blockSize -= 5; // take type and size out of the block
 
     const data = decompress(compressionType, entry.data, offset, blockSize);

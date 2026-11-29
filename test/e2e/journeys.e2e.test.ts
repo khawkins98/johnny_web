@@ -21,7 +21,17 @@ import {
     type BrowserSession,
     type EphemeralServer,
 } from './support/browser-harness.ts';
-import { cleanupAllSandboxes, createTempSandbox, REPO_ROOT, runNode, runPnpm } from './support/cli-sandbox.ts';
+import {
+    cleanupAllSandboxes,
+    createTempSandbox,
+    REPO_ROOT,
+    runNode,
+    runPnpm,
+    snapshotDirState,
+} from './support/cli-sandbox.ts';
+
+const PUBLIC_DATA_DIR = path.join(REPO_ROOT, 'public', 'data');
+const REPO_DUMPS_DIR = path.join(REPO_ROOT, 'dumps');
 
 const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
 
@@ -198,7 +208,12 @@ describe('Tier 4 — Real-World Application Journeys', () => {
     });
 
     it('[browser] T4-02: end-to-end CLI & build delivery pipeline (extract -> dump-writer -> vite build -> vite preview)', async () => {
+        const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+        const beforeDumps = snapshotDirState(REPO_DUMPS_DIR);
         const sandbox = createTempSandbox('t4-02-');
+        const emptyDataDir = sandbox.path('empty-data');
+        const emptyDumpDir = sandbox.path('empty-dumps');
+        fs.mkdirSync(emptyDataDir, { recursive: true });
         const bundle = buildSyntheticArchiveBundle();
         const zipPath = sandbox.writeFile('synthetic-johnny.zip', bundle.zipBytes);
 
@@ -232,13 +247,17 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         expect(sandbox.exists('dump/scripts/MIN.TTM_script.txt')).toBe(true);
         expect(sandbox.exists('dump/riffs/sample1.wav')).toBe(true);
 
-        const dumpCliRes = await runNode(['src/dump.ts']);
+        const dumpCliRes = await runNode(['src/dump.ts'], {
+            env: { JOHNNY_DATA_DIR: emptyDataDir, JOHNNY_DUMP_DIR: emptyDumpDir },
+        });
         expect(dumpCliRes.exitCode).toBe(1);
         expect(dumpCliRes.stderr).toMatch(/ENOENT/i);
+        expect(fs.existsSync(emptyDumpDir)).toBe(false);
 
         // 4. Production build -> vite preview -> synthetic ZIP import on built dist/
         const buildRes = await runPnpm(['run', 'build'], { timeoutMs: 60_000 });
         expect(buildRes.exitCode).toBe(0);
+        expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'data'))).toBe(false);
 
         const preview = await trackServer(await startPreviewServer());
         const browser = await trackSession('t4-02');
@@ -252,8 +271,8 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         await browser.click('#start-play-btn');
         await browser.waitForSelector('#enhanced-hud');
 
-        expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
-        expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
+        expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+        expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
         expect(await browser.errors()).toEqual([]);
     });
 
@@ -545,8 +564,11 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         expect(await browser.errors()).toEqual([]);
     });
 
-    it('[browser] T4-06: Presentation Lab, Story-Mix & Oracle ecosystem verification (public/data/-free)', async () => {
-        expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+    it('[browser] T4-06: Presentation Lab, Story-Mix & Oracle ecosystem verification (isolated empty-data)', async () => {
+        const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+        const sandbox = createTempSandbox('t4-06-');
+        const emptyDataDir = sandbox.path('empty-data');
+        fs.mkdirSync(emptyDataDir, { recursive: true });
 
         const labTests = fs
             .readdirSync(path.join(REPO_ROOT, 'tools', 'presentation-lab'))
@@ -558,18 +580,29 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         const oracleRes = await runNode(['tools/faithfulness-oracle/compare-lifespans.selftest.mjs']);
         expect(oracleRes.exitCode).toBe(0);
 
-        const simRes = await runNode(['tools/story-mix/simulate.mjs', '--batches', '2']);
+        const simRes = await runNode([
+            'tools/story-mix/simulate.mjs',
+            '--archive',
+            sandbox.path('empty-data', 'SCRANTIC.SCR'),
+            '--batches',
+            '2',
+        ]);
         expect(simRes.exitCode).toBe(0);
         expect(simRes.stdout).toContain('== math: 352 batches');
 
-        const faithfulRes = await runPnpm(['run', 'test:faithful']);
+        const faithfulRes = await runPnpm(['run', 'test:faithful'], {
+            env: { JOHNNY_DATA_DIR: emptyDataDir },
+        });
         expect(faithfulRes.exitCode).toBe(0);
         expect(faithfulRes.stdout).toMatch(/1 passed/);
         expect(faithfulRes.stdout).toMatch(/65 skipped/);
 
-        const goldenRes = await runPnpm(['run', 'test:golden']);
+        const goldenRes = await runPnpm(['run', 'test:golden'], {
+            env: { JOHNNY_DATA_DIR: emptyDataDir },
+        });
         expect(goldenRes.exitCode).toBe(0);
         expect(goldenRes.stdout).toMatch(/skipped/i);
+        expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
 
         const devServer = await trackServer(await startDevServer({ emptyPublic: true }));
         const integrationRes = await runNode(['tools/presentation-lab/check-integration.mjs'], {

@@ -61,6 +61,7 @@ import {
     IMAGE_WIDTH,
     createCardFaceQueue,
     cropWindow,
+    deleteCardFaceCache,
     familyOf,
     paintCardFace,
     type CardFaceImage,
@@ -532,5 +533,91 @@ describe('captureGagFrame via createCardFaceQueue', () => {
         expect(tick).not.toHaveBeenCalled();
         expect(store.puts).toHaveLength(0);
         expect(onReady).not.toHaveBeenCalled();
+    });
+
+    it('wires onversionchange/onclose, closes cached ImageBitmaps on destroy(), and supports deleteCardFaceCache()', async () => {
+        const closeDb = vi.fn();
+        const closeBitmap = vi.fn();
+        let activeDb: {
+            close: () => void;
+            onclose: (() => void) | null;
+            onversionchange: (() => void) | null;
+            transaction: () => unknown;
+            createObjectStore: () => void;
+        } | null = null;
+        let openCount = 0;
+
+        const open = vi.fn(() => {
+            openCount += 1;
+            const req: {
+                result: typeof activeDb;
+                onsuccess: (() => void) | null;
+                onerror: null;
+                onblocked: null;
+                onupgradeneeded: (() => void) | null;
+            } = {
+                result: null,
+                onsuccess: null,
+                onerror: null,
+                onblocked: null,
+                onupgradeneeded: null,
+            };
+            activeDb = {
+                close: closeDb,
+                onclose: null,
+                onversionchange: null,
+                createObjectStore: vi.fn(),
+                transaction: () => ({
+                    objectStore: () => ({
+                        get: () => {
+                            const r = {
+                                result: new Blob(['png']),
+                                onsuccess: null as (() => void) | null,
+                                onerror: null,
+                            };
+                            queueMicrotask(() => r.onsuccess?.());
+                            return r;
+                        },
+                        put: () => {
+                            const r = { result: 'ok', onsuccess: null as (() => void) | null, onerror: null };
+                            queueMicrotask(() => r.onsuccess?.());
+                            return r;
+                        },
+                    }),
+                }),
+            };
+            req.result = activeDb;
+            queueMicrotask(() => req.onsuccess?.());
+            return req;
+        });
+        const deleteDatabase = vi.fn((_name: string) => {
+            const req = { onsuccess: null as (() => void) | null, onerror: null, onblocked: null };
+            queueMicrotask(() => req.onsuccess?.());
+            return req;
+        });
+        vi.stubGlobal('indexedDB', { open, deleteDatabase });
+        vi.stubGlobal(
+            'createImageBitmap',
+            vi.fn(async () => ({ width: IMAGE_WIDTH, height: IMAGE_HEIGHT, close: closeBitmap })),
+        );
+
+        const queue = createCardFaceQueue({ resolveEntry: () => null });
+        const onReady = vi.fn();
+        queue.request({ script: 'FISHING.ADS', tagId: 1 }, onReady);
+        await vi.waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+
+        // Triggering onversionchange closes DB and clears cached opening promise
+        activeDb!.onversionchange?.();
+        expect(closeDb).toHaveBeenCalledOnce();
+
+        queue.request({ script: 'MARY.ADS', tagId: 2 }, onReady);
+        await vi.waitFor(() => expect(onReady).toHaveBeenCalledTimes(2));
+        expect(openCount).toBe(2);
+
+        queue.destroy();
+        expect(closeBitmap).toHaveBeenCalledTimes(2);
+
+        await deleteCardFaceCache();
+        expect(deleteDatabase).toHaveBeenCalledWith('jc-card-faces');
     });
 });

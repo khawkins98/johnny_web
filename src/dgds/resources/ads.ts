@@ -83,7 +83,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const resources: AdsResourceRef[] = [];
     for (let r = 0; r < numResources; r += 1) {
         const id = entry.data.getUint16(offset, true);
-        const name = getString(entry.data, offset + 2);
+        const name = getString(entry.data, offset + 2, entry.data.byteLength - (offset + 2));
         resources.push({
             id,
             name,
@@ -100,6 +100,9 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const compressionType = entry.data.getUint8(offset + 8);
     const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;
+    if (blockSize < 5) {
+        throw new RangeError(`Invalid SCR block size ${blockSize} in ${entry.name}`);
+    }
     blockSize -= 5; // take type and size out of the block
     let data: DataView;
     if (compressionType === 0) {
@@ -126,7 +129,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const tags: AdsTag[] = [];
     for (let t = 0; t < numTags; t += 1) {
         const id = entry.data.getUint16(offset, true);
-        const description = getString(entry.data, offset + 2);
+        const description = getString(entry.data, offset + 2, entry.data.byteLength - (offset + 2));
         tags.push({
             id,
             description,
@@ -142,7 +145,8 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const scripts: AdsCommand[] = [];
     const scenes: AdsScene[] = [];
     let sceneScripts: AdsCommand[] = [];
-    while (innerOffset < uncompressedSize) {
+    const scriptEnd = Math.min(uncompressedSize, data.byteLength);
+    while (innerOffset + 2 <= scriptEnd) {
         const commandOffset = innerOffset;
         const opcode = data.getUint16(innerOffset, true);
         innerOffset += 2;
@@ -160,6 +164,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             command.line += `${c.command} `;
 
             for (let b = 0; b < size; b += 1) {
+                if (innerOffset + 2 > scriptEnd) break;
                 const param = data.getInt16(innerOffset, true);
                 command.params.push(param);
                 innerOffset += 2;

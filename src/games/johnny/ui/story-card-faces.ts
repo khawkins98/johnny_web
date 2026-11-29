@@ -300,6 +300,21 @@ const DB_NAME = 'jc-card-faces';
 const STORE = 'faces';
 const NONE = 'none';
 
+/** Delete the browser's cached card-face IndexedDB store (used during `/?reset`). */
+export function deleteCardFaceCache(): Promise<void> {
+    if (typeof indexedDB === 'undefined') return Promise.resolve();
+    return new Promise((resolve) => {
+        try {
+            const request = indexedDB.deleteDatabase(DB_NAME);
+            request.onsuccess = () => resolve();
+            request.onerror = () => resolve();
+            request.onblocked = () => resolve();
+        } catch {
+            resolve();
+        }
+    });
+}
+
 /** A tiny IndexedDB key/value store. Every failure degrades to "not cached". */
 function createFaceStore(): FaceStore {
     let opening: Promise<IDBDatabase | null> | null = null;
@@ -311,10 +326,27 @@ function createFaceStore(): FaceStore {
                 request.onupgradeneeded = () => {
                     request.result.createObjectStore(STORE);
                 };
-                request.onsuccess = () => resolve(request.result);
-                request.onerror = () => resolve(null);
-                request.onblocked = () => resolve(null);
+                request.onsuccess = () => {
+                    const db = request.result;
+                    db.onclose = () => {
+                        opening = null;
+                    };
+                    db.onversionchange = () => {
+                        db.close();
+                        opening = null;
+                    };
+                    resolve(db);
+                };
+                request.onerror = () => {
+                    opening = null;
+                    resolve(null);
+                };
+                request.onblocked = () => {
+                    opening = null;
+                    resolve(null);
+                };
             } catch {
+                opening = null;
                 resolve(null);
             }
         });
@@ -365,6 +397,12 @@ function createFaceStore(): FaceStore {
     };
 }
 
+const closeCardFaceImage = (image: CardFaceImage | null | undefined): void => {
+    if (image && 'close' in image && typeof image.close === 'function') {
+        image.close();
+    }
+};
+
 /**
  * Renders card pictures one at a time, cheapest first: memory, then this
  * browser's cache, then a fresh offscreen run. Requests for cards that have
@@ -407,6 +445,10 @@ export function createCardFaceQueue({
                 continue;
             }
             let image = await store.get(storeKey(key));
+            if (destroyed) {
+                closeCardFaceImage(image);
+                break;
+            }
             if (image === undefined) {
                 const captured = await captureGagFrame({
                     resolveEntry,
@@ -417,7 +459,10 @@ export function createCardFaceQueue({
                 image = captured;
                 if (!destroyed) void store.put(storeKey(key), captured);
             }
-            if (destroyed) break;
+            if (destroyed) {
+                closeCardFaceImage(image);
+                break;
+            }
             memory.set(key, image);
             jobs.delete(key);
             for (const listener of job.listeners) listener.onReady(image);
@@ -458,6 +503,10 @@ export function createCardFaceQueue({
             destroyed = true;
             order.length = 0;
             jobs.clear();
+            for (const image of memory.values()) {
+                closeCardFaceImage(image);
+            }
+            memory.clear();
         },
     };
 }

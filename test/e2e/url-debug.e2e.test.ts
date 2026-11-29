@@ -344,6 +344,11 @@ describe('F9: Developer Panel (D) & Diagnostics', () => {
                 btns.find((b) => b.textContent?.includes('Panel'))?.click();
             })()`);
             await browser.waitForFn("document.querySelector('#debug-menu')?.classList.contains('is-open')");
+            const panelState = await browser.eval<{ settingsHidden: string | null; debugInert: boolean }>(`({
+                settingsHidden: document.querySelector('#settings-overlay')?.getAttribute('aria-hidden') ?? null,
+                debugInert: Boolean(document.querySelector('#debug-menu')?.inert),
+            })`);
+            expect(panelState).toEqual({ settingsHidden: 'true', debugInert: false });
             expect(await browser.errors()).toEqual([]);
         });
 

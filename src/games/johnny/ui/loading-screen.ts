@@ -40,8 +40,9 @@ const decode = (url: string): Promise<void> =>
     });
 
 /** Resolves once the title screen or the missing-data card is showing, or playback has begun. */
-const screenShown = (doc: Document, uiState?: JohnnyUIState): Promise<void> =>
-    new Promise((resolve) => {
+const screenShown = (doc: Document, uiState?: JohnnyUIState): { promise: Promise<void>; cancel: () => void } => {
+    let cleanup = (): void => {};
+    const promise = new Promise<void>((resolve) => {
         const targets = [doc.getElementById('start-overlay'), doc.getElementById('data-error')].filter(
             (node): node is HTMLElement => Boolean(node),
         );
@@ -55,16 +56,32 @@ const screenShown = (doc: Document, uiState?: JohnnyUIState): Promise<void> =>
             return;
         }
         let unsubscribe: (() => void) | null = null;
-        const done = (): void => {
+        let observer: MutationObserver | null = null;
+        cleanup = (): void => {
             unsubscribe?.();
             unsubscribe = null;
+            observer?.disconnect();
+            observer = null;
+        };
+        const done = (): void => {
+            cleanup();
             resolve();
         };
-        unsubscribe =
-            uiState?.subscribe((state) => {
+        if (uiState) {
+            unsubscribe = uiState.subscribe((state) => {
                 if (state.playing || state.overlay !== 'none') done();
-            }) ?? null;
+            });
+        } else if (typeof MutationObserver === 'function') {
+            observer = new MutationObserver(() => {
+                if (domShown()) done();
+            });
+            for (const target of targets) {
+                observer.observe(target, { attributes: true, attributeFilter: ['class'] });
+            }
+        }
     });
+    return { promise, cancel: cleanup };
+};
 
 /** Start watching. Returns a promise that resolves when the cover has gone. */
 export function runLoadingScreen({
@@ -81,10 +98,11 @@ export function runLoadingScreen({
     const cover = doc.getElementById('jc-loading');
     if (!cover) return Promise.resolve();
     const bar = cover.querySelector<HTMLElement>('.jc-loading-bar');
+    const screen = screenShown(doc, uiState);
     const steps: Promise<unknown>[] = [
         ...art.map(decode),
         doc.fonts?.ready ? Promise.resolve(doc.fonts.ready).catch(() => {}) : Promise.resolve(),
-        screenShown(doc, uiState),
+        screen.promise,
     ];
     let done = 0;
     const report = (): void => {
@@ -102,6 +120,7 @@ export function runLoadingScreen({
             if (lifted) return;
             lifted = true;
             window.clearTimeout(cap);
+            screen.cancel();
             cover.classList.add('is-done');
             window.setTimeout(() => {
                 cover.remove();

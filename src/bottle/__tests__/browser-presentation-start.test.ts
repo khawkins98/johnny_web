@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
-import { showDataError, clearDataErrorListeners } from '../data-error-overlay.ts';
+import { showDataError, clearDataErrorListeners, dismissDataError } from '../data-error-overlay.ts';
 import * as extractorModule from '../extractor.ts';
 import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
 import { loadBrowserPresentationResources } from '../presentation-resources.ts';
@@ -375,7 +375,7 @@ describe('starting playback', () => {
             expect(overlays).toEqual(['data-error']);
             expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
             expect(document.getElementById('err-detail')!.textContent).toBe(
-                'Could not parse game data: missing archive entry in RESOURCE.MAP.',
+                'Could not parse game data: missing archive entry in WORLD.MAP.',
             );
         } finally {
             errSpy.mockRestore();
@@ -683,6 +683,7 @@ describe('starting playback', () => {
             expect(observedColorDuringProgress).toBe('');
             expect(card.hasAttribute('data-is-extracting')).toBe(false);
         } finally {
+            clearDataErrorListeners();
             extractSpy.mockRestore();
             errSpy.mockRestore();
         }
@@ -784,6 +785,7 @@ describe('starting playback', () => {
                 vi.useRealTimers();
             }
         } finally {
+            clearDataErrorListeners();
             extractSpy.mockRestore();
             errSpy.mockRestore();
         }
@@ -1192,5 +1194,115 @@ describe('starting playback', () => {
             warnSpy.mockRestore();
             errSpy.mockRestore();
         }
+    });
+
+    it('clears stale .detail on dismiss or empty transition, parses RFC 2483/query URLs, preserves #-named files, and skips filePicker self-clicks', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB').mockResolvedValue({});
+        const fetchMock = vi.fn(async () => ({
+            ok: true,
+            arrayBuffer: async () => new Uint8Array([9, 8, 7]).buffer,
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst"><input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const detailEl = document.getElementById('err-detail')!;
+            const card = document.getElementById('err-card')!;
+            const inst = document.getElementById('err-inst')!;
+            const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+            const mountTargets: BottleMountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+                dataErrorOverlay: document.getElementById('err-overlay'),
+                dataErrorCard: card,
+                dataErrorDetail: detailEl,
+                dataErrorInstruction: inst,
+                uploadInstruction: inst,
+                filePicker,
+            };
+            const game = defineGamePackage({
+                id: 'overlay-url-test',
+                title: 'Overlay URL Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK' },
+            });
+
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'], detail: 'Blocked by another tab' });
+            expect(detailEl.textContent).toBe('Blocked by another tab');
+            dismissDataError(mountTargets);
+            expect(detailEl.textContent).toBe('');
+
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'], detail: 'Old detail' });
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'] });
+            expect(detailEl.textContent).toBe('');
+
+            const pickerClickSpy = vi.spyOn(filePicker, 'click');
+            filePicker.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            expect(pickerClickSpy).not.toHaveBeenCalled();
+
+            // RFC 2483 text/uri-list with comment + CRLF + query/fragment URL
+            const urlDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            urlDrop.dataTransfer = {
+                getData: (type: string) =>
+                    type === 'text/uri-list' ? '# comment\r\nhttps://example.com/files/GAME.ZIP?dl=1#top\r\n' : '',
+                files: [],
+            };
+            window.dispatchEvent(urlDrop);
+            await vi.waitFor(() => expect(extractSpy).toHaveBeenCalledTimes(1));
+            expect(fetchMock).toHaveBeenCalledWith('https://example.com/files/GAME.ZIP?dl=1#top', expect.anything());
+            expect(extractSpy).toHaveBeenLastCalledWith(expect.objectContaining({ filename: '/files/GAME.ZIP' }));
+
+            // Reset extraction state and verify local File containing '#' is still accepted
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'] });
+            const hashFile = new File([new Uint8Array([1, 2])], 'my#archive.zip', { type: 'application/zip' });
+            Object.defineProperty(hashFile, 'arrayBuffer', {
+                value: async () => new Uint8Array([1, 2]).buffer,
+            });
+            const fileDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            fileDrop.dataTransfer = { getData: () => '', files: [hashFile] };
+            window.dispatchEvent(fileDrop);
+            await vi.waitFor(() => expect(extractSpy).toHaveBeenCalledTimes(2));
+            expect(extractSpy).toHaveBeenLastCalledWith(expect.objectContaining({ filename: 'my#archive.zip' }));
+        } finally {
+            clearDataErrorListeners();
+            extractSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it('auto-start gesture listener skips Space/paused triggers and tears down via stopGestureResume()', async () => {
+        const { mountTargets } = page();
+        const audioManager = manager('suspended');
+        let paused = false;
+        const result = await waitForStart(
+            options(audioManager, mountTargets, {
+                autoStart: true,
+                isPaused: () => paused,
+            }),
+        );
+        expect(typeof result.stopGestureResume).toBe('function');
+
+        // Space press in saver/autoStart mode must not race pause by resuming suspended context
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+        expect(audioManager.context.resume).not.toHaveBeenCalled();
+
+        // While already paused, clicks do not unlock audio
+        paused = true;
+        window.dispatchEvent(new Event('pointerdown'));
+        expect(audioManager.context.resume).not.toHaveBeenCalled();
+
+        // Once stopped manually (e.g. return to title), subsequent interactions stay silent
+        paused = false;
+        result.stopGestureResume?.();
+        window.dispatchEvent(new Event('pointerdown'));
+        expect(audioManager.context.resume).not.toHaveBeenCalled();
     });
 });

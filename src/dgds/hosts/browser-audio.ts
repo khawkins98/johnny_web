@@ -11,7 +11,7 @@ export interface BrowserAudioManagerLike {
     enabled?: boolean;
     context?: {
         state?: string;
-        resume?: () => void;
+        resume?: () => Promise<void> | void;
     } | null;
     getSoundFxSource?: () => BrowserAudioSourceLike | null | undefined;
 }
@@ -44,7 +44,7 @@ export const consumeBrowserAudio = (
             continue;
         }
         if (audioManager.context?.state === 'suspended') {
-            audioManager.context.resume?.();
+            void Promise.resolve(audioManager.context.resume?.()).catch(() => {});
         }
 
         const sampleSource = audioManager.getSoundFxSource();

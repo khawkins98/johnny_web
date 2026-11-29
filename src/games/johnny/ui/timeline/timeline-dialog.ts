@@ -498,6 +498,7 @@ export function createTimelineDialog({
         if (isTextInput(e.target)) return;
         const activeDialog = uiState.getState().activeDialog;
         if (activeDialog !== 'none' && activeDialog !== 'timeline') return;
+        if (!isOpen && uiState.getState().overlay === 'data-error') return;
         e.preventDefault();
         if (isOpen) close();
         else open();

@@ -379,4 +379,27 @@ describe('debug run coordinator', () => {
         coordinator.subscribeStatus(lateListener);
         expect(lateListener).not.toHaveBeenCalled();
     });
+
+    it('validates preview target before mutating holdPlace state', () => {
+        const holdPlace = vi.fn();
+        const stopRuntime = vi.fn();
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview: () => {
+                    throw new RangeError('Unknown scene BOGUS.ADS#99');
+                },
+                planFrom: vi.fn(),
+                holdPlace,
+                status: () => ({ storyDay: 1 }),
+                subscribeStatus: () => () => {},
+            },
+            stopRuntime,
+        })!;
+
+        expect(() => coordinator.request({ mode: 'preview', script: 'BOGUS.ADS', tagId: 99, storyDay: 1 })).toThrow(
+            RangeError,
+        );
+        expect(holdPlace).not.toHaveBeenCalled();
+        expect(stopRuntime).not.toHaveBeenCalled();
+    });
 });

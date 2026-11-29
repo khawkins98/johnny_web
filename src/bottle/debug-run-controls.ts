@@ -175,7 +175,7 @@ export const mountDebugRunControls = ({
     const populateScenes = (): void => {
         const previousTag = sceneSelect.value;
         sceneSelect.replaceChildren();
-        const activeResourceProvider = __DEBUG__.getState()?.resourceProvider ?? resourceProvider;
+        const activeResourceProvider = resourceProvider ?? __DEBUG__.getState()?.resourceProvider ?? null;
         if (!activeResourceProvider) return;
 
         const scriptName = scriptSelect.value;
@@ -331,7 +331,7 @@ export const mountDebugRunControls = ({
         } else if (metadata.action === 'solo-finale') {
             sceneContext.textContent = `Run plan: Chapter ${chapter} — ${sceneName} only.`;
         } else if (metadata.action === 'ending-finale') {
-            sceneContext.textContent = `Run plan: Chapter ${chapter} — compatible island events → ${sceneName} finale.`;
+            sceneContext.textContent = `Run plan: Chapter ${chapter} — compatible events → ${sceneName} finale.`;
         } else {
             sceneContext.textContent = `Run plan: Chapter ${chapter} — ${sceneName} → compatible events → finale.`;
         }
@@ -371,7 +371,7 @@ export const mountDebugRunControls = ({
         if (!matchedScript) return;
 
         syncingPlaybackTarget = true;
-        if (scriptSelect.value !== matchedScript) {
+        if (scriptSelect.value !== matchedScript || sceneSelect.options.length === 0) {
             scriptSelect.value = matchedScript;
             populateScenes();
         }
@@ -509,6 +509,7 @@ export const mountDebugRunControls = ({
 
     if (linkedStage) {
         followPlaybackCheckbox.checked = false;
+        updateFollowPlaybackHelp();
         preferredStoryDay = String(linkedStage.storyDay);
         // A link from outside may name a gag this game does not have. Normal play must still start.
         try {
@@ -542,14 +543,14 @@ export const mountDebugRunControls = ({
             sequenceStatus.textContent = `Selected-scene preview\nHost event: ${status.active?.script} #${status.active?.tagId}\n${resumeText}`;
             return;
         }
-        const tide = status.lowTide ? 'Low tide' : 'High tide';
+        const tideSuffix = typeof status.lowTide === 'boolean' ? ` · ${status.lowTide ? 'Low tide' : 'High tide'}` : '';
         if (status.current === 0) {
-            sequenceStatus.textContent = `Chapter ${status.storyDay} · ${status.total} event${status.total === 1 ? '' : 's'} queued\nFirst: ${status.next?.script} #${status.next?.tagId}\nFinale: ${status.final?.script} #${status.final?.tagId} · ${tide}`;
+            sequenceStatus.textContent = `Chapter ${status.storyDay} · ${status.total} event${status.total === 1 ? '' : 's'} queued\nFirst: ${status.next?.script} #${status.next?.tagId}\nFinale: ${status.final?.script} #${status.final?.tagId}${tideSuffix}`;
             return;
         }
         const active = status.active ? `${status.active.script} #${status.active.tagId}` : 'loading';
         const next = status.next ? `${status.next.script} #${status.next.tagId}` : 'Finale in progress';
-        sequenceStatus.textContent = `Chapter ${status.storyDay} · Event ${status.current} of ${status.total}\nHost event: ${active}\nNext: ${next} · ${status.remaining} remaining\nFinale: ${status.final?.script} #${status.final?.tagId} · ${tide}`;
+        sequenceStatus.textContent = `Chapter ${status.storyDay} · Event ${status.current} of ${status.total}\nHost event: ${active}\nNext: ${next} · ${status.remaining} remaining\nFinale: ${status.final?.script} #${status.final?.tagId}${tideSuffix}`;
     };
     container.appendChild(sequenceStatus);
 
@@ -631,6 +632,10 @@ export const mountDebugRunControls = ({
             populateScripts();
             populateScenes();
             syncSelectedSceneContext();
+            if (typeof document === 'undefined' || document.activeElement !== storyDayInput) {
+                storyDayInput.value = String(sequenceTools?.getStoryDay?.() ?? 1);
+                updateSavedDayAction();
+            }
             renderSequenceStatus();
         },
         destroy() {

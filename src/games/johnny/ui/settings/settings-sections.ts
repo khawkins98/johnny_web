@@ -483,6 +483,7 @@ export function buildSettingsSections(
     // Story: the 11-day keyframe arc (see story-controller.ts) unfolds across real
     // screensaver runs over real days, not within one sitting. Let a player see where
     // they are in it and start it over if they'd like.
+    let syncStoryStatus = (): void => {};
     if (storyController) {
         const storyRow = document.createElement('div');
         storyRow.className = 'settings-row';
@@ -501,6 +502,8 @@ export function buildSettingsSections(
             storyStatus.innerText = `Day ${storyController.getStoryDay()} of 11`;
         };
         renderStoryStatus();
+        syncStoryStatus = renderStoryStatus;
+        cleanups.push(preferences.subscribe('jc-story-day', () => renderStoryStatus()));
         const restartStoryBtn = document.createElement('button');
         restartStoryBtn.innerText = 'Restart story';
         restartStoryBtn.dataset.setting = 'restart-story';
@@ -523,6 +526,7 @@ export function buildSettingsSections(
             startTime = preferences.get('jc-start-time-hhmm');
             renderStartTime();
             timeSelect.value = preferences.get('jc-time');
+            syncStoryStatus();
         },
         destroy: () => {
             for (const cleanup of cleanups) cleanup();

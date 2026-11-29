@@ -226,4 +226,24 @@ describe('settings-dialog', () => {
         dialog.destroy();
         expect(document.activeElement).toBe(otherTarget);
     });
+
+    it('ignores R shortcut while title or data-error overlay is showing', () => {
+        const uiState = createJohnnyUIState({ overlay: 'title' });
+        const onRestart = vi.fn();
+        const dialog = createSettingsDialog({ uiState, onRestart });
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'R' }));
+        expect(onRestart).not.toHaveBeenCalled();
+
+        uiState.setOverlay('data-error');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+        expect(onRestart).not.toHaveBeenCalled();
+
+        uiState.setOverlay('none');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }));
+        expect(onRestart).toHaveBeenCalledOnce();
+
+        dialog.destroy();
+    });
 });

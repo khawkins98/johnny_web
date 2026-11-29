@@ -77,4 +77,27 @@ describe('loading screen', () => {
         document.body.innerHTML = '';
         await expect(runLoadingScreen({ art: [] })).resolves.toBeUndefined();
     });
+
+    it('lifts promptly via MutationObserver when uiState is omitted and unsubscribes uiState if maxWait expires', async () => {
+        const cover = page();
+        runLoadingScreen({ art: [], maxWait: 5000 });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(cover.classList.contains('is-done')).toBe(false);
+        document.getElementById('start-overlay')!.classList.add('visible');
+        await vi.advanceTimersByTimeAsync(100);
+        expect(cover.classList.contains('is-done')).toBe(true);
+        await vi.advanceTimersByTimeAsync(400);
+        expect(document.getElementById('jc-loading')).toBeNull();
+
+        const cover2 = page();
+        const uiState = createJohnnyUIState();
+        const unsubscribe = vi.fn();
+        const subscribe = vi.spyOn(uiState, 'subscribe').mockImplementation(() => unsubscribe);
+        const timeoutRun = runLoadingScreen({ art: [], maxWait: 100, uiState });
+        await vi.advanceTimersByTimeAsync(500);
+        await expect(timeoutRun).resolves.toBeUndefined();
+        expect(cover2.isConnected).toBe(false);
+        expect(subscribe).toHaveBeenCalledOnce();
+        expect(unsubscribe).toHaveBeenCalledOnce();
+    });
 });

@@ -16,7 +16,17 @@ import { loadResources } from '../../src/dgds/resource.ts';
 import { buildSyntheticArchiveBundle, buildTscompFile } from './fixtures/synthetic-archive.ts';
 import { buildSyntheticDgds, JOHNNY_SAMPLE_OFFSETS } from './fixtures/synthetic-dgds.ts';
 import { openBrowserSession, startPreviewServer, startStaticDistServer } from './support/browser-harness.ts';
-import { cleanupAllSandboxes, createTempSandbox, REPO_ROOT, runNode, runPnpm } from './support/cli-sandbox.ts';
+import {
+    cleanupAllSandboxes,
+    createTempSandbox,
+    REPO_ROOT,
+    runNode,
+    runPnpm,
+    snapshotDirState,
+} from './support/cli-sandbox.ts';
+
+const PUBLIC_DATA_DIR = path.join(REPO_ROOT, 'public', 'data');
+const REPO_DUMPS_DIR = path.join(REPO_ROOT, 'dumps');
 
 const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
 
@@ -79,13 +89,15 @@ afterEach(() => {
 describe('F1: CLI extract & dump contracts', () => {
     describe('Tier 1 — Feature Coverage', () => {
         it('[cli] F1-T1-01: extract usage guard exits 1 with stderr hint and writes zero files', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const res = await runNode(['src/extract.ts']);
             expect(res.exitCode).toBe(1);
             expect(res.stderr).toContain('Usage:');
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F1-T1-02: extract strict SHA-256 enforcement rejects synthetic ZIP and exits 1', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const sandbox = createTempSandbox('f1-t1-02-');
             const bundle = buildSyntheticArchiveBundle();
             const zipPath = sandbox.writeFile('synthetic.zip', bundle.zipBytes);
@@ -93,7 +105,7 @@ describe('F1: CLI extract & dump contracts', () => {
             const res = await runNode(['src/extract.ts', zipPath]);
             expect(res.exitCode).toBe(1);
             expect(res.stderr).toMatch(/Unsupported or corrupted ZIP|SHA-256/i);
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F1-T1-03: shared TSComp + FAT12 unpacker (strictHash: false) recovers exact fixtures', async () => {
@@ -126,6 +138,8 @@ describe('F1: CLI extract & dump contracts', () => {
         });
 
         it('[cli] F1-T1-05: dump-writer pipeline writes expected artifacts into temp sandbox without touching repo', () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const beforeDumps = snapshotDirState(REPO_DUMPS_DIR);
             const sandbox = createTempSandbox('f1-t1-05-');
             const dgds = buildSyntheticDgds();
             const mapBuf = toArrayBuffer(dgds.resourceMap);
@@ -152,17 +166,18 @@ describe('F1: CLI extract & dump contracts', () => {
             expect(sandbox.exists('dump/scripts/MIN.TTM_script.txt')).toBe(true);
             expect(sandbox.exists('dump/scripts/ACTIVITY.ADS_script.txt')).toBe(true);
             expect(sandbox.exists('dump/riffs/sample1.wav')).toBe(true);
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
-            expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+            expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
         });
     });
 
     describe('Tier 2 — Boundary & Corner Cases', () => {
         it('[cli] F1-T2-01: extract exits 1 on non-existent archive path without writing files', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const res = await runNode(['src/extract.ts', '/nonexistent/johnny-missing-archive.zip']);
             expect(res.exitCode).toBe(1);
             expect(res.stderr).toMatch(/File not found/i);
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F1-T2-02: extract & tscomp reject truncated/corrupt ZIP without hanging', async () => {
@@ -208,13 +223,22 @@ describe('F1: CLI extract & dump contracts', () => {
             );
         });
 
-        it('[cli] F1-T2-05: dump CLI exits 1 with ENOENT when public/data/ is absent', async () => {
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+        it('[cli] F1-T2-05: dump CLI exits 1 with ENOENT when data dir is absent', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const beforeDumps = snapshotDirState(REPO_DUMPS_DIR);
+            const sandbox = createTempSandbox('f1-t2-05-');
+            const emptyDataDir = sandbox.path('empty-data');
+            const emptyDumpDir = sandbox.path('empty-dumps');
+            fs.mkdirSync(emptyDataDir, { recursive: true });
 
-            const res = await runNode(['src/dump.ts']);
+            const res = await runNode(['src/dump.ts'], {
+                env: { JOHNNY_DATA_DIR: emptyDataDir, JOHNNY_DUMP_DIR: emptyDumpDir },
+            });
             expect(res.exitCode).toBe(1);
             expect(res.stderr).toMatch(/ENOENT/i);
-            expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
+            expect(fs.existsSync(emptyDumpDir)).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+            expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
         });
 
         it('[cli] F1-T2-06: extract rejects extra positional arguments, rejects unknown flags, and honors -- terminator', async () => {
@@ -242,11 +266,13 @@ describe('F1: CLI extract & dump contracts', () => {
 
 describe('F2: Production build (vite build) & static output', () => {
     describe('Tier 1 — Feature Coverage', () => {
-        it('[cli] F2-T1-01: clean vite build exits 0 without public/data/', async () => {
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+        it('[cli] F2-T1-01: clean vite build exits 0 and excludes public/data/ from dist/', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const res = await runPnpm(['run', 'build'], { timeoutMs: 60_000 });
             expect(res.exitCode).toBe(0);
             expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'index.html'))).toBe(true);
+            expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'data'))).toBe(false);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F2-T1-02: dist/ entry HTML & static asset manifest resolve to existing files', () => {

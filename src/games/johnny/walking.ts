@@ -760,9 +760,12 @@ const WALK_SEGMENTS: Readonly<Record<number, { sh: number; eh: number; es: numbe
     34: { sh: 0, eh: 0, es: 0, row: 480 },
 };
 
+const isArrayBufferLike = (value: unknown): value is ArrayBuffer =>
+    value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+
 /** Decode the original host's compact walking table without persisting a dump. */
 export const decodeJohnnyWalkData = (archiveBuffer: ArrayBuffer): readonly JohnnyWalkFrame[] => {
-    if (!(archiveBuffer instanceof ArrayBuffer) || archiveBuffer.byteLength < DATA_OFFSET + DATA_ROWS * 6) {
+    if (!isArrayBufferLike(archiveBuffer) || archiveBuffer.byteLength < DATA_OFFSET + DATA_ROWS * 6) {
         throw new TypeError('Johnny walking requires the original SCRANTIC.SCR archive');
     }
     const view = new DataView(archiveBuffer, DATA_OFFSET, DATA_ROWS * 6);

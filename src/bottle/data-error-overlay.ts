@@ -20,12 +20,25 @@ export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?:
     }
     mountTargets?.dataErrorOverlay?.classList.remove('visible');
     mountTargets?.dataErrorCard?.classList.remove('dragover');
+    if (mountTargets?.dataErrorDetail) {
+        mountTargets.dataErrorDetail.textContent = '';
+    }
     if (mountTargets?.uploadInstruction) {
         mountTargets.uploadInstruction.hidden = false;
     }
     if (mountTargets?.filePicker) {
         mountTargets.filePicker.disabled = false;
     }
+};
+
+const parseDroppedUrl = (raw: string | null | undefined): string | null => {
+    if (!raw) return null;
+    for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        return trimmed;
+    }
+    return null;
 };
 
 export const showDataError = ({
@@ -47,10 +60,8 @@ export const showDataError = ({
     const overlay = mountTargets.dataErrorOverlay ?? null;
     if (!overlay) return;
 
-    if (detail) {
-        const detailEl = mountTargets.dataErrorDetail ?? null;
-        if (detailEl) detailEl.textContent = detail;
-    }
+    const detailEl = mountTargets.dataErrorDetail ?? null;
+    if (detailEl) detailEl.textContent = detail ?? '';
 
     overlay.classList.add('visible');
     browserLogger.error(`[bottle-dgds:${game.id}]`, missing.join(', '), detail ?? '');
@@ -141,6 +152,14 @@ export const showDataError = ({
         }
     };
 
+    const extractUrlPathname = (url: string): string => {
+        try {
+            return new URL(url, win.location.href).pathname;
+        } catch {
+            return url.split(/[?#]/, 1)[0] ?? url;
+        }
+    };
+
     const isSupportedExt = (name: string) => {
         const low = name.toLowerCase();
         return low.endsWith('.zip') || low.endsWith('.ima') || low.endsWith('.img');
@@ -165,15 +184,15 @@ export const showDataError = ({
                 releaseImport();
                 return;
             }
-        } else if (url && isSupportedExt(url)) {
-            setInstructionStatus('Please wait', 'Downloading from Internet Archive...', 'small');
+        } else if (url && isSupportedExt(extractUrlPathname(url))) {
+            setInstructionStatus('Please wait', 'Downloading archive...', 'small');
             try {
                 const response = await fetch(url, { signal });
                 if (signal.aborted) return;
                 if (!response.ok) throw new Error('Download failed');
                 buffer = await response.arrayBuffer();
                 if (signal.aborted) return;
-                filename = url;
+                filename = extractUrlPathname(url);
             } catch (err) {
                 if (signal.aborted) return;
                 setInstructionNodes([`Could not download: ${(err as Error).message}`], '#e07070');
@@ -214,7 +233,9 @@ export const showDataError = ({
             e.preventDefault();
             card.classList.remove('dragover');
 
-            const url = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain') || null;
+            const url =
+                parseDroppedUrl(e.dataTransfer?.getData('text/uri-list')) ??
+                parseDroppedUrl(e.dataTransfer?.getData('text/plain'));
             const file = e.dataTransfer?.files[0];
 
             await processFile(file, url);
@@ -226,8 +247,8 @@ export const showDataError = ({
         instructionBox.addEventListener(
             'click',
             (e) => {
-                // Prevent clicking the anchor tag from opening the file picker
-                if ((e.target as HTMLElement).tagName.toLowerCase() !== 'a') {
+                // Prevent clicking the anchor tag or bubbling file input from re-opening the picker
+                if (e.target !== filePicker && (e.target as HTMLElement).tagName.toLowerCase() !== 'a') {
                     filePicker.click();
                 }
             },

@@ -312,6 +312,11 @@ describe('Johnny Castaway composition root', () => {
             expect(document.getElementById('debug-menu')).not.toBeNull();
         });
 
+        const debugMenu = document.getElementById('debug-menu')!;
+        document.getElementById('start-settings-btn')!.click();
+        expect(document.getElementById('settings-overlay')!.getAttribute('aria-hidden')).toBe('false');
+        expect(debugMenu.inert).toBe(true);
+
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         const debugBtn = [...document.querySelectorAll<HTMLButtonElement>('#settings-overlay button')].find(
             (btn) => btn.innerText === 'Panel (D)',
@@ -320,7 +325,8 @@ describe('Johnny Castaway composition root', () => {
 
         debugBtn!.click();
 
-        const debugMenu = document.getElementById('debug-menu')!;
+        expect(document.getElementById('settings-overlay')!.getAttribute('aria-hidden')).toBe('true');
+        expect(debugMenu.inert).toBe(false);
         expect(debugMenu.classList.contains('is-open')).toBe(true);
         expect(debugMenu.getAttribute('aria-hidden')).toBe('false');
         expect(diagnostics.enabled).toBe(true);

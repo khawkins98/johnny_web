@@ -246,7 +246,7 @@ export async function loadBrowserPresentationResources({
         if (!resource) {
             return reportDataError({
                 missing: [game.resources.archive],
-                detail: 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
+                detail: `Could not parse game data: missing archive entry in ${game.resources.map}.`,
             });
         }
         const resourceProvider = createEntryResourceProvider(resource.entries);

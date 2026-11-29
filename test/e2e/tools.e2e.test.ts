@@ -11,7 +11,16 @@ import { createSoftwareSurface } from '../../src/dgds/scripting/surface.ts';
 import type { DgdsRuntimeState } from '../../src/dgds/scripting/runtime.ts';
 import { buildSyntheticDgds } from './fixtures/synthetic-dgds.ts';
 import { openBrowserSession, startDevServer } from './support/browser-harness.ts';
-import { cleanupAllSandboxes, REPO_ROOT, runNode, runPnpm } from './support/cli-sandbox.ts';
+import {
+    cleanupAllSandboxes,
+    createTempSandbox,
+    REPO_ROOT,
+    runNode,
+    runPnpm,
+    snapshotDirState,
+} from './support/cli-sandbox.ts';
+
+const PUBLIC_DATA_DIR = path.join(REPO_ROOT, 'public', 'data');
 
 afterEach(() => {
     cleanupAllSandboxes();
@@ -19,8 +28,8 @@ afterEach(() => {
 
 describe('F10: Tools & Oracle contract integration', () => {
     describe('Tier 1 — Feature Coverage', () => {
-        it('[cli] F10-T1-01: presentation-lab unit tests pass with zero public/data/', async () => {
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+        it('[cli] F10-T1-01: presentation-lab unit tests pass without touching public/data/', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const labTests = fs
                 .readdirSync(path.join(REPO_ROOT, 'tools', 'presentation-lab'))
                 .filter((f) => f.endsWith('.test.mjs'))
@@ -29,6 +38,7 @@ describe('F10: Tools & Oracle contract integration', () => {
             const res = await runNode(['--test', ...labTests]);
             expect(res.exitCode).toBe(0);
             expect(res.stdout).toMatch(/pass 12\b|12 passing/i);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F10-T1-02: faithfulness-oracle compare-lifespans selftest passes with zero public/data/', async () => {
@@ -98,17 +108,25 @@ describe('F10: Tools & Oracle contract integration', () => {
             }
         });
 
-        it('[cli] F10-T1-05: test:faithful and test:golden skip cleanly without public/data/', async () => {
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
+        it('[cli] F10-T1-05: test:faithful and test:golden skip cleanly in an empty data directory', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const sandbox = createTempSandbox('f10-t1-05-');
+            const emptyDataDir = sandbox.path('empty-data');
+            fs.mkdirSync(emptyDataDir, { recursive: true });
 
-            const faithful = await runPnpm(['run', 'test:faithful']);
+            const faithful = await runPnpm(['run', 'test:faithful'], {
+                env: { JOHNNY_DATA_DIR: emptyDataDir },
+            });
             expect(faithful.exitCode).toBe(0);
             expect(faithful.stdout).toMatch(/1 passed/);
             expect(faithful.stdout).toMatch(/65 skipped/);
 
-            const golden = await runPnpm(['run', 'test:golden']);
+            const golden = await runPnpm(['run', 'test:golden'], {
+                env: { JOHNNY_DATA_DIR: emptyDataDir },
+            });
             expect(golden.exitCode).toBe(0);
             expect(golden.stdout).toMatch(/skipped/i);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
     });
 
@@ -147,12 +165,20 @@ describe('F10: Tools & Oracle contract integration', () => {
             expect(typeof vgaModel.sanitizeVga).toBe('function');
         });
 
-        it('[cli] F10-T2-03: tools/story-mix/simulate.mjs runs in math-only mode without public/data/', async () => {
-            expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
-            const res = await runNode(['tools/story-mix/simulate.mjs', '--batches', '2']);
+        it('[cli] F10-T2-03: tools/story-mix/simulate.mjs runs in math-only mode when archive is absent', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const sandbox = createTempSandbox('f10-t2-03-');
+            const res = await runNode([
+                'tools/story-mix/simulate.mjs',
+                '--archive',
+                sandbox.path('missing', 'SCRANTIC.SCR'),
+                '--batches',
+                '2',
+            ]);
             expect(res.exitCode).toBe(0);
             expect(res.stdout).toContain('== math: 352 batches');
             expect(res.stdout).not.toContain('== faithful:');
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
         it('[cli] F10-T2-04: SoftContext2D handles canvas-graphics and browser-frame-presenter without TypeError', async () => {
@@ -215,7 +241,14 @@ describe('F10: Tools & Oracle contract integration', () => {
         });
 
         it('[cli] F10-T2-05: test:faithful and test:golden clean-skip invariants match expected counts', async () => {
-            const res = await runPnpm(['exec', 'vitest', 'run', 'test/faithfulness-diff.ts', '--reporter=json']);
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const sandbox = createTempSandbox('f10-t2-05-');
+            const emptyDataDir = sandbox.path('empty-data');
+            fs.mkdirSync(emptyDataDir, { recursive: true });
+
+            const res = await runPnpm(['exec', 'vitest', 'run', 'test/faithfulness-diff.ts', '--reporter=json'], {
+                env: { JOHNNY_DATA_DIR: emptyDataDir },
+            });
             expect(res.exitCode).toBe(0);
             const jsonStart = res.stdout.indexOf('{');
             expect(jsonStart).toBeGreaterThanOrEqual(0);
@@ -230,9 +263,12 @@ describe('F10: Tools & Oracle contract integration', () => {
             expect(report.numPendingTests).toBe(65);
             expect(report.numTotalTests).toBe(66);
 
-            const golden = await runNode(['test/render-goldens.ts']);
+            const golden = await runNode(['test/render-goldens.ts'], {
+                env: { JOHNNY_DATA_DIR: emptyDataDir },
+            });
             expect(golden.exitCode).toBe(0);
             expect(golden.stdout).toMatch(/skipped/i);
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
     });
 });

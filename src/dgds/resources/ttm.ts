@@ -67,6 +67,9 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     const compressionType = entry.data.getUint8(offset + 8);
     const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;
+    if (blockSize < 5) {
+        throw new RangeError(`Invalid TT3 block size ${blockSize} in ${entry.name}`);
+    }
     blockSize -= 5; // take type and size out of the block
     let data: DataView;
     if (compressionType === 0) {
@@ -102,7 +105,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     const tags: TtmTag[] = [];
     for (let t = 0; t < numTags; t += 1) {
         const id = entry.data.getUint16(offset, true);
-        const description = getString(entry.data, offset + 2);
+        const description = getString(entry.data, offset + 2, entry.data.byteLength - (offset + 2));
         tags.push({
             id,
             description,
@@ -117,7 +120,8 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     let prevTagId = 0;
     const scenes: TtmScene[] = [];
     let sceneScripts: TtmCommand[] = [];
-    while (innerOffset < uncompressedSize) {
+    const scriptEnd = Math.min(uncompressedSize, data.byteLength);
+    while (innerOffset + 2 <= scriptEnd) {
         let opcode = data.getUint16(innerOffset, true);
         innerOffset += 2;
         const size = opcode & 0x000f;
@@ -131,6 +135,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             params: [],
         };
         if (opcode === 0x1110 && size === 1) {
+            if (innerOffset + 2 > scriptEnd) break;
             const tagId = data.getUint16(innerOffset, true);
             innerOffset += 2;
             command.tag = tags.find((t) => t.id === tagId) ?? null;
@@ -146,17 +151,18 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             sceneScripts = []; // reset scene script
             prevTagId = tagId;
         } else if (size === 15) {
-            command.name = getString(data, innerOffset);
+            command.name = getString(data, innerOffset, scriptEnd - innerOffset);
             innerOffset += command.name.length;
-            if (data.getUint8(innerOffset) === 0) {
+            if (innerOffset < scriptEnd && data.getUint8(innerOffset) === 0) {
                 innerOffset += 1;
             }
-            if (data.getUint8(innerOffset) === 0) {
+            if (innerOffset < scriptEnd && data.getUint8(innerOffset) === 0) {
                 innerOffset += 1;
             }
             command.params.push(command.name);
         } else {
             for (let b = 0; b < size; b += 1) {
+                if (innerOffset + 2 > scriptEnd) break;
                 command.params.push(data.getInt16(innerOffset, true));
                 innerOffset += 2;
             }

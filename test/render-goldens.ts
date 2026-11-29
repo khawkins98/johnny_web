@@ -40,7 +40,9 @@ interface ScenarioDefinition {
 }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dataDirectory = path.join(root, 'public', 'data');
+const dataDirectory = process.env.JOHNNY_DATA_DIR
+    ? path.resolve(process.env.JOHNNY_DATA_DIR)
+    : path.join(root, 'public', 'data');
 const goldenPath = path.join(root, 'test', 'goldens', 'johnny-rendering.jsonl');
 const update = process.argv.includes('--update');
 

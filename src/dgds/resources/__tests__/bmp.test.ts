@@ -187,4 +187,12 @@ describe('loadBMPResourceEntry', () => {
         expect(() => loadBMPResourceEntry(entry)).toThrow(RangeError);
         expect(() => loadBMPResourceEntry(entry)).toThrow(/Truncated pixel data for TEST\.BMP/);
     });
+
+    it('rejects BIN blockSize < 5 with RangeError', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        u32(arr, 26, 4);
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow(RangeError);
+    });
 });

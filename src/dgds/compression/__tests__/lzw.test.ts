@@ -92,4 +92,27 @@ describe('decompressLZW', () => {
             0x41, 0x42, 0x43, 0x44, 0x43, 0x44,
         ]);
     });
+
+    it('stops before reading a trailing 11-bit code when only 10 bits remain across byte boundary', () => {
+        // 256 x 9-bit 0x41 codes -> freeEntry=512 (numBits=10)
+        // 512 x 10-bit 0x41 codes -> freeEntry=1024 (numBits=11)
+        // 2 x 11-bit 0x41 codes -> 7446 bits consumed (nextBit=6, 2 bits left in current byte)
+        // Append 10 zero bits (932 bytes total: offset=931 < 932, remaining=10 < 11).
+        const bits: number[] = [];
+        const pushCode = (code: number, width: number) => {
+            for (let b = 0; b < width; b++) bits.push((code >> b) & 1);
+        };
+        for (let i = 0; i < 256; i++) pushCode(0x41, 9);
+        for (let i = 0; i < 512; i++) pushCode(0x41, 10);
+        for (let i = 0; i < 2; i++) pushCode(0x41, 11);
+        for (let b = 0; b < 10; b++) bits.push(0);
+
+        const bytes = new Uint8Array(Math.ceil(bits.length / 8));
+        for (let i = 0; i < bits.length; i++) {
+            if (bits[i]) bytes[i >> 3]! |= 1 << (i & 7);
+        }
+        const out = decompressLZW(new DataView(bytes.buffer), 0, bytes.byteLength);
+        expect(out).toHaveLength(770);
+        expect(out.every((value) => value === 0x41)).toBe(true);
+    });
 });

@@ -65,7 +65,12 @@ export function setupSettingsUI({
         uiState,
         onClose: dialog.close,
         onRestart: restart,
-        onOpenDebugPanel,
+        onOpenDebugPanel: onOpenDebugPanel
+            ? () => {
+                  dialog.close();
+                  onOpenDebugPanel();
+              }
+            : undefined,
         onScaleChange: (mode) => scaler.applyLayout(mode),
         onCrtActiveChange: (active) => {
             scaler.setCrtActive(active);

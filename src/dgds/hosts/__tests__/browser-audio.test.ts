@@ -69,4 +69,24 @@ describe('browser audio host adapter', () => {
 
         expect(resume).toHaveBeenCalledOnce();
     });
+
+    it('swallows rejected AudioContext.resume() promises without unhandled rejections', async () => {
+        const resume = vi.fn(() => Promise.reject(new Error('NotAllowedError')));
+        const audioManager: BrowserAudioManagerLike = {
+            context: { state: 'suspended', resume },
+            getSoundFxSource: () => ({ load: vi.fn(), play: vi.fn() }),
+        };
+
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        process.on('unhandledRejection', onUnhandled);
+        try {
+            consumeBrowserAudio([operation], { audioManager });
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect(resume).toHaveBeenCalledOnce();
+            expect(unhandled).toEqual([]);
+        } finally {
+            process.off('unhandledRejection', onUnhandled);
+        }
+    });
 });

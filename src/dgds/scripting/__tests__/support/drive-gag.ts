@@ -12,7 +12,9 @@ import { DGDS_TICK_MS } from '../../timing.ts';
 import { createSoftwareSurface } from '../../surface.ts';
 import { createTimingCompatibility } from '../../timing-compatibility.ts';
 
-const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../public/data');
+const dataDir = process.env.JOHNNY_DATA_DIR
+    ? path.resolve(process.env.JOHNNY_DATA_DIR)
+    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../public/data');
 
 export const hasData =
     existsSync(path.join(dataDir, johnnyCastaway.resources.map)) &&

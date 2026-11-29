@@ -49,4 +49,17 @@ describe('Bottle game package', () => {
 
         expect(() => defineGamePackage(game as never)).not.toThrow();
     });
+
+    it('handles pre-frozen shared metadata and self-referential extra fields without overflowing', () => {
+        const shared = Object.freeze({ nested: Object.freeze([1, 2]) });
+        const game = validPackage() as Record<string, unknown>;
+        const cyclic: Record<string, unknown> = {};
+        cyclic.self = cyclic;
+        game.background = { shared, cyclic };
+
+        const defined = defineGamePackage(game as never);
+        expect(Object.isFrozen(defined)).toBe(true);
+        expect(Object.isFrozen(shared)).toBe(true);
+        expect(Object.isFrozen(cyclic)).toBe(true);
+    });
 });

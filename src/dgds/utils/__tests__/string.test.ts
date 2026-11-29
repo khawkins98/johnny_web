@@ -41,4 +41,21 @@ describe('getString', () => {
         const data = dv(0x58, 0x59, 0x5a, 0x00);
         expect(getString(data, 0, 3)).toBe('XYZ');
     });
+
+    it('returns empty string for negative offsets without reading before DataView byteOffset', () => {
+        const backing = new Uint8Array([0x41, 0x42, 0x43, 0x44, 0x00]);
+        const subView = new DataView(backing.buffer, 2, 3);
+        expect(getString(subView, -2)).toBe('');
+        expect(getString(subView, 3)).toBe('');
+        expect(getString(subView, 0)).toBe('CD');
+    });
+
+    it('decodes high-bit DOS bytes 1:1 as Latin-1 so str.length matches raw byte length', () => {
+        const data = dv(0xc3, 0xa9, 0x80, 0xff, 0x00);
+        const decoded = getString(data, 0);
+        expect(decoded.length).toBe(4);
+        expect(decoded.charCodeAt(0)).toBe(0xc3);
+        expect(decoded.charCodeAt(1)).toBe(0xa9);
+        expect(decoded.charCodeAt(3)).toBe(0xff);
+    });
 });

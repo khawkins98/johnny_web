@@ -6,6 +6,7 @@ import './ui/styles/index.ts';
 import { setupEnhancedUI } from './ui/enhanced.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.ts';
 import { createTimelineDialog } from './ui/timeline/timeline-dialog.ts';
+import { deleteCardFaceCache } from './ui/story-card-faces.ts';
 import { setupShareLink } from './ui/share-link.ts';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS } from './ui/holidays.ts';
 import { createJohnnyStoryController } from './story-controller.ts';
@@ -114,6 +115,7 @@ export const runJohnnyCastaway = async ({
             resetStorage,
             onResetStorageComplete: () => {
                 urlSync.consumeResetParam();
+                void deleteCardFaceCache();
             },
             soundSettingKey: SOUND_SETTING_KEY,
             debugStoryDayKey: 'jc-debug-story-day',

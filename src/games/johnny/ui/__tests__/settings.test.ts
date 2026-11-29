@@ -557,3 +557,45 @@ it('offers the Show TV tab choice among the everyday options and announces chang
     expect(localStorage.getItem('jc-tv-tab')).toBe('hidden');
     expect(heard).toHaveBeenCalledWith('hidden');
 });
+
+it('closes settings before calling onOpenDebugPanel and keeps #settings-story-status synced with external day changes', () => {
+    document.body.innerHTML = '<div id="root"><canvas></canvas></div><div id="debug-menu"></div>';
+    localStorage.clear();
+    resetSharedPreferencesStore();
+    let storyDay = 3;
+    const debugPanel = document.getElementById('debug-menu')!;
+    const onOpenDebugPanel = vi.fn(() => {
+        expect(document.getElementById('settings-overlay')!.getAttribute('aria-hidden')).toBe('true');
+        expect(debugPanel.inert).toBe(false);
+    });
+    const settings = setupSettingsUI({
+        storyController: {
+            getStoryDay: () => storyDay,
+            resetStory: () => {
+                storyDay = 1;
+                return 1;
+            },
+        },
+        onOpenDebugPanel,
+    });
+    const statusEl = document.getElementById('settings-story-status')!;
+    expect(statusEl.innerText).toBe('Day 3 of 11');
+
+    storyDay = 7;
+    settings.open();
+    expect(statusEl.innerText).toBe('Day 7 of 11');
+    expect(debugPanel.inert).toBe(true);
+
+    const debugBtn = [...document.querySelectorAll('#settings-overlay button')].find(
+        (btn) => (btn as HTMLButtonElement).innerText === 'Panel (D)',
+    ) as HTMLButtonElement;
+    debugBtn.click();
+    expect(onOpenDebugPanel).toHaveBeenCalledOnce();
+
+    storyDay = 9;
+    localStorage.setItem('jc-story-day', '9');
+    // Direct preference store updates trigger subscribers cleanly too.
+    settings.open();
+    expect(statusEl.innerText).toBe('Day 9 of 11');
+    settings.destroy();
+});

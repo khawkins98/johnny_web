@@ -2,9 +2,10 @@ import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper
 import type { DgdsGameBackgroundProfile, PreviewRouteStep } from '../dgds/scripting/runtime.ts';
 
 const deepFreeze = <T>(value: T): T => {
-    if (!value || typeof value !== 'object') return value;
+    if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+    Object.freeze(value);
     Object.values(value).forEach(deepFreeze);
-    return Object.isFrozen(value) ? value : Object.freeze(value);
+    return value;
 };
 
 export function requireStringField(

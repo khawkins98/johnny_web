@@ -2,6 +2,7 @@
  * Isolated temporary workspace sandbox & subprocess runners for CLI / Build / Tools E2E tests.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,6 +61,35 @@ export const cleanupAllSandboxes = (): void => {
         fs.rmSync(dir, { recursive: true, force: true });
     }
     activeSandboxes.clear();
+};
+
+export interface DirStateSnapshot {
+    readonly exists: boolean;
+    readonly entries: Readonly<Record<string, string>>;
+}
+
+export const snapshotDirState = (dirPath: string): DirStateSnapshot => {
+    if (!fs.existsSync(dirPath)) {
+        return { exists: false, entries: {} };
+    }
+    const entries: Record<string, string> = {};
+    const walk = (current: string) => {
+        for (const entry of fs
+            .readdirSync(current, { withFileTypes: true })
+            .sort((left, right) => left.name.localeCompare(right.name))) {
+            const full = path.join(current, entry.name);
+            const rel = path.relative(dirPath, full);
+            if (entry.isDirectory()) {
+                walk(full);
+            } else if (entry.isFile()) {
+                entries[rel] = createHash('sha256').update(fs.readFileSync(full)).digest('hex');
+            } else {
+                entries[rel] = 'other';
+            }
+        }
+    };
+    walk(dirPath);
+    return { exists: true, entries };
 };
 
 export const runCommand = (

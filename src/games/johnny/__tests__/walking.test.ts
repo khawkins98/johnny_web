@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import {
     decodeJohnnyWalkData,
@@ -436,5 +437,20 @@ describe('Johnny host walking', () => {
             0,
         );
         expect(context.drawImage).not.toHaveBeenCalled();
+    });
+
+    it('accepts cross-realm ArrayBuffer instances in decodeJohnnyWalkData', () => {
+        const foreign = vm.runInNewContext(`
+            (() => {
+                const ab = new ArrayBuffer(${0x188ea + 488 * 6});
+                const view = new DataView(ab);
+                view.setUint16(${0x188ea}, 0x8004, true);
+                view.setUint16(${0x188ec}, 123, true);
+                view.setUint16(${0x188ee}, 234, true);
+                return ab;
+            })()
+        `) as ArrayBuffer;
+        expect(foreign instanceof ArrayBuffer).toBe(false);
+        expect(decodeJohnnyWalkData(foreign)[0]).toEqual({ flipX: true, frame: 3, x: 123, y: 234 });
     });
 });

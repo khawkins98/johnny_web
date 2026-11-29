@@ -237,11 +237,7 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
                     pixels.set(source.pixels.subarray(from, from + copy.width * 4), pixelOffset(copy.x, y));
                 }
             }
-            const sourceBounds = source?.bounds;
-            if (sourceBounds) {
-                const kept = intersectRect(area, sourceBounds);
-                if (kept.width && kept.height) occupiedBounds = mergeBounds(occupiedBounds, kept);
-            }
+            recalculateBounds(mergeBounds(occupiedBounds, area));
             touch(area);
         },
 

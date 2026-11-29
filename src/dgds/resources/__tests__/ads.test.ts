@@ -262,4 +262,16 @@ describe('loadADSResourceEntry', () => {
         expect(() => loadADSResourceEntry(unknownOp)).toThrowError(RangeError);
         expect(() => loadADSResourceEntry(unknownOp)).toThrow(/Unknown ADS opcode 0x1380 in UNKNOWN\.ADS at offset 12/);
     });
+
+    it('bounds SCR loop to actual data length and rejects SCR blockSize < 5', () => {
+        const truncated = makeUncompressedAds('TRUNC.ADS', [0x0001, 0x2005, 1]); // ADD_SCENE missing 3 params
+        const truncatedArr = new Uint8Array(truncated.buffer);
+        u32(truncatedArr, 51, 999); // uncompressedSize > actual payload
+        expect(() => loadADSResourceEntry(truncated)).not.toThrow();
+
+        const badBlock = makeUncompressedAds('BADBLOCK.ADS', [0x0001, 0xffff]);
+        const badBlockArr = new Uint8Array(badBlock.buffer);
+        u32(badBlockArr, 46, 3); // SCR blockSize < 5
+        expect(() => loadADSResourceEntry(badBlock)).toThrow(RangeError);
+    });
 });

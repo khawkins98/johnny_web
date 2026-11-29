@@ -318,7 +318,8 @@ export const extractTscompArchive = async (
 ): Promise<Record<string, ArrayBuffer>> => {
     const { onProgress, onHashWarning } = hooks;
     let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
-    const isZip = filename.toLowerCase().endsWith('.zip');
+    const cleanFilename = filename.split(/[?#]/, 1)[0] ?? filename;
+    const isZip = cleanFilename.toLowerCase().endsWith('.zip');
 
     if (isZip) {
         if (spec.expectedZipSha256) {

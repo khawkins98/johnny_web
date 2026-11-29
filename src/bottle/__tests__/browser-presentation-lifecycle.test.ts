@@ -398,4 +398,29 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
             warnSpy.mockRestore();
         }
     });
+
+    it('resets browserPlayback paused and rate state when returning to title or exiting teardown', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        mocks.startProcess.mockImplementationOnce(
+            ({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+                browserPlayback.setPaused(true);
+                browserPlayback.setRate(2);
+                onComplete({ reason: 'stopped' });
+            },
+        );
+        await expect(
+            runBrowserPresentation({
+                game: testGame,
+                mountTargets,
+                setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                autoStart: () => true,
+            }),
+        ).rejects.toThrow(/requires mountTargets\.startPlayButton/i);
+
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+    });
 });

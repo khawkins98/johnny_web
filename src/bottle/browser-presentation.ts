@@ -498,6 +498,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
 
     const mountSession = acquireMountSession(mountTargets, signal);
     let audioManager: BrowserAudioManager | null = null;
+    let stopGestureResume: (() => void) | null = null;
     let unsubscribePlayback: (() => void) | null = null;
     let enhancedUI: { destroy: () => void } | null = null;
     let debugUI: DebugUIHandle | null = null;
@@ -642,6 +643,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 existingAudioManager: audioManager,
                 game,
                 isSoundEnabled: resolvedIsSoundEnabled,
+                isPaused: () => browserPlayback.paused,
                 storage: resolvedStorage,
                 soundSettingKey,
                 onOverlayChange: notifyOverlay,
@@ -654,6 +656,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             });
             autoStartPending = false;
             audioManager = start.audioManager;
+            stopGestureResume = start.stopGestureResume ?? null;
             playbackActive = true;
             if (!mountSession.isOwner()) break;
 
@@ -706,7 +709,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
 
             enhancedUI?.destroy();
             enhancedUI = null;
+            stopGestureResume?.();
+            stopGestureResume = null;
             audioManager?.stopAll?.();
+            browserPlayback.reset();
             if (playbackActive) {
                 playbackActive = false;
                 notifyPlayback?.(false);
@@ -726,6 +732,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         runCleanup('playback unsubscription', () => {
             unsubscribePlayback?.();
             unsubscribePlayback = null;
+            stopGestureResume?.();
+            stopGestureResume = null;
+            browserPlayback.reset();
         });
         if (!mountSession.signal.aborted) {
             mountSession.controller.abort();

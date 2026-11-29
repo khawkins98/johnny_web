@@ -168,3 +168,16 @@ describe('surface revision counter', () => {
         expect(s.revision).toBe(r0 + 1);
     });
 });
+
+describe('software surface restoreRegionFrom bounds', () => {
+    it('shrinks occupiedBounds and matches fresh empty fingerprint after clearing saved area', () => {
+        const empty = createSoftwareSurface();
+        const surface = createSoftwareSurface();
+        surface.fillRect(10, 10, 4, 4, 'white');
+        expect(surface.bounds).toEqual({ x: 10, y: 10, width: 4, height: 4 });
+
+        surface.restoreRegionFrom!(null, { x: 10, y: 10, width: 4, height: 4 });
+        expect(surface.bounds).toBeNull();
+        expect(surface.fingerprint()).toEqual(empty.fingerprint());
+    });
+});

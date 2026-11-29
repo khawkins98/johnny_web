@@ -204,4 +204,56 @@ describe('loadTTMResourceEntry', () => {
         expect(result.scripts[0]!.opcode).toBe(0x1110);
         expect(result.scripts[1]!.opcode).toBe(0x0ff0);
     });
+
+    it('parses trailing odd-length string opcode (size === 15) without reading past DataView bounds', () => {
+        // 0xf01f ("OCEAN01.SCR" is 11 bytes + 1 NUL padding byte = 14 bytes total in TT3)
+        const str = 'OCEAN01.SCR';
+        const tt3PayloadLen = 2 + str.length + 1;
+        const arr = new Uint8Array(36 + tt3PayloadLen + 8 + 11);
+        ws(arr, 0, 'VER');
+        u32(arr, 4, 5);
+        ws(arr, 8, '4.09');
+        ws(arr, 13, 'PAG');
+        u32(arr, 17, 1);
+        u16(arr, 21, 0);
+        ws(arr, 23, 'TT3');
+        u32(arr, 27, 5 + tt3PayloadLen);
+        arr[31] = 0; // uncompressed
+        u32(arr, 32, tt3PayloadLen);
+        u16(arr, 36, 0xf01f);
+        ws(arr, 38, str);
+        arr[38 + str.length] = 0x00;
+        const ttiOff = 36 + tt3PayloadLen;
+        ws(arr, ttiOff, 'TTI');
+        ws(arr, ttiOff + 8, 'TAG');
+        u16(arr, ttiOff + 16, 0);
+
+        const entry: ResourceEntry = {
+            name: 'ODDSTR.TTM',
+            type: 'TTM',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        const result = loadTTMResourceEntry(entry);
+        expect(result.scripts).toHaveLength(1);
+        expect(result.scripts[0]!.name).toBe('OCEAN01.SCR');
+        expect(result.scripts[0]!.params).toEqual(['OCEAN01.SCR']);
+    });
+
+    it('handles truncated TT3 uncompressedSize and rejects blockSize < 5', () => {
+        const entry = makeTTMEntry();
+        const truncatedArr = new Uint8Array(entry.buffer);
+        truncatedArr[31] = 0;
+        u32(truncatedArr, 32, 999); // uncompressedSize > data.byteLength
+        const truncated = { ...entry, data: new DataView(truncatedArr.buffer), buffer: truncatedArr.buffer };
+        expect(() => loadTTMResourceEntry(truncated)).not.toThrow();
+
+        const badBlockArr = new Uint8Array(entry.buffer);
+        u32(badBlockArr, 27, 4); // TT3 blockSize < 5
+        const badBlock = { ...entry, data: new DataView(badBlockArr.buffer), buffer: badBlockArr.buffer };
+        expect(() => loadTTMResourceEntry(badBlock)).toThrow(RangeError);
+    });
 });

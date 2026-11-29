@@ -90,10 +90,12 @@ export function setupCrtControls(
         initial = null,
         storage,
         preferences,
+        onPresetsChange,
     }: {
         initial?: Partial<Record<keyof CrtSettings, unknown>> | null;
         storage?: StorageLike | null;
         preferences?: PreferencesStore;
+        onPresetsChange?: () => void;
     } = {},
 ): CrtControlsHandle {
     const prefs = resolveControlsPreferences({ preferences, storage });
@@ -239,6 +241,7 @@ export function setupCrtControls(
         }
         custom = prefs.get('jc-crt-presets-v1');
         refresh(String(index < 0 ? custom.length - 1 : index));
+        onPresetsChange?.();
         status.textContent = index < 0 ? 'Preset saved in this browser.' : 'Preset updated in this browser.';
     };
     const remove = document.createElement('button');
@@ -253,6 +256,7 @@ export function setupCrtControls(
         }
         custom = prefs.get('jc-crt-presets-v1');
         refresh();
+        onPresetsChange?.();
         status.textContent = 'Preset deleted.';
     };
     saved.append(select, name, save, remove, status);

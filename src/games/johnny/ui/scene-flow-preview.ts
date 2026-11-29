@@ -64,18 +64,32 @@ export function mountSceneFlowPreview({
 }): { destroy: () => void } {
     const { canvas: background, context: mainContext } = createPreviewCanvas({ host, ariaHidden: true });
     const { canvas: heldFrame, context: heldContext } = createPreviewCanvas({ host, ariaHidden: true });
-    const { canvas: foreground, context: foregroundContext } = createPreviewCanvas({ host, ariaHidden: true });
-    const live = __DEBUG__.getState();
-    const titleState = sceneFlowPreviewTitleState({ live, sequenceTools, script, gagTag, storyDay, band });
-    const { runtime, presenter, routeStepper } = createJohnnyPreviewRuntime({
-        resolveEntry,
-        script,
-        adsSceneTag: gagTag,
-        titleState,
-        backgroundContext: mainContext!,
-        foregroundContext: foregroundContext!,
-        previewRoute: { slot, tag, route },
+    const { canvas: foreground, context: foregroundContext } = createPreviewCanvas({
+        host,
+        ariaHidden: true,
+        willReadFrequently: true,
     });
+    let runtime: ReturnType<typeof createJohnnyPreviewRuntime>['runtime'];
+    let presenter: ReturnType<typeof createJohnnyPreviewRuntime>['presenter'];
+    let routeStepper: ReturnType<typeof createJohnnyPreviewRuntime>['routeStepper'];
+    try {
+        const live = __DEBUG__.getState();
+        const titleState = sceneFlowPreviewTitleState({ live, sequenceTools, script, gagTag, storyDay, band });
+        ({ runtime, presenter, routeStepper } = createJohnnyPreviewRuntime({
+            resolveEntry,
+            script,
+            adsSceneTag: gagTag,
+            titleState,
+            backgroundContext: mainContext!,
+            foregroundContext: foregroundContext!,
+            previewRoute: { slot, tag, route },
+        }));
+    } catch (error) {
+        background.remove();
+        heldFrame.remove();
+        foreground.remove();
+        throw error;
+    }
     let frameId: number | null = null;
     let lastTime = 0;
     let carryMs = 0;

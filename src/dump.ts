@@ -19,8 +19,10 @@ import { toArrayBuffer } from './dgds/archive/tscomp.ts';
 import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const dataPath = path.join(root, 'public', 'data');
-const dumpPath = path.join(root, 'dumps');
+const dataPath = process.env.JOHNNY_DATA_DIR
+    ? path.resolve(process.env.JOHNNY_DATA_DIR)
+    : path.join(root, 'public', 'data');
+const dumpPath = process.env.JOHNNY_DUMP_DIR ? path.resolve(process.env.JOHNNY_DUMP_DIR) : path.join(root, 'dumps');
 
 const buffer = toArrayBuffer(fs.readFileSync(path.join(dataPath, johnnyCastaway.resources.map)));
 const resbuffer = toArrayBuffer(fs.readFileSync(path.join(dataPath, johnnyCastaway.resources.archive)));

@@ -129,6 +129,7 @@ export function setupCrtSettings(
     const creative = setupCrtControls(creativePanel, update, {
         preferences: prefs,
         initial: sanitizeSettings(saved?.settings ?? presets.balanced),
+        onPresetsChange: syncLook,
     });
     const vga = setupVgaControls(vgaPanel, update, {
         preferences: prefs,

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Plugin } from 'vite';
@@ -48,10 +48,24 @@ const dgdsTracePlugin = (): Plugin => {
     };
 };
 
+const stripProprietaryDataPlugin = (): Plugin => {
+    let resolvedOutDir = path.resolve(process.cwd(), 'dist');
+    return {
+        name: 'strip-proprietary-data',
+        apply: 'build',
+        configResolved(config) {
+            resolvedOutDir = path.resolve(config.root, config.build.outDir);
+        },
+        async closeBundle() {
+            await rm(path.join(resolvedOutDir, 'data'), { recursive: true, force: true });
+        },
+    };
+};
+
 export default defineConfig({
     base: process.env.VITE_BASE_PATH ?? '/',
     publicDir: process.env.VITE_EMPTY_PUBLIC ? false : 'public',
-    plugins: [dgdsTracePlugin()],
+    plugins: [dgdsTracePlugin(), stripProprietaryDataPlugin()],
     define: {
         __BOTTLE_VERSION__: JSON.stringify(process.env.npm_package_version || '0.1.0'),
         __BOTTLE_BUILD__: JSON.stringify(buildId),

@@ -199,7 +199,7 @@ animation plays at about 18 fps. The rule and its measurements are in the
 [methodology, "Frame holds"](../tools/faithfulness-oracle/METHODOLOGY.md#frame-holds).
 
 **Backgrounds are re-baked at the ADS-tag boundary, not per frame.** `clearAdsSceneBatch`
-(`src/dgds/scripting/script-runner.ts`) clears the shared raster and prunes every TTM
+(`src/dgds/scripting/ads-scene-changes.ts`) clears the shared raster and prunes every TTM
 environment's stored-background `canDraw` flag; a scene that owns a persistent background
 re-emits `STORE_AREA` on its next frame to re-bake it onto the freshly cleared raster.
 `jumpToScene` prunes the same way on the old environment map before discarding it, so a

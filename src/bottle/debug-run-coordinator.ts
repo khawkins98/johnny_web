@@ -101,9 +101,6 @@ export const createDebugRunCoordinator = ({
     }: StorySequenceRunRequest): StorySequenceSelection | null => {
         if (destroyed) return null;
         const options = band == null ? { storyDay } : { storyDay, band };
-        if (mode === 'live') sequenceTools.returnToLive?.();
-        // A preview interrupts the gag in progress; remember it so the viewer can go back.
-        else if (mode === 'preview' || mode === 'preview-child') sequenceTools.holdPlace?.('preview');
         const override =
             mode === 'live'
                 ? null
@@ -115,6 +112,9 @@ export const createDebugRunCoordinator = ({
                         })
                       : sequenceTools.preview(script!, tagId!, options)
                   : (sequenceTools.planFrom(script!, tagId!, options), null);
+        if (mode === 'live') sequenceTools.returnToLive?.();
+        // A preview interrupts the gag in progress; remember it so the viewer can go back.
+        else if (mode === 'preview' || mode === 'preview-child') sequenceTools.holdPlace?.('preview');
 
         generation++;
         interruptionReason = 'script_override';

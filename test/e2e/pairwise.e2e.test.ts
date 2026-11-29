@@ -21,7 +21,10 @@ import {
     type BrowserSession,
     type EphemeralServer,
 } from './support/browser-harness.ts';
-import { cleanupAllSandboxes, createTempSandbox, REPO_ROOT, runPnpm } from './support/cli-sandbox.ts';
+import { cleanupAllSandboxes, createTempSandbox, REPO_ROOT, runPnpm, snapshotDirState } from './support/cli-sandbox.ts';
+
+const PUBLIC_DATA_DIR = path.join(REPO_ROOT, 'public', 'data');
+const REPO_DUMPS_DIR = path.join(REPO_ROOT, 'dumps');
 
 const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
 
@@ -480,6 +483,8 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
     });
 
     it('[browser] T3-09: F1 CLI tscomp/dump-writer in os.tmpdir() + F2 vite build + vite preview with zero interference', async () => {
+        const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+        const beforeDumps = snapshotDirState(REPO_DUMPS_DIR);
         const sandbox = createTempSandbox('t3-09-');
         const bundle = buildSyntheticArchiveBundle();
 
@@ -499,11 +504,12 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 
         expect(sandbox.exists('dump/resindex.json')).toBe(true);
         expect(sandbox.exists('dump/scripts/ACTIVITY.ADS_script.txt')).toBe(true);
-        expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
-        expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
+        expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+        expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
 
         const buildRes = await runPnpm(['run', 'build'], { timeoutMs: 60_000 });
         expect(buildRes.exitCode).toBe(0);
+        expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'data'))).toBe(false);
 
         const preview = await trackServer(await startPreviewServer());
         const browser = await trackSession('t3-09');
@@ -512,8 +518,8 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
         await browser.waitForFn("!document.querySelector('#jc-loading')");
 
         expect(await browser.eval<boolean>(`Boolean(document.querySelector('#data-error.visible'))`)).toBe(true);
-        expect(fs.existsSync(path.join(REPO_ROOT, 'public', 'data'))).toBe(false);
-        expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
+        expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+        expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
         expect(await browser.errors()).toEqual([]);
     });
 

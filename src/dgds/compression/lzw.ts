@@ -66,7 +66,7 @@ export const decompressLZW = (data: DataView, offset: number, length: number): n
         pdata.push(oldCode);
     }
 
-    while (offset < endOffset) {
+    while (offset < endOffset && (endOffset - offset) * 8 + (8 - nextBit) >= numBits) {
         const newCode = readBits(numBits);
         bitPos += numBits;
         if (newCode === 256) {

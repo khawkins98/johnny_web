@@ -6,17 +6,26 @@ import { loadResourceEntry } from '../dgds/resource.ts';
 import type { ResourceIndex } from '../dgds/resource.ts';
 import { TTMCommandByOpcode, ADSCommandByOpcode } from '../dgds/data/scripting.ts';
 
+const sanitizeEntryName = (name: string): string | null => {
+    const safeName = path.basename(name.replace(/\\/g, '/'));
+    if (!safeName || safeName === '.' || safeName === '..') return null;
+    return safeName;
+};
+
 export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffsets: readonly number[]): void => {
     const dumppath = path.join(filepath, 'dump', 'riffs');
     fs.mkdirSync(dumppath, { recursive: true });
     const data = new DataView(scrbuffer);
     for (let index = 0; index < sampleOffsets.length; index += 1) {
         const offset = sampleOffsets[index];
-        if (offset === undefined || offset === -1) {
+        if (offset === undefined || offset < 0 || offset + 8 > data.byteLength) {
             continue;
         }
-        const size = data.getInt32(offset + 4, true) + 8;
-        const buffer = data.buffer.slice(offset, offset + size);
+        const chunkSize = data.getInt32(offset + 4, true);
+        if (chunkSize < 0 || offset + 8 + chunkSize > data.byteLength) {
+            continue;
+        }
+        const buffer = data.buffer.slice(offset, offset + 8 + chunkSize);
         fs.writeFileSync(path.join(dumppath, `sample${index}.wav`), Buffer.from(buffer));
     }
 };
@@ -35,8 +44,8 @@ export const dumpResourceEntriesCompressed = (filepath: string, resindex: Resour
     for (let e = 0; e < res.numEntries; e += 1) {
         const entry = res.entries[e];
         if (!entry) continue;
-        const safeName = path.basename(entry.name.replace(/\\/g, '/'));
-        if (!safeName || safeName === '.' || safeName === '..') continue;
+        const safeName = sanitizeEntryName(entry.name);
+        if (!safeName) continue;
         fs.writeFileSync(path.join(dumppath, safeName), Buffer.from(entry.buffer));
     }
 };
@@ -66,16 +75,18 @@ export const dumpImages = (filepath: string, resindex: ResourceIndex): void => {
         if (entry?.type === 'BMP') {
             const loaded = loadResourceEntry(entry);
             if (!loaded || !('images' in loaded)) continue;
+            const safeName = sanitizeEntryName(loaded.name);
+            if (!safeName) continue;
             for (let i = 0; i < loaded.numImages; i += 1) {
                 const img = loaded.images[i];
                 if (!img) continue;
                 fs.writeFileSync(
-                    path.join(dumppath, `${loaded.name}_img_${i}.json`),
+                    path.join(dumppath, `${safeName}_img_${i}.json`),
                     JSON.stringify(img, null, 2),
                     'utf-8',
                 );
                 if (img.buffer) {
-                    fs.writeFileSync(path.join(dumppath, `${loaded.name}_img_${i}.raw`), Buffer.from(img.buffer));
+                    fs.writeFileSync(path.join(dumppath, `${safeName}_img_${i}.raw`), Buffer.from(img.buffer));
                 }
             }
         }
@@ -92,7 +103,9 @@ export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): voi
         if (entry?.type === 'TTM') {
             const loaded = loadResourceEntry(entry);
             if (!loaded || !('scripts' in loaded) || !('tags' in loaded)) continue;
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.raw`), Buffer.from(entry.buffer));
+            const safeName = sanitizeEntryName(loaded.name);
+            if (!safeName) continue;
+            fs.writeFileSync(path.join(dumppath, `${safeName}_script.raw`), Buffer.from(entry.buffer));
 
             const chunks: string[] = [`[TAGS]:${os.EOL}`];
             for (const t of loaded.tags) {
@@ -120,7 +133,7 @@ export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): voi
                 command += os.EOL;
                 chunks.push(command);
             }
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), chunks.join(''), 'utf-8');
+            fs.writeFileSync(path.join(dumppath, `${safeName}_script.txt`), chunks.join(''), 'utf-8');
         }
     }
 };
@@ -136,7 +149,9 @@ export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void 
         if (entry?.type === 'ADS') {
             const loaded = loadResourceEntry(entry);
             if (!loaded || !('resources' in loaded) || !('scripts' in loaded)) continue;
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.raw`), Buffer.from(entry.buffer));
+            const safeName = sanitizeEntryName(loaded.name);
+            if (!safeName) continue;
+            fs.writeFileSync(path.join(dumppath, `${safeName}_script.raw`), Buffer.from(entry.buffer));
 
             const chunks: string[] = [`[RESOURCES]: ${os.EOL}`];
             for (const r of loaded.resources) {
@@ -170,7 +185,7 @@ export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void 
                 }
                 chunks.push(command);
             }
-            fs.writeFileSync(path.join(dumppath, `${loaded.name}_script.txt`), chunks.join(''), 'utf-8');
+            fs.writeFileSync(path.join(dumppath, `${safeName}_script.txt`), chunks.join(''), 'utf-8');
         }
     }
 };

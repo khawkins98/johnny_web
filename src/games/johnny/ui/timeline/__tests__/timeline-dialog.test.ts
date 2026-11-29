@@ -439,4 +439,21 @@ describe('timeline-dialog', () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it('allows T on the title overlay and ignores T while data-error overlay is displayed', () => {
+        const uiState = createJohnnyUIState({ overlay: 'data-error' });
+        const { dialog } = createDialog({ uiState });
+        const overlay = document.getElementById('scene-flow-overlay')!;
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T' }));
+        expect(overlay.style.display).toBe('none');
+        expect(uiState.getState().activeDialog).toBe('none');
+
+        uiState.setOverlay('title');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));
+        expect(overlay.style.display).toBe('flex');
+        expect(uiState.getState().activeDialog).toBe('timeline');
+
+        dialog.destroy();
+    });
 });

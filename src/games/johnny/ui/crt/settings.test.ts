@@ -119,3 +119,29 @@ it('clears VGA and Lottes bypass via control handles without synthetic change ev
 
     controls.dispose();
 });
+
+it('syncs #jc-crt-look immediately when custom presets are saved or deleted', () => {
+    document.body.innerHTML = '<div id="root"></div><section id="settings"></section>';
+    localStorage.clear();
+    const controls = setupCrtSettings(document.querySelector<HTMLElement>('#settings')!);
+    const look = document.querySelector<HTMLSelectElement>('#jc-crt-look')!;
+    const blur = document.querySelector<HTMLInputElement>('#crt-blur')!;
+    blur.value = '1.45';
+    blur.dispatchEvent(new Event('input'));
+    expect(look.value).toBe('custom');
+
+    const presetName = document.querySelector<HTMLInputElement>('.crt-saved input')!;
+    const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('.crt-saved button')];
+    const saveBtn = presetButtons.find((b) => b.textContent === 'Save preset')!;
+    const deleteBtn = presetButtons.find((b) => b.textContent === 'Delete preset')!;
+
+    presetName.value = 'Beach Glow';
+    saveBtn.click();
+    expect([...look.options].some((o) => o.textContent === 'Beach Glow')).toBe(true);
+    expect(look.value).toBe('saved-0');
+
+    deleteBtn.click();
+    expect([...look.options].some((o) => o.textContent === 'Beach Glow')).toBe(false);
+    expect(look.value).toBe('custom');
+    controls.dispose();
+});

@@ -119,7 +119,7 @@ export function createSettingsDialog({
             if (isOpen) close();
             else open();
         }
-        if (e.key === 'r' || e.key === 'R') {
+        if ((e.key === 'r' || e.key === 'R') && uiState.getState().overlay === 'none') {
             e.preventDefault();
             onRestart();
         }
