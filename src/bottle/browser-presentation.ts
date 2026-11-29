@@ -511,7 +511,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         initialStageHash,
     });
 
-    const mountSession = acquireMountSession(mountTargets, signal);
+    const mountSession = acquireMountSession(signal);
     const runtimeOwner = {};
     let runtimeRunning = false;
     const stopOwnedRuntime = (reason = 'stopped'): boolean => {

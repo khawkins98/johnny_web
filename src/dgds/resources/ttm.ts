@@ -132,6 +132,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     let sceneScripts: TtmCommand[] = [];
     const scriptEnd = Math.min(uncompressedSize, data.byteLength);
     while (innerOffset + 2 <= scriptEnd) {
+        const commandOffset = innerOffset;
         let opcode = data.getUint16(innerOffset, true);
         innerOffset += 2;
         const size = opcode & 0x000f;
@@ -145,7 +146,9 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             params: [],
         };
         if (opcode === 0x1110 && size === 1) {
-            if (innerOffset + 2 > scriptEnd) break;
+            if (innerOffset + 2 > scriptEnd) {
+                throw new RangeError(`Truncated TTM scene tag command in ${entry.name} at offset ${commandOffset}`);
+            }
             const tagId = data.getUint16(innerOffset, true);
             innerOffset += 2;
             command.tag = tags.find((t) => t.id === tagId) ?? null;
@@ -172,8 +175,12 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             }
             command.params.push(command.name);
         } else {
+            if (innerOffset + size * 2 > scriptEnd) {
+                throw new RangeError(
+                    `Truncated TTM command 0x${opcode.toString(16)} in ${entry.name} at offset ${commandOffset}: expected ${size} operand(s)`,
+                );
+            }
             for (let b = 0; b < size; b += 1) {
-                if (innerOffset + 2 > scriptEnd) break;
                 command.params.push(data.getInt16(innerOffset, true));
                 innerOffset += 2;
             }

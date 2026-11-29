@@ -264,9 +264,11 @@ export const abortReason = (signal?: AbortSignal): unknown =>
  * Bottle game package (map, resource archive, and optional audio archive).
  */
 export const getRequiredPackageFiles = (game: GamePackageDefinition): readonly string[] => {
-    const files = [game.resources.map, game.resources.archive];
-    if (game.audio?.archive && !files.includes(game.audio.archive)) {
-        files.push(game.audio.archive);
+    const files: string[] = [];
+    for (const candidate of [game.resources.map, game.resources.archive, game.audio?.archive]) {
+        if (candidate && !files.includes(candidate)) {
+            files.push(candidate);
+        }
     }
     return files;
 };

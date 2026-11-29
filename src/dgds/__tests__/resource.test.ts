@@ -75,4 +75,48 @@ describe('loadResources', () => {
         expect(index.getResource('RES1.001')?.getEntry('SECOND.BIN')?.compressedSize).toBe(4);
         expect(new Uint8Array(index.getResource('RES1.001')!.getEntry('SECOND.BIN')!.buffer)).toEqual(payload1);
     });
+
+    it('rejects overlapping map entries that amplify aggregate indexed bytes beyond archive budget', () => {
+        const resBuf = new ByteWriter();
+        const bigPayload = new Uint8Array(300 * 1024);
+        resBuf.pushFixedAscii('SHARED.BIN', 13);
+        resBuf.pushU32(bigPayload.length);
+        resBuf.pushBytes(bigPayload);
+        // Pad archive to 512 KiB so budget = max(1 MiB, 512 KiB * 2) = 1 MiB.
+        resBuf.pushBytes(new Uint8Array(512 * 1024 - 17 - bigPayload.length));
+
+        const entryCount = 5; // 5 * 300 KiB = 1.5 MiB > 1 MiB budget
+        const mapBuf = new ByteWriter();
+        for (let i = 0; i < 4; i++) mapBuf.pushU8(0);
+        mapBuf.pushU8(1);
+        mapBuf.pushU8(0);
+        mapBuf.pushFixedAscii('OVER.001', 13);
+        mapBuf.pushU16(entryCount);
+        for (let e = 0; e < entryCount; e++) {
+            mapBuf.pushU16(0xffff);
+            mapBuf.pushU16(0);
+            mapBuf.pushU32(0); // All point to offset 0
+        }
+
+        expect(() => loadResources(mapBuf.toArrayBuffer(), resBuf.toArrayBuffer())).toThrow(RangeError);
+        expect(() => loadResources(mapBuf.toArrayBuffer(), resBuf.toArrayBuffer())).toThrow(/exceeds budget/i);
+    });
+
+    it('rejects truncated map headers and out-of-bounds entry slices with RangeError', () => {
+        expect(() => loadResources(new ArrayBuffer(3), new ArrayBuffer(0))).toThrow(RangeError);
+
+        const resBuf = new Uint8Array(32);
+        const mapBuf = new ByteWriter();
+        for (let i = 0; i < 4; i++) mapBuf.pushU8(0);
+        mapBuf.pushU8(1);
+        mapBuf.pushU8(0);
+        mapBuf.pushFixedAscii('BAD.001', 13);
+        mapBuf.pushU16(1);
+        mapBuf.pushU16(10);
+        mapBuf.pushU16(0);
+        mapBuf.pushU32(100); // outside 32-byte archive
+
+        expect(() => loadResources(mapBuf.toArrayBuffer(), resBuf.buffer)).toThrow(RangeError);
+        expect(() => loadResources(mapBuf.toArrayBuffer(), resBuf.buffer)).toThrow(/exceeds BAD\.001 size/i);
+    });
 });

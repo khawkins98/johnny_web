@@ -1,5 +1,5 @@
-import { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import type { Stats } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { PathLike, Stats } from 'node:fs';
 import path from 'node:path';
 
 export interface AtomicWriteSummary {
@@ -10,6 +10,8 @@ export interface AtomicWriteSummary {
 
 export interface AtomicWriteFsOps {
     readonly mkdirSync: (targetPath: string, options: { recursive: boolean }) => void;
+    readonly openSync: (targetPath: PathLike, flags: string) => number;
+    readonly closeSync: (fd: number) => void;
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
     readonly writeFileSync: (targetPath: string, data: Uint8Array) => void;
     readonly renameSync: (oldPath: string, newPath: string) => void;
@@ -18,6 +20,8 @@ export interface AtomicWriteFsOps {
 
 const defaultFsOps: AtomicWriteFsOps = {
     mkdirSync,
+    openSync,
+    closeSync,
     lstatSync,
     writeFileSync,
     renameSync,
@@ -25,6 +29,7 @@ const defaultFsOps: AtomicWriteFsOps = {
 };
 
 let nonceCounter = 0;
+const LOCK_FILENAME = '.extract.lock';
 
 interface StagedEntry {
     readonly name: string;
@@ -45,117 +50,154 @@ const sanitizeTargetName = (name: string): string => {
     if (!safeName || safeName === '.' || safeName === '..') {
         throw new Error(`Invalid destination filename: ${name}`);
     }
+    if (safeName.toLowerCase() === LOCK_FILENAME) {
+        throw new Error(`Reserved destination filename: ${safeName}`);
+    }
     return safeName;
 };
 
 /**
- * Write a complete set of extracted files into `targetDir` with destination
- * preflighting, per-file staging, backup of existing targets, and full
- * rollback if any step fails so partial generations are never left behind.
+ * Write a complete set of extracted files into `targetDir` under an exclusive
+ * directory lock (`.extract.lock`). Preflights all destinations, stages payloads
+ * into temp files, backs up replaced targets, and rolls back on any error so
+ * overlapping or failed extractions never leave mixed-generation files behind.
+ *
+ * Note: Individual POSIX renames still occur sequentially while the directory
+ * lock is held; concurrent uncoordinated readers are not isolated as a single
+ * filesystem snapshot during the brief swap window.
  */
 export const writeFilesAtomically = (
     targetDir: string,
     files: Record<string, ArrayBuffer>,
-    fsOps: AtomicWriteFsOps = defaultFsOps,
+    fsOps: Partial<AtomicWriteFsOps> = {},
 ): AtomicWriteSummary[] => {
-    fsOps.mkdirSync(targetDir, { recursive: true });
+    const ops: AtomicWriteFsOps = { ...defaultFsOps, ...fsOps };
+    ops.mkdirSync(targetDir, { recursive: true });
 
-    const nonce = `${process.pid}-${Date.now()}-${nonceCounter++}`;
-    const staged: StagedEntry[] = [];
-    const seenTargets = new Set<string>();
-    let index = 0;
-
-    for (const [rawName, data] of Object.entries(files)) {
-        const safeName = sanitizeTargetName(rawName);
-        const targetPath = path.join(targetDir, safeName);
-        const targetKey = targetPath.toLowerCase();
-        if (seenTargets.has(targetKey)) {
-            throw new Error(`Duplicate destination path: ${targetPath}`);
-        }
-        seenTargets.add(targetKey);
-
-        // Preflight every destination before staging or modifying any file.
-        try {
-            const stat = fsOps.lstatSync(targetPath);
-            if (!stat.isFile()) {
-                throw new Error(`Cannot overwrite non-file destination: ${targetPath}`);
-            }
-        } catch (error) {
-            if (!isMissingPathError(error)) throw error;
-        }
-
-        staged.push({
-            name: safeName,
-            targetPath,
-            tmpPath: path.join(targetDir, `.tmp-${nonce}-${index}-${safeName}`),
-            backupPath: path.join(targetDir, `.bak-${nonce}-${index}-${safeName}`),
-            data,
-            staged: false,
-            backedUp: false,
-            published: false,
-        });
-        index += 1;
-    }
-
+    const lockPath = path.join(targetDir, LOCK_FILENAME);
+    let lockFd: number;
     try {
-        for (const entry of staged) {
-            fsOps.writeFileSync(entry.tmpPath, Buffer.from(entry.data));
-            entry.staged = true;
-        }
-
-        for (const entry of staged) {
-            try {
-                fsOps.renameSync(entry.targetPath, entry.backupPath);
-                entry.backedUp = true;
-            } catch (error) {
-                if (!isMissingPathError(error)) throw error;
-            }
-        }
-
-        for (const entry of staged) {
-            fsOps.renameSync(entry.tmpPath, entry.targetPath);
-            entry.published = true;
-        }
+        lockFd = ops.openSync(lockPath, 'wx');
     } catch (error) {
-        for (let i = staged.length - 1; i >= 0; i -= 1) {
-            const entry = staged[i]!;
-            if (entry.backedUp) {
-                try {
-                    fsOps.renameSync(entry.backupPath, entry.targetPath);
-                } catch {
-                    // Best-effort rollback of prior targets
-                }
-            } else if (entry.published) {
-                try {
-                    fsOps.rmSync(entry.targetPath, { force: true });
-                } catch {
-                    // Best-effort removal of newly published files
-                }
-            }
-        }
-        for (const entry of staged) {
-            if (!entry.staged) continue;
-            try {
-                fsOps.rmSync(entry.tmpPath, { force: true });
-            } catch {
-                // Best-effort cleanup of temp staging files
-            }
+        if (typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'EEXIST') {
+            throw new Error(
+                `Another extraction is already writing to ${targetDir} (${lockPath} exists). Retry after it finishes or remove the stale lockfile.`,
+                { cause: error },
+            );
         }
         throw error;
     }
-
-    for (const entry of staged) {
-        if (!entry.backedUp) continue;
-        try {
-            fsOps.rmSync(entry.backupPath, { force: true });
-        } catch {
-            // Backups are outside the target filenames once all files are committed
-        }
+    try {
+        ops.closeSync(lockFd);
+    } catch {
+        // Best-effort close of lockfile descriptor
     }
 
-    return staged.map((entry) => ({
-        name: entry.name,
-        targetPath: entry.targetPath,
-        byteLength: entry.data.byteLength,
-    }));
+    try {
+        const nonce = `${process.pid}-${Date.now()}-${nonceCounter++}`;
+        const staged: StagedEntry[] = [];
+        const seenTargets = new Set<string>();
+        let index = 0;
+
+        for (const [rawName, data] of Object.entries(files)) {
+            const safeName = sanitizeTargetName(rawName);
+            const targetPath = path.join(targetDir, safeName);
+            const targetKey = targetPath.toLowerCase();
+            if (seenTargets.has(targetKey)) {
+                throw new Error(`Duplicate destination path: ${targetPath}`);
+            }
+            seenTargets.add(targetKey);
+
+            // Preflight every destination before staging or modifying any file.
+            try {
+                const stat = ops.lstatSync(targetPath);
+                if (!stat.isFile()) {
+                    throw new Error(`Cannot overwrite non-file destination: ${targetPath}`);
+                }
+            } catch (error) {
+                if (!isMissingPathError(error)) throw error;
+            }
+
+            staged.push({
+                name: safeName,
+                targetPath,
+                tmpPath: path.join(targetDir, `.tmp-${nonce}-${index}-${safeName}`),
+                backupPath: path.join(targetDir, `.bak-${nonce}-${index}-${safeName}`),
+                data,
+                staged: false,
+                backedUp: false,
+                published: false,
+            });
+            index += 1;
+        }
+
+        try {
+            for (const entry of staged) {
+                // Mark before writing so partial temp files created before an I/O error are still unlinked.
+                entry.staged = true;
+                ops.writeFileSync(entry.tmpPath, Buffer.from(entry.data));
+            }
+
+            for (const entry of staged) {
+                try {
+                    ops.renameSync(entry.targetPath, entry.backupPath);
+                    entry.backedUp = true;
+                } catch (error) {
+                    if (!isMissingPathError(error)) throw error;
+                }
+            }
+
+            for (const entry of staged) {
+                ops.renameSync(entry.tmpPath, entry.targetPath);
+                entry.published = true;
+            }
+        } catch (error) {
+            for (let i = staged.length - 1; i >= 0; i -= 1) {
+                const entry = staged[i]!;
+                if (entry.backedUp) {
+                    try {
+                        ops.renameSync(entry.backupPath, entry.targetPath);
+                    } catch {
+                        // Best-effort rollback of prior targets
+                    }
+                } else if (entry.published) {
+                    try {
+                        ops.rmSync(entry.targetPath, { force: true });
+                    } catch {
+                        // Best-effort removal of newly published files
+                    }
+                }
+            }
+            for (const entry of staged) {
+                if (!entry.staged) continue;
+                try {
+                    ops.rmSync(entry.tmpPath, { force: true });
+                } catch {
+                    // Best-effort cleanup of temp staging files
+                }
+            }
+            throw error;
+        }
+
+        for (const entry of staged) {
+            if (!entry.backedUp) continue;
+            try {
+                ops.rmSync(entry.backupPath, { force: true });
+            } catch {
+                // Backups are outside the target filenames once all files are committed
+            }
+        }
+
+        return staged.map((entry) => ({
+            name: entry.name,
+            targetPath: entry.targetPath,
+            byteLength: entry.data.byteLength,
+        }));
+    } finally {
+        try {
+            ops.rmSync(lockPath, { force: true });
+        } catch {
+            // Best-effort removal of directory lockfile
+        }
+    }
 };

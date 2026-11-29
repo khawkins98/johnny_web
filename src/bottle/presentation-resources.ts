@@ -15,13 +15,12 @@ import {
 import { getDB, IdbResetError, loadFiles, resolvePackageDbName } from './idb.ts';
 
 /**
- * Single-active-browser-presentation contract:
+ * Single-active-browser-presentation ownership token.
  * `browser-process`, `browserPlayback`, and the enhanced HUD manage one active
- * presentation per browser tab. `activeMountControllers` tracks per-canvas
- * ownership without retaining detached canvases via WeakMap so superseded mounts
- * unwind without clobbering their replacement.
+ * presentation per browser tab, so at most one mount owns the tab at a time
+ * even when a remount creates a replacement `<canvas>` element.
  */
-const activeMountControllers = new WeakMap<object, AbortController>();
+let activeMountController: AbortController | null = null;
 
 export class MountSupersededError extends Error {
     constructor(message = 'Presentation mount superseded by a newer startup attempt') {
@@ -33,14 +32,14 @@ export class MountSupersededError extends Error {
 export interface MountSession {
     readonly controller: AbortController;
     readonly signal: AbortSignal;
-    /** True while this session remains registered as the latest session for its canvas, including while unwinding. */
+    /** True while this session remains registered as the latest session for this tab, including while unwinding. */
     readonly isCurrent: () => boolean;
-    /** True when registered for its canvas AND not yet aborted; safe to mutate live presentation state. */
+    /** True when registered for this tab AND not yet aborted; safe to mutate live presentation state. */
     readonly isOwner: () => boolean;
     readonly release: () => void;
 }
 
-export function acquireMountSession(mountTargets: BottleMountTargets, externalSignal?: AbortSignal): MountSession {
+export function acquireMountSession(externalSignal?: AbortSignal): MountSession {
     // Do not evict or supersede a live presentation for an already-cancelled startup attempt.
     if (externalSignal?.aborted) {
         const controller = new AbortController();
@@ -54,30 +53,34 @@ export function acquireMountSession(mountTargets: BottleMountTargets, externalSi
         };
     }
 
-    const key: object = mountTargets.mainCanvas ?? mountTargets;
-    const previous = activeMountControllers.get(key);
+    const previous = activeMountController;
     const controller = new AbortController();
-    activeMountControllers.set(key, controller);
-    if (previous && !previous.signal.aborted) {
-        previous.abort(new MountSupersededError('Superseded by newer mount attempt'));
-    }
-
     const onExternalAbort = () => {
         controller.abort(abortReason(externalSignal));
     };
+    // Attach the incoming signal before aborting `previous` so synchronous
+    // abort listeners on `previous` cannot drop a cancellation of the newcomer.
     if (externalSignal) {
         externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    activeMountController = controller;
+    if (previous && !previous.signal.aborted) {
+        previous.abort(new MountSupersededError('Superseded by newer mount attempt'));
+    }
+    if (externalSignal?.aborted && !controller.signal.aborted) {
+        onExternalAbort();
     }
 
     return {
         controller,
         signal: controller.signal,
-        isCurrent: () => activeMountControllers.get(key) === controller,
-        isOwner: () => !controller.signal.aborted && activeMountControllers.get(key) === controller,
+        isCurrent: () => activeMountController === controller,
+        isOwner: () => !controller.signal.aborted && activeMountController === controller,
         release: () => {
             externalSignal?.removeEventListener('abort', onExternalAbort);
-            if (activeMountControllers.get(key) === controller) {
-                activeMountControllers.delete(key);
+            if (activeMountController === controller) {
+                activeMountController = null;
             }
         },
     };
@@ -164,7 +167,7 @@ export async function loadBrowserPresentationResources({
     signal?: AbortSignal;
     mountSession?: MountSession;
 }): Promise<LoadedBrowserPresentationResources | null> {
-    const ownedSession = mountSession ? null : acquireMountSession(mountTargets, signal);
+    const ownedSession = mountSession ? null : acquireMountSession(signal);
     const session = mountSession ?? ownedSession!;
     const isActive = (): boolean => session.isOwner();
     const reportDataError = ({

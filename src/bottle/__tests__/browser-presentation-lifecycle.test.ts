@@ -808,11 +808,8 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         };
 
         // Direct acquireMountSession probe
-        const liveSession = acquireMountSession(mountTargets);
-        const abortedSession = acquireMountSession(
-            mountTargets,
-            AbortSignal.abort(new DOMException('Pre-aborted', 'AbortError')),
-        );
+        const liveSession = acquireMountSession();
+        const abortedSession = acquireMountSession(AbortSignal.abort(new DOMException('Pre-aborted', 'AbortError')));
         expect(liveSession.isOwner()).toBe(true);
         expect(liveSession.signal.aborted).toBe(false);
         expect(abortedSession.isCurrent()).toBe(false);
@@ -868,5 +865,118 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
 
         liveController.abort(new DOMException('Live done', 'AbortError'));
         await expect(liveRun).rejects.toThrow('Live done');
+    });
+
+    it('supersedes the active tab mount even when the replacement uses a newly created canvas element', async () => {
+        const bg2 = document.createElement('canvas');
+        bg2.id = 'bg2';
+        bg2.width = 640;
+        bg2.height = 480;
+        const fg2 = document.createElement('canvas');
+        fg2.id = 'fg2';
+        fg2.width = 640;
+        fg2.height = 480;
+        for (const canvas of [bg2, fg2]) {
+            vi.spyOn(canvas, 'getContext').mockReturnValue({
+                clearRect: vi.fn(),
+                drawImage: vi.fn(),
+            } as unknown as CanvasRenderingContext2D);
+        }
+        document.body.append(bg2, fg2);
+
+        const mountTargetsA = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const mountTargetsB = {
+            mainCanvas: document.getElementById('bg2') as HTMLCanvasElement,
+            canvas: document.getElementById('fg2') as HTMLCanvasElement,
+        };
+
+        const startedTags: number[] = [];
+        let oldSignal: AbortSignal | null = null;
+        let finishOldWalk!: () => void;
+        let finishNewRun!: (res: { reason: string }) => void;
+
+        mocks.startProcess.mockImplementation(
+            ({ adsSceneTag, onComplete }: { adsSceneTag: number; onComplete: (res: { reason: string }) => void }) => {
+                startedTags.push(adsSceneTag);
+                if (adsSceneTag === 2) {
+                    finishNewRun = onComplete;
+                }
+            },
+        );
+        mocks.stopProcess.mockImplementation(() => true);
+
+        const mountA = runBrowserPresentation({
+            game: testGame,
+            mountTargets: mountTargetsA,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { id: 'old-walk' } }),
+            runInterlude: ({ signal }) => {
+                oldSignal = signal;
+                return new Promise<void>((resolve) => {
+                    finishOldWalk = resolve;
+                });
+            },
+        });
+
+        await vi.waitFor(() => expect(oldSignal).not.toBeNull());
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(4);
+
+        const mountBController = new AbortController();
+        const mountB = runBrowserPresentation({
+            game: testGame,
+            mountTargets: mountTargetsB,
+            signal: mountBController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await vi.waitFor(() => expect(startedTags).toEqual([2]));
+        expect(oldSignal!.aborted).toBe(true);
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+
+        browserPlayback.setPaused(true);
+        browserPlayback.setRate(2);
+        mocks.stopProcess.mockClear();
+        finishOldWalk();
+        await expect(mountA).resolves.toBeUndefined();
+        expect(startedTags).toEqual([2]);
+        expect(mocks.stopProcess).not.toHaveBeenCalled();
+        expect(browserPlayback.paused).toBe(true);
+        expect(browserPlayback.rate).toBe(2);
+
+        mountBController.abort(new DOMException('Done', 'AbortError'));
+        finishNewRun({ reason: 'aborted' });
+        await expect(mountB).rejects.toThrow('Done');
+        expect(browserPlayback.paused).toBe(false);
+        expect(browserPlayback.rate).toBe(1);
+    });
+
+    it('propagates synchronous externalSignal cancellation triggered while aborting the prior mount session', () => {
+        const sessionA = acquireMountSession();
+        const controllerB = new AbortController();
+        sessionA.signal.addEventListener(
+            'abort',
+            () => {
+                controllerB.abort(new DOMException('Cancelled during handoff', 'AbortError'));
+            },
+            { once: true },
+        );
+
+        const sessionB = acquireMountSession(controllerB.signal);
+        try {
+            expect(sessionA.signal.aborted).toBe(true);
+            expect(sessionB.signal.aborted).toBe(true);
+            expect(sessionB.isOwner()).toBe(false);
+        } finally {
+            sessionA.release();
+            sessionB.release();
+        }
     });
 });

@@ -13,8 +13,7 @@ import {
 } from '../tscomp.ts';
 import type { TscompArchiveSpec } from '../tscomp.ts';
 
-const buildTscompEntry = (originalName: string, payload: Uint8Array): Uint8Array => {
-    const compressed = new Uint8Array(implode(toArrayBuffer(payload), 'binary', 'large'));
+const wrapTscompPayload = (originalName: string, compressed: Uint8Array): Uint8Array => {
     const headerLen = 29 + originalName.length + 1;
     const out = new Uint8Array(headerLen + compressed.length);
     out.set([0x65, 0x5d, 0x13, 0x8c], 0);
@@ -25,6 +24,42 @@ const buildTscompEntry = (originalName: string, payload: Uint8Array): Uint8Array
     out[29 + originalName.length] = 0;
     out.set(compressed, headerLen);
     return out;
+};
+
+const buildTscompEntry = (originalName: string, payload: Uint8Array): Uint8Array =>
+    wrapTscompPayload(originalName, new Uint8Array(implode(toArrayBuffer(payload), 'binary', 'large')));
+
+const encodeHighRatioZeroPkware = (repeatCount: number): Uint8Array => {
+    const out: number[] = [0, 6];
+    let bitAcc = 0;
+    let bitCount = 0;
+    const pushBits = (value: number, count: number): void => {
+        bitAcc |= (value & ((1 << count) - 1)) << bitCount;
+        bitCount += count;
+        while (bitCount >= 8) {
+            out.push(bitAcc & 0xff);
+            bitAcc >>>= 8;
+            bitCount -= 8;
+        }
+    };
+
+    pushBits(0, 1);
+    pushBits(0x00, 8);
+    for (let i = 0; i < repeatCount; i++) {
+        pushBits(1, 1);
+        pushBits(0x00, 7);
+        pushBits(0xfe, 8);
+        pushBits(0x03, 2);
+        pushBits(0x00, 6);
+    }
+    pushBits(1, 1);
+    pushBits(0x00, 7);
+    pushBits(0xff, 8);
+    if (bitCount > 0) {
+        out.push(bitAcc & 0xff);
+    }
+    out.push(0x00);
+    return new Uint8Array(out);
 };
 
 const writeFat12Entry = (fat: Uint8Array, cluster: number, nextValue: number): void => {
@@ -446,5 +481,61 @@ describe('tscomp archive unpacker', () => {
         expect(Object.getPrototypeOf(files)).toBeNull();
         expect(Object.keys(files)).toEqual(['VALID.DAT']);
         expect(files['VALID.DAT']).toEqual(new Uint8Array([7, 8]));
+    });
+
+    it('enforces output byte budget during TSComp and archive decompression', async () => {
+        const bombCompressed = encodeHighRatioZeroPkware(33_000);
+        expect(bombCompressed.byteLength).toBeLessThan(100 * 1024);
+        const bombEntry = wrapTscompPayload('BOMB.BIN', bombCompressed);
+        expect(() => decompressTscomp(bombEntry, 64 * 1024)).toThrow(RangeError);
+        expect(() => decompressTscomp(bombEntry, 64 * 1024)).toThrow(/Decompression failed for BOMB\.BIN/i);
+
+        // A single >16 MiB decompressed stream exceeds MAX_TSCOMP_ENTRY_BYTES during archive extraction.
+        const singleClusterCount = Math.ceil(bombEntry.byteLength / 512);
+        const singleIma = buildSyntheticFat12Image([
+            {
+                name8: 'HUGE',
+                ext3: 'BI$',
+                clusters: Array.from({ length: singleClusterCount }, (_, i) => i + 2),
+                data: bombEntry,
+            },
+        ]);
+        await expect(
+            extractTscompArchive(singleIma, 'single-bomb.ima', {
+                strictHash: false,
+                rawEntries: [],
+                compressedEntries: [{ archiveName: 'HUGE.BI$', outputName: 'HUGE.BIN' }],
+            }),
+        ).rejects.toThrow(RangeError);
+
+        // Multiple <16 MiB entries whose sum exceeds MAX_ARCHIVE_OUTPUT_BYTES (32 MiB) are rejected.
+        const elevenMiBCompressed = encodeHighRatioZeroPkware(22_000);
+        const partEntries = ['PART1.BIN', 'PART2.BIN', 'PART3.BIN'].map((name) =>
+            wrapTscompPayload(name, elevenMiBCompressed),
+        );
+        let nextCluster = 2;
+        const partSpecs = partEntries.map((entry, idx) => {
+            const count = Math.ceil(entry.byteLength / 512);
+            const clusters = Array.from({ length: count }, (_, i) => nextCluster + i);
+            nextCluster += count;
+            return {
+                name8: `PART${idx + 1}`,
+                ext3: 'BI$',
+                clusters,
+                data: entry,
+            };
+        });
+        const totalIma = buildSyntheticFat12Image(partSpecs);
+        await expect(
+            extractTscompArchive(totalIma, 'aggregate-bomb.ima', {
+                strictHash: false,
+                rawEntries: [],
+                compressedEntries: [
+                    { archiveName: 'PART1.BI$', outputName: 'PART1.BIN' },
+                    { archiveName: 'PART2.BI$', outputName: 'PART2.BIN' },
+                    { archiveName: 'PART3.BI$', outputName: 'PART3.BIN' },
+                ],
+            }),
+        ).rejects.toThrow(RangeError);
     });
 });

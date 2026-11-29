@@ -304,4 +304,44 @@ describe('loadTTMResourceEntry', () => {
         const badBlock = { ...entry, data: new DataView(badBlockArr.buffer), buffer: badBlockArr.buffer };
         expect(() => loadTTMResourceEntry(badBlock)).toThrow(RangeError);
     });
+
+    it('rejects incomplete scene tag commands and short fixed-arity commands inside exact TT3 blocks with RangeError', () => {
+        const buildUncompressedTtm = (name: string, payloadBytes: readonly number[]): ResourceEntry => {
+            const arr = new Uint8Array(36 + payloadBytes.length + 19);
+            ws(arr, 0, 'VER');
+            u32(arr, 4, 5);
+            ws(arr, 8, '4.09');
+            ws(arr, 13, 'PAG');
+            u32(arr, 17, 1);
+            u16(arr, 21, 0);
+            ws(arr, 23, 'TT3');
+            u32(arr, 27, 5 + payloadBytes.length);
+            arr[31] = 0; // uncompressed
+            u32(arr, 32, payloadBytes.length);
+            arr.set(payloadBytes, 36);
+            const tailOff = 36 + payloadBytes.length;
+            ws(arr, tailOff, 'TTI');
+            ws(arr, tailOff + 8, 'TAG');
+            u16(arr, tailOff + 16, 0);
+            return {
+                name,
+                type: 'TTM',
+                size: arr.byteLength,
+                offset: 0,
+                compressedSize: arr.byteLength,
+                data: new DataView(arr.buffer),
+                buffer: arr.buffer,
+            };
+        };
+
+        // 0x1111 = SET_SCENE expecting 1 uint16 scene tag, but block ends right after opcode
+        const shortSceneTag = buildUncompressedTtm('SHORTTAG.TTM', [0x11, 0x11]);
+        expect(() => loadTTMResourceEntry(shortSceneTag)).toThrow(RangeError);
+        expect(() => loadTTMResourceEntry(shortSceneTag)).toThrow(/Truncated TTM scene tag command/i);
+
+        // 0x2002 = fixed-arity opcode expecting 2 operands (4 bytes), but only 2 operand bytes exist
+        const shortFixedCmd = buildUncompressedTtm('SHORTCMD.TTM', [0x02, 0x20, 0x01, 0x00]);
+        expect(() => loadTTMResourceEntry(shortFixedCmd)).toThrow(RangeError);
+        expect(() => loadTTMResourceEntry(shortFixedCmd)).toThrow(/Truncated TTM command 0x2000/i);
+    });
 });

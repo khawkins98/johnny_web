@@ -171,10 +171,14 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
         const c = ADSCommandByOpcode.get(opcode);
         if (c !== undefined && opcode > 0x100) {
             const size = c.paramSize;
+            if (innerOffset + size * 2 > scriptEnd) {
+                throw new RangeError(
+                    `Truncated ADS command ${c.command} (0x${opcode.toString(16)}) in ${entry.name} at offset ${commandOffset}: expected ${size} operand(s)`,
+                );
+            }
             command.line += `${c.command} `;
 
             for (let b = 0; b < size; b += 1) {
-                if (innerOffset + 2 > scriptEnd) break;
                 const param = data.getInt16(innerOffset, true);
                 command.params.push(param);
                 innerOffset += 2;

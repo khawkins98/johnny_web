@@ -1,5 +1,6 @@
 import * as fflate from 'fflate';
-import { explode } from 'node-pkware/simple';
+import { DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression/limits.ts';
+import { explodePkware } from '../compression/pkware.ts';
 
 interface TscompCompressedEntry {
     readonly archiveName: string;
@@ -278,8 +279,13 @@ export const extractFromFat12 = (
     return files;
 };
 
+export const MAX_ARCHIVE_INPUT_BYTES = 16 * 1024 * 1024;
+export const MAX_TSCOMP_ENTRY_BYTES = DEFAULT_MAX_DECOMPRESSED_BYTES;
+export const MAX_ARCHIVE_OUTPUT_BYTES = 32 * 1024 * 1024;
+const MAX_FLOPPY_IMAGE_BYTES = 4 * 1024 * 1024;
+
 /**
- * Decompress a TSComp-wrapped PKWARE-implode file.
+ * Decompress a TSComp-wrapped PKWARE-implode file with an output byte cap.
  *
  * TSComp header (magic 65 5D 13 8C):
  *   0-3   magic
@@ -290,7 +296,10 @@ export const extractFromFat12 = (
  *   29..  filename (ASCII) + null terminator
  *   data  start of PKWARE implode compressed stream
  */
-export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: ArrayBuffer; originalName: string } => {
+export const decompressTscomp = (
+    input: ArrayBuffer | ArrayBufferView,
+    maxOutputBytes = MAX_TSCOMP_ENTRY_BYTES,
+): { data: ArrayBuffer; originalName: string } => {
     const bytes = new Uint8Array(toArrayBuffer(input));
     if (bytes.length < 30) {
         throw new Error('Invalid TSComp archive: header too short');
@@ -316,11 +325,16 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
         originalName += String.fromCharCode(bytes[i] ?? 0);
     }
 
-    const compressed = bytes.slice(dataStart);
+    const compressed = bytes.subarray(dataStart);
     let data: ArrayBuffer;
     try {
-        data = explode(compressed.buffer);
+        data = explodePkware(compressed, maxOutputBytes);
     } catch (err) {
+        if (err instanceof RangeError) {
+            throw new RangeError(`Decompression failed for ${originalName || 'archive entry'}: ${err.message}`, {
+                cause: err,
+            });
+        }
         const detail = err instanceof Error ? err.message : String(err);
         throw new Error(
             `Decompression failed for ${originalName || 'archive entry'}. The floppy image may be corrupted or fragmented (${detail}).`,
@@ -329,9 +343,6 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     }
     return { data, originalName };
 };
-
-export const MAX_ARCHIVE_INPUT_BYTES = 16 * 1024 * 1024;
-const MAX_FLOPPY_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export const hasZipMagic = (input: ArrayBuffer | ArrayBufferView): boolean => {
     const view = ArrayBuffer.isView(input)
@@ -445,15 +456,7 @@ export const extractTscompArchive = async (
     }
 
     const outputs: Record<string, ArrayBuffer> = {};
-    for (const compressed of spec.compressedEntries) {
-        onProgress?.(`Decompressing ${compressed.outputName}...`);
-        const raw = fatFiles[compressed.archiveName.toUpperCase()];
-        if (!raw) {
-            throw new Error(`Missing compressed entry ${compressed.archiveName}`);
-        }
-        const { data } = decompressTscomp(raw);
-        outputs[compressed.outputName] = data;
-    }
+    let totalOutputBytes = 0;
 
     for (const rawName of spec.rawEntries) {
         onProgress?.(`Extracting ${rawName}...`);
@@ -461,7 +464,25 @@ export const extractTscompArchive = async (
         if (!raw) {
             throw new Error(`Missing raw entry ${rawName}`);
         }
+        totalOutputBytes += raw.byteLength;
+        if (totalOutputBytes > MAX_ARCHIVE_OUTPUT_BYTES) {
+            throw new RangeError(
+                `Archive output size ${totalOutputBytes} exceeds maximum allowed size (${MAX_ARCHIVE_OUTPUT_BYTES} bytes).`,
+            );
+        }
         outputs[rawName] = toArrayBuffer(raw);
+    }
+
+    for (const compressed of spec.compressedEntries) {
+        onProgress?.(`Decompressing ${compressed.outputName}...`);
+        const raw = fatFiles[compressed.archiveName.toUpperCase()];
+        if (!raw) {
+            throw new Error(`Missing compressed entry ${compressed.archiveName}`);
+        }
+        const entryBudget = Math.min(MAX_TSCOMP_ENTRY_BYTES, MAX_ARCHIVE_OUTPUT_BYTES - totalOutputBytes);
+        const { data } = decompressTscomp(raw, entryBudget);
+        totalOutputBytes += data.byteLength;
+        outputs[compressed.outputName] = data;
     }
 
     if (spec.expectedOutputSha256 && Object.keys(spec.expectedOutputSha256).length > 0) {

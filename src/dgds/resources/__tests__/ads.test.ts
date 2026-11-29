@@ -289,4 +289,11 @@ describe('loadADSResourceEntry', () => {
         u32(badBlockArr, 46, 3); // SCR blockSize < 5
         expect(() => loadADSResourceEntry(badBlock)).toThrow(RangeError);
     });
+
+    it('rejects fixed-arity ADS commands whose declared operands exceed exact script bounds with RangeError', () => {
+        // ADD_SCENE (0x2005) declares 4 operands, but script ends after 1 operand inside an exact-sized block.
+        const shortCmd = makeUncompressedAds('SHORTCMD.ADS', [0x0001, 0x2005, 1]);
+        expect(() => loadADSResourceEntry(shortCmd)).toThrow(RangeError);
+        expect(() => loadADSResourceEntry(shortCmd)).toThrow(/Truncated ADS command ADD_SCENE/i);
+    });
 });

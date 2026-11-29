@@ -106,4 +106,65 @@ describe('writeFilesAtomically', () => {
         ).toThrow(/Duplicate destination path/i);
         expect(fs.readdirSync(outDir)).toEqual([]);
     });
+
+    it('rejects an overlapping concurrent writer via directory lock without mixing generations', () => {
+        const sandbox = createTempSandbox('atomic-write-lock-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'orig-A');
+        fs.writeFileSync(path.join(outDir, 'B.BIN'), 'orig-B');
+
+        let overlappingAttempted = false;
+        writeFilesAtomically(
+            outDir,
+            {
+                'A.BIN': toBuf('genA-1'),
+                'B.BIN': toBuf('genA-2'),
+            },
+            {
+                renameSync: (oldPath, newPath) => {
+                    renameSync(oldPath, newPath);
+                    if (path.basename(newPath) === 'A.BIN' && !overlappingAttempted) {
+                        overlappingAttempted = true;
+                        expect(() =>
+                            writeFilesAtomically(outDir, {
+                                'A.BIN': toBuf('genB-1'),
+                                'B.BIN': toBuf('genB-2'),
+                            }),
+                        ).toThrow(/Another extraction is already writing/i);
+                    }
+                },
+            },
+        );
+
+        expect(overlappingAttempted).toBe(true);
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('genA-1');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('genA-2');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('cleans up partial staging temp files when writeFileSync throws partway through a write', () => {
+        const sandbox = createTempSandbox('atomic-write-partial-stage-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'keep-A');
+
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                {
+                    'A.BIN': toBuf('new-A'),
+                },
+                {
+                    writeFileSync: (targetPath) => {
+                        writeFileSync(targetPath, Buffer.from([0x7f]));
+                        throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+                    },
+                },
+            ),
+        ).toThrow('No space left on device');
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('keep-A');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN']);
+    });
 });

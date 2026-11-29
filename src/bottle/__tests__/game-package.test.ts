@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineGamePackage } from '../game-package.ts';
+import { defineGamePackage, getRequiredPackageFiles } from '../game-package.ts';
 
 const validPackage = () => ({
     id: 'test-title',
@@ -61,5 +61,25 @@ describe('Bottle game package', () => {
         expect(Object.isFrozen(defined)).toBe(true);
         expect(Object.isFrozen(shared)).toBe(true);
         expect(Object.isFrozen(cyclic)).toBe(true);
+    });
+
+    it('deduplicates required package filenames when map, archive, or audio archive coincide', () => {
+        const singleArchiveGame = defineGamePackage({
+            id: 'shared-files',
+            title: 'Shared Files',
+            version: '1.0',
+            resources: { map: 'WORLD.DAT', archive: 'WORLD.DAT' },
+            audio: { archive: 'WORLD.DAT', sampleOffsets: [] },
+        });
+        expect(getRequiredPackageFiles(singleArchiveGame)).toEqual(['WORLD.DAT']);
+
+        const sharedAudioGame = defineGamePackage({
+            id: 'shared-audio',
+            title: 'Shared Audio',
+            version: '1.0',
+            resources: { map: 'WORLD.MAP', archive: 'WORLD.PAK' },
+            audio: { archive: 'WORLD.PAK', sampleOffsets: [] },
+        });
+        expect(getRequiredPackageFiles(sharedAudioGame)).toEqual(['WORLD.MAP', 'WORLD.PAK']);
     });
 });
