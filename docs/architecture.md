@@ -50,11 +50,12 @@ Bottle's package and browser APIs are experimental. The next portability milesto
 
 ## Startup
 
-1. Fetch `RESOURCE.MAP` and `RESOURCE.001`.
-2. The Johnny application passes its validated game package and UI factories to the Bottle browser host. The host selects the resource archive and draws the configured intro screen.
-3. Wait for a click — construct `AudioContext` synchronously inside that user gesture to satisfy browser autoplay rules.
-4. Create the named-resource provider, ask the optional title selector for an ADS resource and tag, then call `startProcess()` to construct a fresh `DgdsRuntime` and connect it to the browser scheduler.
-5. When the selected ADS program completes, ask the title selector for the next cycle. Packages without a selector fall back to the manifest's activity ADS.
+1. The Johnny application validates `?reset` and `?saver` flags, instantiates its story controller, saver listener, and UI factories, and hands them to the Bottle browser host (`runBrowserPresentation`).
+2. `loadBrowserPresentationResources` opens the package's IndexedDB database (`BottleDGDS` for Johnny), performing `?reset` deletion first when requested (stripping `?reset` from the URL only once deletion succeeds), and reads all three package files (`RESOURCE.MAP`, `RESOURCE.001`, and `SCRANTIC.SCR` for Johnny). If any file is missing or IDB read fails, it falls back to fetching all three files from `data/`.
+3. If fetching or parsing fails (or deletion is blocked/fails during `?reset`), the host presents the data-error recovery overlay so the user can drop or pick a `.zip`/`.ima` archive, extract all required files into IndexedDB atomically, and reload.
+4. Once loaded, `loadBrowserPresentationResources` creates the `ResourceProvider` (`createEntryResourceProvider`) and validates/decodes `INTRO.SCR` during resource loading; `runBrowserPresentation` then draws the intro screen onto the background and title canvases.
+5. Wait for a title click so `AudioContext` is constructed synchronously inside the user gesture (satisfying browser autoplay rules) and playback notification begins. Exception: in `?saver` mode, the first arrival skips the title click, starts playback immediately with a suspended `AudioContext`, and resumes audio on the first subsequent interaction; returning to the title screen always shows the interactive title and reuses the existing `AudioContext`.
+6. Each cycle asks the optional scene selector for an ADS resource, tag, and host presentation state, then calls `startProcess()` to construct a fresh `DgdsRuntime` on the host-owned software surface and connect it to the browser scheduler. When the selected ADS program completes, the host asks the selector for the next cycle (packages without a selector fall back to the manifest's activity ADS).
 
 The game data is not committed. The browser application includes an extractor that accepts a `.zip` or `.ima` file via drag-and-drop or file picker, parsing and decompressing the resources directly into IndexedDB on the client.
 

@@ -21,6 +21,7 @@ export interface UrlSyncWindowLike {
 }
 
 export interface UrlSyncService {
+    isResetRequested(): boolean;
     consumeResetParam(): boolean;
     isSaverRequested(): boolean;
     setSaverParam(enabled: boolean): void;
@@ -82,6 +83,12 @@ export function createUrlSyncService({
         } catch {
             // A sandboxed or locked-down page may refuse history mutation.
         }
+    };
+
+    const isResetRequested = (): boolean => {
+        if (destroyed || !win) return false;
+        const url = parseWindowUrl(win);
+        return Boolean(url?.searchParams.has(RESET_PARAM));
     };
 
     const consumeResetParam = (): boolean => {
@@ -162,6 +169,7 @@ export function createUrlSyncService({
     };
 
     return {
+        isResetRequested,
         consumeResetParam,
         isSaverRequested,
         setSaverParam,

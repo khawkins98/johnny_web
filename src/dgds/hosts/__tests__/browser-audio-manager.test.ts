@@ -190,4 +190,66 @@ describe('createAudioManager concurrent load safety', () => {
         expect(createdSources[1]!.connect).toHaveBeenCalledOnce();
         expect(createdSources[1]!.start).toHaveBeenCalledOnce();
     });
+
+    it('dispose() cancels in-flight decodes, ignores later loads, and closes only an owned AudioContext', async () => {
+        const pendingDecodes: Array<(decoded: AudioBuffer) => void> = [];
+        const injectedClose = vi.fn(async () => {});
+        const injectedContext: AudioContextLike = {
+            currentTime: 0,
+            state: 'running',
+            destination: {},
+            createGain: () => ({ gain: { setValueAtTime: vi.fn() }, connect: vi.fn() }),
+            createBiquadFilter: () => ({ type: 'allpass', connect: vi.fn() }),
+            createBufferSource: () => ({
+                buffer: null,
+                onended: null,
+                start: vi.fn(),
+                stop: vi.fn(),
+                connect: vi.fn(),
+            }),
+            decodeAudioData: (_data, onSuccess) => {
+                pendingDecodes.push(onSuccess);
+                return Promise.resolve({} as AudioBuffer);
+            },
+            close: injectedClose,
+        };
+
+        const injectedManager = createAudioManager({
+            sampleCatalog: { archive: 'SCRANTIC.SCR', sampleOffsets: [0] },
+            archiveBuffer: buildTwoSampleArchive(),
+            context: injectedContext,
+        });
+        const injectedSfx = injectedManager.getSoundFxSource();
+        const lateCb = vi.fn();
+        injectedSfx.load(0, lateCb);
+        await injectedManager.dispose?.();
+        expect(injectedClose).not.toHaveBeenCalled();
+
+        pendingDecodes[0]!({ duration: 1 } as AudioBuffer);
+        expect(lateCb).not.toHaveBeenCalled();
+        injectedSfx.load(0, lateCb);
+        expect(lateCb).not.toHaveBeenCalled();
+
+        // Owned context constructed via window.AudioContext MUST be closed once on dispose()
+        const ownedClose = vi.fn(async () => {});
+        class FakeOwnedAudioContext {
+            currentTime = 0;
+            state = 'running';
+            destination = {};
+            createGain = () => ({ gain: { setValueAtTime: vi.fn() }, connect: vi.fn() });
+            createBiquadFilter = () => ({ type: 'allpass', connect: vi.fn() });
+            close = ownedClose;
+        }
+        vi.stubGlobal('window', { AudioContext: FakeOwnedAudioContext });
+        try {
+            const ownedManager = createAudioManager({
+                sampleCatalog: { archive: 'SCRANTIC.SCR', sampleOffsets: [-1] },
+            });
+            await ownedManager.dispose?.();
+            await ownedManager.dispose?.();
+            expect(ownedClose).toHaveBeenCalledOnce();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

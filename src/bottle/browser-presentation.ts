@@ -30,7 +30,9 @@ import {
     type BrowserPresentationSettingsHandle,
 } from './browser-presentation-start.ts';
 import {
+    acquireMountSession,
     loadBrowserPresentationResources,
+    MountSupersededError,
     requireBrowserPresentationPackage,
     type titleArtworkBounds,
 } from './presentation-resources.ts';
@@ -83,6 +85,9 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
     game: GamePackageDefinition;
     mountTargets: BottleMountTargets;
     resetStorage?: boolean;
+    onResetStorageComplete?: () => void;
+    onStartReady?: (start: () => void) => void;
+    signal?: AbortSignal;
     storage?: BottleStorageAdapter | null;
     isSoundEnabled?: () => boolean;
     soundSettingKey?: string;
@@ -375,6 +380,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     game,
     mountTargets,
     resetStorage = false,
+    onResetStorageComplete,
+    onStartReady,
+    signal,
     storage,
     isSoundEnabled,
     soundSettingKey,
@@ -426,74 +434,100 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         initialStageHash,
     });
 
-    const mainCanvas = mountTargets.mainCanvas;
-    const mainContext = mainCanvas.getContext('2d')!;
-    mainContext.clearRect(0, 0, 640, 480);
-
-    const base = import.meta.env.BASE_URL;
-    const loaded = await loadBrowserPresentationResources({
-        game,
-        mountTargets,
-        resetStorage,
-        baseUrl: base,
-        onOverlayChange: notifyOverlay,
-    });
-    if (!loaded) return;
-
-    const { sndBuf, resourceProvider, introRes, title, titleBounds } = loaded;
-
-    // One faithful stream shared across the whole session (matches the binary's
-    // single generator). Opt-in: its pick() drives ADS RANDOM choices. We
-    // Expose pick() to DGDS as faithfulPick, and the typed raw source to Johnny's
-    // controller/walker. It is deliberately not state.random, so cosmetic and
-    // unconfirmed timer draws cannot perturb the authored stream.
-    let faithfulRandom: FaithfulRng | null = null;
-    let faithfulPick: FaithfulRng['pick'] | null = null;
-    if (faithfulRngEnabled()) {
-        try {
-            faithfulRandom = faithfulRandomFromArchive(new Uint8Array(sndBuf));
-            faithfulPick = faithfulRandom.pick;
-            configureStoryRandom(faithfulRandom);
-            browserLogger.log('[DGDS] Experimental faithful RNG enabled for confirmed authored choices');
-        } catch (err) {
-            faithfulRandom = null;
-            faithfulPick = null;
-            browserLogger.warn('[DGDS] Faithful RNG unavailable, using default random sources', err);
-        }
-    }
-
-    const presentationPolicy = createBrowserPresentationPolicy({ storage: resolvedStorage });
-    const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
-    const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
-
+    const mountSession = acquireMountSession(mountTargets, signal);
     let audioManager: BrowserAudioManager | null = null;
     let unsubscribePlayback: (() => void) | null = null;
-    const gestureAbort = new AbortController();
     let enhancedUI: { destroy: () => void } | null = null;
     let debugUI: DebugUIHandle | null = null;
     let sceneFlow: BrowserSceneFlowHandle | null = null;
     let settings: BrowserPresentationSettingsHandle | null = null;
-    const session = createBottleSessionController<StorySequenceSelection>({ stopRuntime: stopProcess });
-    const debugRuns = createDebugRunCoordinator({
-        sequenceTools: debugSequence,
-        stopRuntime: stopProcess,
-        stopAudio: () => audioManager?.stopAll?.(),
-    });
-    const sequenceTools: StorySequenceApi | null =
-        debugSequence && debugRuns
-            ? {
-                  ...debugSequence,
-                  startRun: (request) => debugRuns.request(request),
-                  keepVisit: () => debugRuns.keep(),
-                  status: () => debugRuns.status(),
-                  subscribeStatus: (listener) => debugRuns.subscribeStatus(listener),
-              }
-            : debugSequence;
-    const canvasEl = mountTargets.canvas;
-    const context = canvasEl.getContext('2d')!;
-    // Only the first arrival can skip the title screen; "Return to title" always shows it.
-    let autoStartPending = true;
+    let session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>> | null = null;
+    let debugRuns: ReturnType<typeof createDebugRunCoordinator> | null = null;
+    let playbackActive = false;
+
+    const onMountAbort = () => {
+        session?.stopRuntime('aborted');
+        if (playbackActive) {
+            playbackActive = false;
+            try {
+                notifyPlayback?.(false);
+            } catch (err) {
+                browserLogger.warn('[DGDS] Failed to notify playback stop on abort:', err);
+            }
+        }
+        audioManager?.stopAll?.();
+    };
+    mountSession.signal.addEventListener('abort', onMountAbort, { once: true });
+
     try {
+        if (mountSession.signal.aborted) {
+            if (mountSession.signal.reason instanceof MountSupersededError) return;
+            throw mountSession.signal.reason ?? new DOMException('Aborted', 'AbortError');
+        }
+
+        const mainCanvas = mountTargets.mainCanvas;
+        const mainContext = mainCanvas.getContext('2d')!;
+        mainContext.clearRect(0, 0, 640, 480);
+
+        const base = import.meta.env.BASE_URL;
+        const loaded = await loadBrowserPresentationResources({
+            game,
+            mountTargets,
+            resetStorage,
+            baseUrl: base,
+            onOverlayChange: notifyOverlay,
+            onResetStorageComplete,
+            mountSession,
+        });
+        if (!loaded || !mountSession.isOwner()) return;
+
+        const { sndBuf, resourceProvider, introRes, title, titleBounds } = loaded;
+
+        // One faithful stream shared across the whole session (matches the binary's
+        // single generator). Opt-in: its pick() drives ADS RANDOM choices. We
+        // Expose pick() to DGDS as faithfulPick, and the typed raw source to Johnny's
+        // controller/walker. It is deliberately not state.random, so cosmetic and
+        // unconfirmed timer draws cannot perturb the authored stream.
+        let faithfulRandom: FaithfulRng | null = null;
+        let faithfulPick: FaithfulRng['pick'] | null = null;
+        if (faithfulRngEnabled()) {
+            try {
+                faithfulRandom = faithfulRandomFromArchive(new Uint8Array(sndBuf));
+                faithfulPick = faithfulRandom.pick;
+                configureStoryRandom(faithfulRandom);
+                browserLogger.log('[DGDS] Experimental faithful RNG enabled for confirmed authored choices');
+            } catch (err) {
+                faithfulRandom = null;
+                faithfulPick = null;
+                browserLogger.warn('[DGDS] Faithful RNG unavailable, using default random sources', err);
+            }
+        }
+
+        const presentationPolicy = createBrowserPresentationPolicy({ storage: resolvedStorage });
+        const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
+        const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
+
+        session = createBottleSessionController<StorySequenceSelection>({ stopRuntime: stopProcess });
+        debugRuns = createDebugRunCoordinator({
+            sequenceTools: debugSequence,
+            stopRuntime: stopProcess,
+            stopAudio: () => audioManager?.stopAll?.(),
+        });
+        const sequenceTools: StorySequenceApi | null =
+            debugSequence && debugRuns
+                ? {
+                      ...debugSequence,
+                      startRun: (request) => debugRuns!.request(request),
+                      keepVisit: () => debugRuns!.keep(),
+                      status: () => debugRuns!.status(),
+                      subscribeStatus: (listener) => debugRuns!.subscribeStatus(listener),
+                  }
+                : debugSequence;
+        const canvasEl = mountTargets.canvas;
+        const context = canvasEl.getContext('2d')!;
+        // Only the first arrival can skip the title screen; "Return to title" always shows it.
+        let autoStartPending = true;
+
         unsubscribePlayback = browserPlayback.subscribe(({ paused }) => {
             void Promise.resolve(audioManager?.setPaused?.(paused)).catch(() => {});
         });
@@ -532,7 +566,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             ...(debugUI ? { onOpenDebugPanel: () => debugUI?.open() } : {}),
         });
 
-        while (true) {
+        while (mountSession.isOwner()) {
             context.clearRect(0, 0, 640, 480);
             mainContext.clearRect(0, 0, 640, 480);
             drawScreen(introRes, mainContext);
@@ -550,13 +584,17 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 soundSettingKey,
                 onOverlayChange: notifyOverlay,
                 onPlaybackChange: notifyPlayback,
+                onStartReady,
                 archiveBuffer: sndBuf,
                 baseUrl: base,
                 autoStart: autoStartPending && Boolean(autoStart()),
-                signal: gestureAbort.signal,
+                signal: mountSession.signal,
             });
             autoStartPending = false;
             audioManager = start.audioManager;
+            playbackActive = true;
+            if (!mountSession.isOwner()) break;
+
             enhancedUI = setupEnhancedUI({
                 settings,
                 sequenceTools,
@@ -597,18 +635,46 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 });
                 outcome = cycle.outcome;
                 sharedRaster = cycle.sharedRaster;
-            } while (outcome?.reason === 'completed' || outcome?.reason === 'script_override');
+            } while (
+                mountSession.isOwner() &&
+                (outcome?.reason === 'completed' || outcome?.reason === 'script_override')
+            );
 
             enhancedUI?.destroy();
             enhancedUI = null;
-            notifyPlayback?.(false);
+            audioManager?.stopAll?.();
+            if (playbackActive) {
+                playbackActive = false;
+                notifyPlayback?.(false);
+            }
         }
+    } catch (err) {
+        if (err instanceof MountSupersededError || mountSession.signal.reason instanceof MountSupersededError) {
+            return;
+        }
+        throw err;
     } finally {
+        mountSession.signal.removeEventListener('abort', onMountAbort);
         unsubscribePlayback?.();
         unsubscribePlayback = null;
-        gestureAbort.abort();
+        if (!mountSession.signal.aborted) {
+            mountSession.controller.abort();
+        }
+        session?.stopRuntime('teardown');
+        session?.destroy();
         enhancedUI?.destroy();
         enhancedUI = null;
+        if (playbackActive) {
+            playbackActive = false;
+            try {
+                notifyPlayback?.(false);
+            } catch (err) {
+                browserLogger.warn('[DGDS] Failed to notify playback stop on teardown:', err);
+            }
+        }
+        audioManager?.stopAll?.();
+        void Promise.resolve(audioManager?.dispose?.()).catch(() => {});
+        audioManager = null;
         settings?.destroy?.();
         settings = null;
         debugUI?.destroy();
@@ -616,5 +682,6 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         sceneFlow?.destroy?.();
         sceneFlow = null;
         debugRuns?.destroy();
+        mountSession.release();
     }
 };

@@ -30,11 +30,17 @@ export class ZipHashMismatchError extends Error {
     }
 }
 
-/** Copy any buffer view into a standalone ArrayBuffer so pooled Node Buffers never leak extra bytes. */
+/** Copy any buffer view or cross-realm ArrayBuffer into a standalone ArrayBuffer so pooled Node Buffers never leak extra bytes. */
 export const toArrayBuffer = (input: ArrayBuffer | ArrayBufferView): ArrayBuffer => {
+    if (ArrayBuffer.isView(input)) {
+        const view = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+        return view.slice().buffer;
+    }
     if (input instanceof ArrayBuffer) return input;
-    const view = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-    return view.slice().buffer;
+    if (Object.prototype.toString.call(input) === '[object ArrayBuffer]') {
+        return new Uint8Array(input).slice().buffer;
+    }
+    throw new TypeError('Expected an ArrayBuffer or ArrayBufferView');
 };
 
 export const sha256Hex = async (buffer: ArrayBuffer | ArrayBufferView): Promise<string> => {
@@ -50,9 +56,11 @@ interface Fat12Layout {
     rootEntries: number;
     sectorsPerFat: number;
     fatOffset: number;
+    fatEnd: number;
     rootDirOffset: number;
     dataOffset: number;
     clusterSize: number;
+    maxCluster: number;
 }
 
 const DEFAULT_BYTES_PER_SECTOR = 512;
@@ -101,10 +109,16 @@ const parseFat12Layout = (ima: Uint8Array): Fat12Layout => {
     const sectorsPerFat = validBpb ? bpbSectorsPerFat : DEFAULT_SECTORS_PER_FAT;
 
     const fatOffset = reservedSectors * bytesPerSector;
+    const fatEnd = fatOffset + sectorsPerFat * bytesPerSector;
     const rootDirOffset = fatOffset + numFats * sectorsPerFat * bytesPerSector;
     const rootDirSectors = Math.ceil((rootEntries * DIR_ENTRY_SIZE) / bytesPerSector);
     const dataOffset = rootDirOffset + rootDirSectors * bytesPerSector;
     const clusterSize = bytesPerSector * sectorsPerCluster;
+    const effectiveFatBytes = Math.max(0, Math.min(fatEnd, ima.length) - fatOffset);
+    const maxFatCluster = Math.floor((effectiveFatBytes * 2) / 3) - 1;
+    const dataClusterCount = ima.length > dataOffset ? Math.floor((ima.length - dataOffset) / clusterSize) : 0;
+    const maxDataCluster = dataClusterCount > 0 ? 1 + dataClusterCount : 1;
+    const maxCluster = Math.min(0xfef, maxDataCluster, maxFatCluster);
 
     return {
         bytesPerSector,
@@ -114,15 +128,18 @@ const parseFat12Layout = (ima: Uint8Array): Fat12Layout => {
         rootEntries,
         sectorsPerFat,
         fatOffset,
+        fatEnd,
         rootDirOffset,
         dataOffset,
         clusterSize,
+        maxCluster,
     };
 };
 
-const readFat12Entry = (ima: Uint8Array, fatOffset: number, cluster: number): number => {
+const readFat12Entry = (ima: Uint8Array, fatOffset: number, fatEnd: number, cluster: number): number => {
     const entryByte = fatOffset + Math.floor((cluster * 3) / 2);
-    if (entryByte + 1 >= ima.length) {
+    const fatLimit = Math.min(fatEnd, ima.length);
+    if (entryByte < fatOffset || entryByte + 1 >= fatLimit) {
         throw new Error(`FAT12 table out of bounds reading cluster ${cluster}`);
     }
     const word = readUint16LE(ima, entryByte);
@@ -137,11 +154,19 @@ const readClusterChain = (
     name: string,
 ): Uint8Array => {
     if (fileSize === 0) return new Uint8Array(0);
+    if (
+        layout.fatEnd > layout.rootDirOffset ||
+        layout.fatEnd > ima.length ||
+        layout.rootDirOffset > layout.dataOffset ||
+        layout.dataOffset > ima.length
+    ) {
+        throw new Error(`Invalid FAT12 layout bounds for ${name}`);
+    }
     const maxPayloadBytes = Math.max(0, ima.length - layout.dataOffset);
     if (fileSize < 0 || fileSize > maxPayloadBytes) {
         throw new Error(`FAT12 file size ${fileSize} exceeds image data capacity (${maxPayloadBytes}) for ${name}`);
     }
-    if (startCluster < 2) {
+    if (startCluster < 2 || startCluster > layout.maxCluster) {
         throw new Error(`Invalid FAT12 start cluster ${startCluster} for ${name}`);
     }
 
@@ -167,12 +192,15 @@ const readClusterChain = (
 
         if (written >= fileSize) break;
 
-        const next = readFat12Entry(ima, layout.fatOffset, cluster);
+        const next = readFat12Entry(ima, layout.fatOffset, layout.fatEnd, cluster);
         if (next >= 0xff8) {
             throw new Error(`FAT12 cluster chain ended prematurely for ${name} (${written}/${fileSize} bytes)`);
         }
         if (next === 0x000 || next === 0xff7 || (next >= 0xff0 && next <= 0xff6) || next < 2) {
             throw new Error(`Invalid FAT12 cluster link 0x${next.toString(16)} for ${name}`);
+        }
+        if (next > layout.maxCluster) {
+            throw new Error(`FAT12 cluster ${next} out of bounds for ${name}`);
         }
         cluster = next;
     }
@@ -186,6 +214,14 @@ export const extractFromFat12 = (
 ): Record<string, Uint8Array> => {
     const ima = new Uint8Array(toArrayBuffer(imaInput));
     const layout = parseFat12Layout(ima);
+    if (
+        layout.fatEnd > layout.rootDirOffset ||
+        layout.fatEnd > ima.length ||
+        layout.rootDirOffset > layout.dataOffset ||
+        layout.dataOffset > ima.length
+    ) {
+        throw new Error('Invalid FAT12 layout bounds: truncated or corrupt floppy image');
+    }
     const wanted = wantedNames ? new Set(wantedNames.map((n) => n.toUpperCase())) : null;
     const files: Record<string, Uint8Array> = {};
 

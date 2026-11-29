@@ -318,4 +318,72 @@ describe('PreferencesStore', () => {
         expect(store.remove('jc-sound')).toBe(true);
         expect(store.get('jc-sound')).toBe('on');
     });
+
+    it('leaves store value and listeners untouched when fallbackInMemory is false and backing write fails or is absent', () => {
+        let shouldThrow = true;
+        const backing = createMemoryStorage();
+        const store = createPreferencesStore({
+            storage: {
+                getItem: (key) => backing.getItem(key),
+                setItem: (key, value) => {
+                    if (shouldThrow) throw new Error('quota exceeded');
+                    backing.setItem(key, value);
+                },
+                removeItem: (key) => backing.removeItem(key),
+            },
+        });
+        const listener = vi.fn();
+        store.subscribe('jc-crt-presets-v1', listener);
+
+        expect(
+            store.set(
+                'jc-crt-presets-v1',
+                [
+                    {
+                        name: 'Evening',
+                        settings: {
+                            blur: 0,
+                            bleed: 0,
+                            bloom: 0,
+                            scanlines: 0,
+                            curvature: 0,
+                            vignette: 0,
+                            bypass: false,
+                        },
+                    },
+                ],
+                { fallbackInMemory: false },
+            ),
+        ).toBe(false);
+        expect(store.get('jc-crt-presets-v1')).toEqual([]);
+        expect(listener).not.toHaveBeenCalled();
+
+        shouldThrow = false;
+        expect(
+            store.set(
+                'jc-crt-presets-v1',
+                [
+                    {
+                        name: 'Evening',
+                        settings: {
+                            blur: 0,
+                            bleed: 0,
+                            bloom: 0,
+                            scanlines: 0,
+                            curvature: 0,
+                            vignette: 0,
+                            bypass: false,
+                        },
+                    },
+                ],
+                { fallbackInMemory: false },
+            ),
+        ).toBe(true);
+        expect(store.get('jc-crt-presets-v1').map((p) => p.name)).toEqual(['Evening']);
+        expect(listener).toHaveBeenCalledOnce();
+
+        const nullStore = createPreferencesStore({ storage: null });
+        expect(nullStore.set('jc-crt-presets-v1', [], { fallbackInMemory: false })).toBe(false);
+        expect(nullStore.get('jc-crt-presets-v1')).toEqual([]);
+    });
 });

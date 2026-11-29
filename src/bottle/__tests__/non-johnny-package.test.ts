@@ -84,7 +84,7 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
 
 import { runBrowserPresentation } from '../browser-presentation.ts';
 import { setupDebugUI } from '../debug-ui.ts';
-import { IdbResetBlockedError } from '../idb.ts';
+import { IdbResetBlockedError, IdbResetFailedError } from '../idb.ts';
 
 const spaceQuestMini = defineGamePackage({
     id: 'space-quest-mini',
@@ -672,6 +672,33 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
         expect(document.getElementById('sq-detail')!.textContent).toContain('blocked by another open tab');
         expect(mocks.loadFiles).not.toHaveBeenCalled();
+    });
+
+    it('surfaces retryable data-error guidance and skips reading old files or consuming reset when deletion fails', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const onResetStorageComplete = vi.fn();
+        mocks.getDB.mockRejectedValueOnce(new IdbResetFailedError(new DOMException('I/O failure', 'UnknownError')));
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                resetStorage: true,
+                onResetStorageComplete,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).resolves.toBeUndefined();
+
+        expect(overlays).toEqual(['data-error']);
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
+        expect(document.getElementById('sq-detail')!.textContent).toContain(
+            'Could not clear saved game data from IndexedDB',
+        );
+        expect(mocks.loadFiles).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(onResetStorageComplete).not.toHaveBeenCalled();
     });
 
     it('dismisses a stale data-error overlay and its window drop listeners when a subsequent mount succeeds', async () => {

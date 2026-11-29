@@ -6,10 +6,11 @@ import type * as IdbModule from '../idb.ts';
 
 const mocks = vi.hoisted(() => ({
     audioManagers: [] as Array<{
-        context: { state: string; resume: ReturnType<typeof vi.fn> };
+        context: { state: string; resume: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> };
         setEnabled: ReturnType<typeof vi.fn>;
         setPaused: ReturnType<typeof vi.fn>;
         stopAll: ReturnType<typeof vi.fn>;
+        dispose: ReturnType<typeof vi.fn>;
     }>,
     createAudioManager: vi.fn(),
     loadResources: vi.fn(),
@@ -77,10 +78,11 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         mocks.audioManagers.length = 0;
         mocks.createAudioManager.mockImplementation(() => {
             const am = {
-                context: { state: 'suspended', resume: vi.fn(async () => {}) },
+                context: { state: 'suspended', resume: vi.fn(async () => {}), close: vi.fn(async () => {}) },
                 setEnabled: vi.fn(),
                 setPaused: vi.fn(),
                 stopAll: vi.fn(),
+                dispose: vi.fn(async () => {}),
             };
             mocks.audioManagers.push(am);
             return am;
@@ -112,35 +114,46 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         document.body.innerHTML = '';
     });
 
-    it('unsubscribes browserPlayback and aborts window gesture listeners on sequential teardown', async () => {
+    it('unsubscribes browserPlayback, stops and disposes audio, balances playback state, and aborts gesture listeners on throwing exits', async () => {
         const subscribeSpy = vi.spyOn(browserPlayback, 'subscribe');
         const mountTargets = {
             mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
             canvas: document.getElementById('fg') as HTMLCanvasElement,
         };
+        const playbackStates: boolean[] = [];
 
-        // Run #1 exits via runtime termination while autoStart leaves suspended AudioContext unresumed
+        // Run #1 exits via throwing setupEnhancedUI before startProcess even starts
         await expect(
             runBrowserPresentation({
                 game: testGame,
                 mountTargets,
                 setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                setupEnhancedUI: () => {
+                    throw new Error('enhanced UI failed');
+                },
+                onPlaybackChange: (playing) => playbackStates.push(playing),
                 autoStart: () => true,
             }),
-        ).rejects.toThrow('session terminated');
+        ).rejects.toThrow('enhanced UI failed');
 
-        // Run #2 runs sequentially and tears down
+        // Run #2 runs sequentially, throws inside startProcess, and tears down
         await expect(
             runBrowserPresentation({
                 game: testGame,
                 mountTargets,
                 setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                onPlaybackChange: (playing) => playbackStates.push(playing),
                 autoStart: () => true,
             }),
         ).rejects.toThrow('session terminated');
 
+        expect(playbackStates).toEqual([true, false, true, false]);
         expect(subscribeSpy).toHaveBeenCalledTimes(2);
         expect(mocks.audioManagers).toHaveLength(2);
+        expect(mocks.audioManagers[0]!.stopAll).toHaveBeenCalled();
+        expect(mocks.audioManagers[0]!.dispose).toHaveBeenCalledOnce();
+        expect(mocks.audioManagers[1]!.stopAll).toHaveBeenCalled();
+        expect(mocks.audioManagers[1]!.dispose).toHaveBeenCalledOnce();
         mocks.audioManagers[0]!.setPaused.mockClear();
         mocks.audioManagers[1]!.setPaused.mockClear();
 
@@ -155,5 +168,62 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         window.dispatchEvent(new Event('keydown'));
         expect(mocks.audioManagers[0]!.context.resume).not.toHaveBeenCalled();
         expect(mocks.audioManagers[1]!.context.resume).not.toHaveBeenCalled();
+    });
+
+    it('reuses AudioManager across ordinary return to title, rejects buttonless second title wait, and supports onStartReady', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const settingsDestroy = vi.fn();
+
+        // 1. Autostart-only mount without onStartReady: Run 1 plays, returns to title, then second interactive wait rejects cleanly
+        mocks.startProcess.mockImplementationOnce(
+            ({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+                onComplete({ reason: 'stopped' });
+            },
+        );
+        await expect(
+            runBrowserPresentation({
+                game: testGame,
+                mountTargets,
+                setupSettingsUI: () => ({ open: vi.fn(), destroy: settingsDestroy }),
+                autoStart: () => true,
+            }),
+        ).rejects.toThrow(/requires mountTargets\.startPlayButton/i);
+        expect(mocks.audioManagers).toHaveLength(1);
+        expect(mocks.audioManagers[0]!.stopAll).toHaveBeenCalled();
+        expect(mocks.audioManagers[0]!.dispose).toHaveBeenCalledOnce();
+        expect(settingsDestroy).toHaveBeenCalledOnce();
+
+        // 2. Autostart-only mount WITH onStartReady: second title visit invokes onStartReady(start) and reuses existing AudioManager
+        let titleStarts = 0;
+        let processCalls = 0;
+        mocks.startProcess.mockImplementation(({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+            processCalls += 1;
+            if (processCalls === 1) {
+                onComplete({ reason: 'stopped' });
+            } else {
+                throw new Error('second run complete');
+            }
+        });
+        await expect(
+            runBrowserPresentation({
+                game: testGame,
+                mountTargets,
+                setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                autoStart: () => true,
+                onStartReady: (start) => {
+                    titleStarts += 1;
+                    expect(mocks.audioManagers[1]!.dispose).not.toHaveBeenCalled();
+                    expect(mocks.audioManagers[1]!.stopAll).toHaveBeenCalled();
+                    start();
+                },
+            }),
+        ).rejects.toThrow('second run complete');
+        expect(titleStarts).toBe(1);
+        expect(processCalls).toBe(2);
+        expect(mocks.audioManagers).toHaveLength(2);
+        expect(mocks.audioManagers[1]!.dispose).toHaveBeenCalledOnce();
     });
 });

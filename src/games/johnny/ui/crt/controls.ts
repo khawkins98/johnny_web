@@ -233,11 +233,11 @@ export function setupCrtControls(
         const next = [...custom];
         if (index < 0) next.push(entry);
         else next[index] = entry;
-        if (!prefs.set('jc-crt-presets-v1', next)) {
+        if (!prefs.set('jc-crt-presets-v1', next, { fallbackInMemory: false })) {
             status.textContent = 'Browser storage is unavailable; preset was not saved.';
             return;
         }
-        custom = next;
+        custom = prefs.get('jc-crt-presets-v1');
         refresh(String(index < 0 ? custom.length - 1 : index));
         status.textContent = index < 0 ? 'Preset saved in this browser.' : 'Preset updated in this browser.';
     };
@@ -247,11 +247,11 @@ export function setupCrtControls(
     remove.onclick = () => {
         if (select.value === '') return;
         const next = custom.filter((_, i) => i !== Number(select.value));
-        if (!prefs.set('jc-crt-presets-v1', next)) {
-            status.textContent = 'Browser storage is unavailable.';
+        if (!prefs.set('jc-crt-presets-v1', next, { fallbackInMemory: false })) {
+            status.textContent = 'Browser storage is unavailable; preset was not deleted.';
             return;
         }
-        custom = next;
+        custom = prefs.get('jc-crt-presets-v1');
         refresh();
         status.textContent = 'Preset deleted.';
     };

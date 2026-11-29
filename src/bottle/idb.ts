@@ -8,12 +8,35 @@ interface IdbOptions {
 const DEFAULT_DB_NAME = 'BottleDGDS';
 const dbPromises = new Map<string, Promise<IDBDatabase>>();
 
-export class IdbResetBlockedError extends Error {
+export class IdbResetError extends Error {
+    constructor(message: string, options?: ErrorOptions) {
+        super(message, options);
+        this.name = 'IdbResetError';
+    }
+}
+
+export class IdbResetBlockedError extends IdbResetError {
     constructor(
         message = 'IndexedDB reset is blocked by another open tab. Close other tabs and reload to finish resetting.',
     ) {
         super(message);
         this.name = 'IdbResetBlockedError';
+    }
+}
+
+export class IdbResetFailedError extends IdbResetError {
+    constructor(cause?: unknown) {
+        const detail =
+            cause instanceof Error && cause.message
+                ? ` (${cause.message})`
+                : typeof cause === 'string' && cause
+                  ? ` (${cause})`
+                  : '';
+        super(
+            `Could not clear saved game data from IndexedDB${detail}. Reload the page to retry resetting.`,
+            cause !== undefined ? { cause } : undefined,
+        );
+        this.name = 'IdbResetFailedError';
     }
 }
 
@@ -54,20 +77,31 @@ const normalizeLoadedBuffer = (raw: unknown): ArrayBuffer | undefined => {
 
 const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
-const deleteDatabase = (dbName: string): Promise<{ blocked: boolean }> =>
-    new Promise<{ blocked: boolean }>((resolve) => {
-        const req = indexedDB.deleteDatabase(dbName);
+const deleteDatabase = (dbName: string): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+        let req: IDBOpenDBRequest;
+        try {
+            req = indexedDB.deleteDatabase(dbName);
+        } catch (err) {
+            browserLogger.warn('IndexedDB delete failed:', err);
+            reject(new IdbResetFailedError(err));
+            return;
+        }
         let settled = false;
-        const finish = (blocked: boolean) => {
+        const finish = (err?: unknown) => {
             if (settled) return;
             settled = true;
-            resolve({ blocked });
+            if (err !== undefined) reject(err);
+            else resolve();
         };
-        req.onsuccess = () => finish(false);
-        req.onerror = () => finish(false); // Ignore non-blocking delete errors
+        req.onsuccess = () => finish();
+        req.onerror = () => {
+            browserLogger.warn('IndexedDB delete failed:', req.error);
+            finish(new IdbResetFailedError(req.error ?? undefined));
+        };
         req.onblocked = () => {
             browserLogger.warn('IndexedDB delete is blocked by another tab');
-            finish(true);
+            finish(new IdbResetBlockedError());
         };
     });
 
@@ -123,10 +157,7 @@ export const getDB = ({ reset = false, dbName = DEFAULT_DB_NAME }: IdbOptions = 
                     // Ignore failed previous open before deleting database.
                 }
             }
-            const { blocked } = await deleteDatabase(dbName);
-            if (blocked) {
-                throw new IdbResetBlockedError();
-            }
+            await deleteDatabase(dbName);
             return openDatabase(dbName);
         })();
         dbPromises.set(dbName, next);

@@ -91,6 +91,7 @@ export interface BottleMountTargets {
     readonly titleShell?: BottleTitleShell | null;
     readonly onOverlayChange?: (overlay: BottleOverlayKind) => void;
     readonly onPlaybackChange?: (playing: boolean) => void;
+    readonly onStartReady?: (start: () => void) => void;
     readonly onStageHashChange?: (hash: string) => void;
     readonly initialStageHash?: string;
     readonly storage?: BottleStorageAdapter | null;

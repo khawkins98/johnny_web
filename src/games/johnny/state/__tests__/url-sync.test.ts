@@ -59,7 +59,10 @@ describe('UrlSyncService', () => {
         const mock = createMockWindow('https://example.org/app/?faithfulRng=on&reset=1&saver#stage=FISHING.ADS:3');
         const service = createUrlSyncService({ win: mock.win });
 
+        expect(service.isResetRequested()).toBe(true);
+        expect(mock.replaceCalls).toHaveLength(0);
         expect(service.consumeResetParam()).toBe(true);
+        expect(service.isResetRequested()).toBe(false);
         expect(mock.replaceCalls).toEqual([
             {
                 data: { keep: true },
@@ -241,11 +244,12 @@ describe('UrlSyncService', () => {
         expect(heard).toEqual(['#stage=NEW.ADS:1']);
     });
 
-    it('treats consumeResetParam, setSaverParam, and setStageHash as no-ops after destroy()', () => {
+    it('treats isResetRequested, consumeResetParam, setSaverParam, and setStageHash as no-ops after destroy()', () => {
         const mock = createMockWindow('https://example.org/app/?reset=1&saver=1#stage=ACTIVITY.ADS:1');
         const service = createUrlSyncService({ win: mock.win });
         service.destroy();
 
+        expect(service.isResetRequested()).toBe(false);
         expect(service.consumeResetParam()).toBe(false);
         service.setSaverParam(false);
         service.setStageHash('#stage=FISHING.ADS:2');

@@ -1,22 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { ESLint } from 'eslint';
-import { readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { fileURLToPath } from 'node:url';
 import { CANONICAL_FILES, OVERRIDE_MODULES } from '../overrides-index.ts';
 
 const scriptingDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = path.resolve(scriptingDir, '../../..');
+const dgdsRoot = path.resolve(scriptingDir, '..');
+const repoRoot = path.resolve(dgdsRoot, '../..');
+
+const BARE_NODE_BUILTINS = [...new Set(builtinModules.map((m) => m.replace(/^node:/, '')))];
+const NODE_BUILTINS = new Set(BARE_NODE_BUILTINS.flatMap((m) => [m, `node:${m}`]));
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const overrideModulePattern = new RegExp(`(^|/)(${OVERRIDE_MODULES.map(escapeRegExp).join('|')})$`);
-const isBoundaryImport = (specifier: string) =>
+const isPureDgdsForbiddenImport = (specifier: string) =>
     /(^|\/)hosts\//.test(specifier) ||
     /(^|\/)bottle\//.test(specifier) ||
     /(^|\/)games\//.test(specifier) ||
     /^node:/.test(specifier) ||
-    overrideModulePattern.test(specifier);
+    NODE_BUILTINS.has(specifier);
+const isBoundaryImport = (specifier: string) =>
+    isPureDgdsForbiddenImport(specifier) || overrideModulePattern.test(specifier);
+
+const listPureDgdsFiles = (dir: string, prefix = ''): string[] => {
+    const files: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+            if (entry.name === 'hosts' || entry.name === '__tests__') continue;
+            files.push(...listPureDgdsFiles(path.join(dir, entry.name), rel));
+        } else if (/\.(ts|mjs)$/.test(entry.name) && !/\.test\.(ts|mjs)$/.test(entry.name)) {
+            files.push(rel);
+        }
+    }
+    return files.sort();
+};
 
 const ALLOWED_LEAKS = new Set<string>([]);
 
@@ -69,11 +90,27 @@ describe('canonical execution-path import boundary', () => {
         });
     }
 
-    it('detects side-effect imports, re-exports, dynamic imports, and require() to restricted targets', () => {
+    it('scans every production file in pure src/dgds/ and finds zero platform/host/bottle/game/Node imports', () => {
+        const pureFiles = listPureDgdsFiles(dgdsRoot);
+        expect(pureFiles.length).toBeGreaterThan(20);
+        const violations: string[] = [];
+        for (const rel of pureFiles) {
+            const source = readFileSync(path.join(dgdsRoot, rel), 'utf8');
+            for (const specifier of collectModuleSpecifiers(source)) {
+                if (isPureDgdsForbiddenImport(specifier)) {
+                    violations.push(`${rel} -> ${specifier}`);
+                }
+            }
+        }
+        expect(violations).toEqual([]);
+    });
+
+    it('detects side-effect imports, re-exports, dynamic imports, bare Node built-ins, and require() to restricted targets', () => {
         const probe = `
             import './timing.ts';
             import '../hosts/browser-logger.ts';
-            export { x } from '../../games/johnny/manifest.ts';
+            import assert from 'assert';
+            export { x } from '../../games/other-title/manifest.ts';
             const load = () => import('./timing-compatibility.ts');
             const req = require('../../../bottle/idb.ts');
             import('node:fs');
@@ -81,36 +118,47 @@ describe('canonical execution-path import boundary', () => {
         const flagged = collectModuleSpecifiers(probe).filter(isBoundaryImport);
         expect(flagged).toEqual([
             '../hosts/browser-logger.ts',
-            '../../games/johnny/manifest.ts',
+            'assert',
+            '../../games/other-title/manifest.ts',
             './timing-compatibility.ts',
             '../../../bottle/idb.ts',
             'node:fs',
         ]);
     });
 
-    it('ESLint pure dgds rules reject globalThis DOM access and Node built-ins while allowing pure TS', async () => {
+    it('ESLint pure dgds and layer rules reject DOM APIs, static/dynamic Node built-ins, and arbitrary games/* imports while allowing pure TS', async () => {
         const eslint = new ESLint({ cwd: repoRoot });
-        const target = path.join(repoRoot, 'src/dgds/compression/boundary-probe.ts');
+        const pureTarget = path.join(repoRoot, 'src/dgds/compression/boundary-probe.ts');
+        const bottleTarget = path.join(repoRoot, 'src/bottle/boundary-probe.ts');
+        const errorRules = async (code: string, filePath = pureTarget) => {
+            const [res] = await eslint.lintText(code, { filePath });
+            return res!.messages.filter((m) => m.severity === 2).map((m) => m.ruleId);
+        };
 
-        const [badGlobals] = await eslint.lintText('export const f = () => globalThis.document ?? window;\n', {
-            filePath: target,
-        });
-        expect(badGlobals!.messages.filter((m) => m.severity === 2).map((m) => m.ruleId)).toEqual([
-            'no-restricted-globals',
-            'no-restricted-globals',
-        ]);
+        expect(
+            await errorRules(
+                'export const f = () => globalThis.document ?? window ?? requestAnimationFrame(() => {});\n',
+            ),
+        ).toEqual(['no-restricted-globals', 'no-restricted-globals', 'no-restricted-globals']);
 
-        const [badNodeImports] = await eslint.lintText(
-            "import { readFileSync } from 'node:fs';\nimport path from 'path';\nexport const p = [readFileSync, path];\n",
-            { filePath: target },
-        );
-        expect(badNodeImports!.messages.filter((m) => m.severity === 2).map((m) => m.ruleId)).toEqual([
+        expect(
+            await errorRules(
+                "import assert from 'assert';\nimport { readFileSync } from 'node:fs';\nexport const p = [assert, readFileSync];\n",
+            ),
+        ).toEqual(['no-restricted-imports', 'no-restricted-imports']);
+
+        expect(await errorRules("export const load = () => import('node:fs');\n")).toEqual(['no-restricted-syntax']);
+        expect(await errorRules("export const load = () => import('assert');\n")).toEqual(['no-restricted-syntax']);
+        expect(await errorRules('export const load = () => import(`node:fs`);\n')).toEqual(['no-restricted-syntax']);
+        expect(await errorRules("export { x } from '../../games/other-title/manifest.ts';\n")).toEqual([
             'no-restricted-imports',
+        ]);
+        expect(await errorRules("export { x } from '../games/other-title/manifest.ts';\n", bottleTarget)).toEqual([
             'no-restricted-imports',
         ]);
 
         const [clean] = await eslint.lintText('export const add = (a: number, b: number): number => a + b;\n', {
-            filePath: target,
+            filePath: pureTarget,
         });
         expect(clean!.messages).toEqual([]);
     });

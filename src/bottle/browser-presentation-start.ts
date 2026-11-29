@@ -23,6 +23,7 @@ interface WaitForStartOptions {
     soundSettingKey?: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
     onPlaybackChange?: (playing: boolean) => void;
+    onStartReady?: (start: () => void) => void;
     archiveBuffer?: ArrayBuffer | null;
     baseUrl?: string;
     autoStart?: boolean;
@@ -91,6 +92,7 @@ export function waitForStart({
     soundSettingKey,
     onOverlayChange,
     onPlaybackChange,
+    onStartReady,
     archiveBuffer,
     baseUrl,
     autoStart = false,
@@ -156,6 +158,9 @@ export function waitForStart({
         ) => {
             stopGestureResume?.();
             audioManager?.stopAll?.();
+            if (audioManager && audioManager !== existingAudioManager) {
+                void Promise.resolve(audioManager.dispose?.()).catch(() => {});
+            }
             if (!playbackPublished) return;
             try {
                 notifyPlayback?.(false);
@@ -204,6 +209,17 @@ export function waitForStart({
         const helpBtn = mountTargets?.startHelpButton ?? null;
         const help = mountTargets?.startHelp ?? null;
         const settingsBtn = mountTargets?.startSettingsButton ?? null;
+        const startReady = onStartReady ?? mountTargets?.onStartReady ?? null;
+
+        if (!playBtn && !pictureBtn && !startReady) {
+            settled = true;
+            reject(
+                new TypeError(
+                    'Bottle interactive start requires mountTargets.startPlayButton, mountTargets.startPictureButton, or onStartReady',
+                ),
+            );
+            return;
+        }
 
         const startAbort = new AbortController();
         const onAbort = () => {
@@ -242,6 +258,7 @@ export function waitForStart({
         helpBtn?.addEventListener('click', toggleHelp, { signal: startAbort.signal });
 
         const start = () => {
+            if (settled || startAbort.signal.aborted || signal?.aborted) return;
             startAbort.abort();
             let audioManager: BrowserAudioManager | null = null;
             let playbackPublished = false;
@@ -276,6 +293,25 @@ export function waitForStart({
         };
         playBtn?.addEventListener('click', start, { signal: startAbort.signal });
         pictureBtn?.addEventListener('click', start, { signal: startAbort.signal });
+        if (startReady) {
+            try {
+                startReady(start);
+            } catch (err) {
+                startAbort.abort();
+                overlay?.classList.remove('visible');
+                signal?.removeEventListener('abort', onAbort);
+                if (!settled) {
+                    settled = true;
+                    reject(err);
+                }
+                return;
+            }
+            if (rejectIfAborted()) {
+                startAbort.abort();
+                overlay?.classList.remove('visible');
+                return;
+            }
+        }
     });
 }
 

@@ -4,6 +4,7 @@ import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts
 import { showDataError, clearDataErrorListeners } from '../data-error-overlay.ts';
 import * as extractorModule from '../extractor.ts';
 import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
+import { loadBrowserPresentationResources } from '../presentation-resources.ts';
 
 interface MockAudioManager {
     context: {
@@ -907,6 +908,289 @@ describe('starting playback', () => {
             await expect(startPromise).rejects.toThrow('Aborted on manual playback');
             expect(playbackStates).toEqual([true, false]);
             expect(audioManager.stopAll).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('rejects buttonless interactive waitForStart without onStartReady and supports explicit onStartReady', async () => {
+        const audioManager = manager('running');
+        document.body.innerHTML = `<canvas id="bg"></canvas><canvas id="fg"></canvas><div id="err-start"></div>`;
+        const buttonlessOverlay = document.getElementById('err-start')!;
+        const overlays: BottleOverlayKind[] = [];
+        const baseTargets: BottleMountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+            startOverlay: buttonlessOverlay,
+            onOverlayChange: (kind) => overlays.push(kind),
+        };
+
+        await expect(waitForStart(options(audioManager, baseTargets))).rejects.toThrow(TypeError);
+        expect(buttonlessOverlay.classList.contains('visible')).toBe(false);
+        expect(overlays).toEqual([]);
+
+        // With onStartReady: opens title overlay, invokes start(), and ignores late start() calls after abort.
+        let triggerStart: (() => void) | undefined;
+        const startPromise = waitForStart(
+            options(audioManager, baseTargets, {
+                onStartReady: (start: () => void) => {
+                    triggerStart = start;
+                },
+            }),
+        );
+        expect(buttonlessOverlay.classList.contains('visible')).toBe(true);
+        expect(overlays).toEqual(['title']);
+        expect(triggerStart).toBeTypeOf('function');
+        triggerStart?.();
+        const result = await startPromise;
+        expect(result.audioManager).toBe(audioManager);
+        expect(overlays).toEqual(['title', 'none']);
+        expect(buttonlessOverlay.classList.contains('visible')).toBe(false);
+
+        const abortController = new AbortController();
+        let staleTrigger: (() => void) | undefined;
+        const abortedPromise = waitForStart(
+            options(audioManager, baseTargets, {
+                signal: abortController.signal,
+                onStartReady: (start: () => void) => {
+                    staleTrigger = start;
+                },
+            }),
+        );
+        abortController.abort(new DOMException('Cancelled', 'AbortError'));
+        await expect(abortedPromise).rejects.toThrow('Cancelled');
+        staleTrigger?.();
+    });
+
+    it('prevents an older superseded startup attempt from clobbering a newer retry in both completion orders', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
+
+        const buildValidBuffers = () => {
+            const writeAscii = (arr: Uint8Array, offset: number, text: string) => {
+                for (let i = 0; i < text.length; i++) arr[offset + i] = text.charCodeAt(i);
+            };
+            const scr = new Uint8Array(35);
+            const scrView = new DataView(scr.buffer);
+            writeAscii(scr, 0, 'SCR');
+            writeAscii(scr, 8, 'DIM');
+            scrView.setUint32(12, 4, true);
+            scrView.setUint16(16, 4, true);
+            scrView.setUint16(18, 1, true);
+            writeAscii(scr, 20, 'BIN');
+            scrView.setUint32(24, 7, true);
+            scr[28] = 0; // uncompressed
+            scrView.setUint32(29, 2, true);
+            scr[33] = 0x12;
+            scr[34] = 0x34;
+
+            const arc = new Uint8Array(17 + scr.length);
+            const arcView = new DataView(arc.buffer);
+            writeAscii(arc, 0, 'INTRO.SCR');
+            arcView.setUint32(13, scr.length, true);
+            arc.set(scr, 17);
+
+            const map = new Uint8Array(29);
+            const mapView = new DataView(map.buffer);
+            map[4] = 1;
+            writeAscii(map, 6, 'GAME.PAK');
+            mapView.setUint16(19, 1, true);
+            mapView.setUint16(21, scr.length, true);
+            mapView.setUint32(25, 0, true);
+
+            const snd = new Uint8Array(0);
+            return {
+                map: () => map.buffer.slice(0),
+                arc: () => arc.buffer.slice(0),
+                snd: () => snd.buffer.slice(0),
+            };
+        };
+
+        const createDeferred = <T>() => {
+            let resolve!: (value: T) => void;
+            let reject!: (reason?: unknown) => void;
+            const promise = new Promise<T>((res, rej) => {
+                resolve = res;
+                reject = rej;
+            });
+            return { promise, resolve, reject };
+        };
+
+        const game = defineGamePackage({
+            id: 'superseded-boot-test',
+            title: 'Superseded Boot Test',
+            version: '1.0',
+            resources: {
+                map: 'WORLD.MAP',
+                archive: 'GAME.PAK',
+                intro: 'INTRO.SCR',
+                activity: 'BRIDGE.SCN',
+                archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
+            },
+            background: {},
+            audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+        });
+        const valid = buildValidBuffers();
+        const okResponse = (url: string) => ({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/octet-stream' }),
+            arrayBuffer: async () =>
+                url.endsWith('WORLD.MAP') ? valid.map() : url.endsWith('GAME.PAK') ? valid.arc() : valid.snd(),
+        });
+        const notFoundResponse = () => ({ ok: false, status: 404, headers: new Headers() });
+
+        const mountDom = () => {
+            document.body.innerHTML = `
+                <canvas id="bg" width="640" height="480"></canvas>
+                <canvas id="fg" width="640" height="480"></canvas>
+                <div id="start-overlay"><button id="start-play-btn"></button></div>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst"><input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            for (const canvas of document.querySelectorAll('canvas')) {
+                vi.spyOn(canvas, 'getContext').mockReturnValue({
+                    clearRect: vi.fn(),
+                    drawImage: vi.fn(),
+                } as unknown as CanvasRenderingContext2D);
+            }
+            const overlays: BottleOverlayKind[] = [];
+            const mountTargets: BottleMountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+                startOverlay: document.getElementById('start-overlay'),
+                startPlayButton: document.getElementById('start-play-btn'),
+                dataErrorOverlay: document.getElementById('err-overlay'),
+                dataErrorCard: document.getElementById('err-card'),
+                dataErrorDetail: document.getElementById('err-detail'),
+                dataErrorInstruction: document.getElementById('err-inst'),
+                uploadInstruction: document.getElementById('err-inst'),
+                filePicker: document.getElementById('err-picker') as HTMLInputElement,
+                onOverlayChange: (overlay) => overlays.push(overlay),
+            };
+            return { overlays, mountTargets };
+        };
+
+        try {
+            // Order 1: Newer startup succeeds with real files first, then older fetch returns 404s.
+            {
+                const { overlays, mountTargets } = mountDom();
+                const olderFetches: Array<ReturnType<typeof createDeferred<unknown>>> = [];
+                let batch = 0;
+                vi.stubGlobal(
+                    'fetch',
+                    vi.fn((url: string) => {
+                        batch += 1;
+                        if (batch <= 3) {
+                            const d = createDeferred<unknown>();
+                            olderFetches.push(d);
+                            return d.promise;
+                        }
+                        return Promise.resolve(okResponse(url));
+                    }),
+                );
+
+                const olderPromise = loadBrowserPresentationResources({
+                    game: game as Parameters<typeof loadBrowserPresentationResources>[0]['game'],
+                    mountTargets,
+                    resetStorage: false,
+                    baseUrl: '/',
+                    onOverlayChange: (overlay) => overlays.push(overlay),
+                });
+                await vi.waitFor(() => expect(olderFetches).toHaveLength(3));
+
+                const newerResult = await loadBrowserPresentationResources({
+                    game: game as Parameters<typeof loadBrowserPresentationResources>[0]['game'],
+                    mountTargets,
+                    resetStorage: false,
+                    baseUrl: '/',
+                    onOverlayChange: (overlay) => overlays.push(overlay),
+                });
+                expect(newerResult).not.toBeNull();
+                expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(false);
+
+                for (const d of olderFetches) d.resolve(notFoundResponse());
+                await expect(olderPromise).resolves.toBeNull();
+                expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(false);
+                expect(overlays).toEqual([]);
+            }
+
+            // Order 2: Newer startup fails and wires an active file import; older fetch later delivers valid files.
+            {
+                const { overlays, mountTargets } = mountDom();
+                const olderRunFetches: Array<ReturnType<typeof createDeferred<unknown>>> = [];
+                let fetchCalls = 0;
+                vi.stubGlobal(
+                    'fetch',
+                    vi.fn(() => {
+                        fetchCalls += 1;
+                        if (fetchCalls <= 3) {
+                            const d = createDeferred<unknown>();
+                            olderRunFetches.push(d);
+                            return d.promise;
+                        }
+                        return Promise.resolve(notFoundResponse());
+                    }),
+                );
+
+                const olderController = new AbortController();
+                const olderRun = runBrowserPresentation({
+                    game,
+                    mountTargets,
+                    signal: olderController.signal,
+                    setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+                });
+                await vi.waitFor(() => expect(olderRunFetches).toHaveLength(3));
+
+                // Newer run fails 404 -> shows #err-overlay and wires active import
+                await expect(
+                    runBrowserPresentation({
+                        game,
+                        mountTargets,
+                        setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+                    }),
+                ).resolves.toBeUndefined();
+
+                expect(overlays).toEqual(['data-error']);
+                expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+
+                // Start an in-flight import on the newer overlay's card
+                let activeImportSignal: AbortSignal | undefined;
+                const deferredExtract = createDeferred<Record<string, ArrayBuffer>>();
+                extractSpy.mockImplementationOnce(({ signal }) => {
+                    activeImportSignal = signal;
+                    return deferredExtract.promise;
+                });
+                const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+                const zipFile = new File([new Uint8Array([1, 2])], 'active.zip', { type: 'application/zip' });
+                Object.defineProperty(zipFile, 'arrayBuffer', {
+                    value: async () => new Uint8Array([1, 2]).buffer,
+                });
+                Object.defineProperty(filePicker, 'files', { configurable: true, get: () => [zipFile] });
+                filePicker.dispatchEvent(new Event('change'));
+                await vi.waitFor(() => expect(activeImportSignal).toBeDefined());
+                expect(activeImportSignal?.aborted).toBe(false);
+
+                // Older run's fetches now resolve with valid files -> must NOT dismiss error or abort active import
+                const urls = ['/data/WORLD.MAP', '/data/GAME.PAK', '/data/AUDIO.SND'];
+                olderRunFetches.forEach((d, i) => d.resolve(okResponse(urls[i]!)));
+                await expect(olderRun).resolves.toBeUndefined();
+
+                expect(overlays).toEqual(['data-error']);
+                expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+                expect(document.getElementById('start-overlay')!.classList.contains('visible')).toBe(false);
+                expect(activeImportSignal?.aborted).toBe(false);
+                expect(document.getElementById('err-card')!.dataset.isExtracting).toBe('true');
+
+                // Settle deferred extract cleanly before afterEach cleanup
+                deferredExtract.reject(new Error('test cleanup'));
+                await Promise.resolve();
+            }
+        } finally {
+            extractSpy.mockRestore();
+            warnSpy.mockRestore();
+            errSpy.mockRestore();
         }
     });
 });

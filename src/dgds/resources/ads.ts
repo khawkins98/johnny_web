@@ -143,6 +143,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const scenes: AdsScene[] = [];
     let sceneScripts: AdsCommand[] = [];
     while (innerOffset < uncompressedSize) {
+        const commandOffset = innerOffset;
         const opcode = data.getUint16(innerOffset, true);
         innerOffset += 2;
         const command: AdsCommand = {
@@ -169,13 +170,18 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             command.indent = indent;
             if (c.indent !== undefined && c.indent !== null) {
                 indent += c.indent;
+                if (indent < 0) {
+                    throw new RangeError(
+                        `Malformed ADS nesting in ${entry.name} at offset ${commandOffset}: unmatched ${c.command} (0x${opcode.toString(16)})`,
+                    );
+                }
                 if (c.indent < 0) {
                     command.indent = indent;
                 }
             }
             if (c.indent === 0) {
                 command.indent = 0;
-                while (indent) {
+                while (indent > 0) {
                     indent -= 1;
                     const endIfCmd: AdsCommand = {
                         opcode: 0xfff0,
@@ -197,7 +203,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             command.tag = tags.find((t) => t.id === command.opcode) ?? null;
             command.line += `${command.tag?.description ?? ''}`;
 
-            while (indent) {
+            while (indent > 0) {
                 indent -= 1;
                 const endIfCmd: AdsCommand = {
                     opcode: 0xfff0,
@@ -229,7 +235,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
         scripts.push(command);
     }
 
-    while (indent) {
+    while (indent > 0) {
         indent -= 1;
         const endIfCmd: AdsCommand = {
             opcode: 0xfff0,

@@ -10,7 +10,56 @@ import {
     type BottleOverlayKind,
     type GamePackageDefinition,
 } from './game-package.ts';
-import { getDB, IdbResetBlockedError, loadFiles, resolvePackageDbName } from './idb.ts';
+import { getDB, IdbResetError, loadFiles, resolvePackageDbName } from './idb.ts';
+
+const activeMountControllers = new WeakMap<object, AbortController>();
+
+export class MountSupersededError extends Error {
+    constructor(message = 'Presentation mount superseded by a newer startup attempt') {
+        super(message);
+        this.name = 'MountSupersededError';
+    }
+}
+
+export interface MountSession {
+    readonly controller: AbortController;
+    readonly signal: AbortSignal;
+    readonly isOwner: () => boolean;
+    readonly release: () => void;
+}
+
+export function acquireMountSession(mountTargets: BottleMountTargets, externalSignal?: AbortSignal): MountSession {
+    const key: object = mountTargets.mainCanvas ?? mountTargets;
+    const previous = activeMountControllers.get(key);
+    if (previous && !previous.signal.aborted) {
+        previous.abort(new MountSupersededError('Superseded by newer mount attempt'));
+    }
+    const controller = new AbortController();
+    activeMountControllers.set(key, controller);
+
+    const onExternalAbort = () => {
+        controller.abort(externalSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            onExternalAbort();
+        } else {
+            externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+    }
+
+    return {
+        controller,
+        signal: controller.signal,
+        isOwner: () => !controller.signal.aborted && activeMountControllers.get(key) === controller,
+        release: () => {
+            externalSignal?.removeEventListener('abort', onExternalAbort);
+            if (activeMountControllers.get(key) === controller) {
+                activeMountControllers.delete(key);
+            }
+        },
+    };
+}
 
 type ValidatedBrowserPackage = GamePackageDefinition & {
     readonly resources: GamePackageDefinition['resources'] & {
@@ -80,122 +129,137 @@ export async function loadBrowserPresentationResources({
     resetStorage,
     baseUrl,
     onOverlayChange,
+    onResetStorageComplete,
+    signal,
+    mountSession,
 }: {
     game: ValidatedBrowserPackage;
     mountTargets: BottleMountTargets;
     resetStorage: boolean;
     baseUrl: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    onResetStorageComplete?: () => void;
+    signal?: AbortSignal;
+    mountSession?: MountSession;
 }): Promise<LoadedBrowserPresentationResources | null> {
-    // 1. Try to load from IndexedDB first
-    const dbName = resolvePackageDbName(game);
-    let mapBuf: ArrayBuffer | undefined;
-    let arcBuf: ArrayBuffer | undefined;
-    let sndBuf: ArrayBuffer | undefined;
+    const ownedSession = mountSession ? null : acquireMountSession(mountTargets, signal);
+    const session = mountSession ?? ownedSession!;
+    const isActive = (): boolean => session.isOwner();
+    const reportDataError = ({ missing, detail }: { missing: string[]; detail?: string }): null => {
+        if (!isActive()) return null;
+        showDataError({ game, mountTargets, missing, detail, onOverlayChange });
+        return null;
+    };
+
     try {
-        await getDB({ reset: resetStorage, dbName });
-        [mapBuf, arcBuf, sndBuf] = await loadFiles([game.resources.map, game.resources.archive, game.audio.archive], {
-            dbName,
-        });
-    } catch (e) {
-        if (e instanceof IdbResetBlockedError) {
-            showDataError({
-                game,
-                mountTargets,
-                missing: [game.resources.map, game.resources.archive, game.audio.archive],
-                detail: e.message,
-                onOverlayChange,
+        if (!isActive()) return null;
+
+        // 1. Try to load from IndexedDB first
+        const dbName = resolvePackageDbName(game);
+        let mapBuf: ArrayBuffer | undefined;
+        let arcBuf: ArrayBuffer | undefined;
+        let sndBuf: ArrayBuffer | undefined;
+        try {
+            await getDB({ reset: resetStorage, dbName });
+            if (!isActive()) return null;
+            if (resetStorage) {
+                onResetStorageComplete?.();
+                if (!isActive()) return null;
+            }
+            [mapBuf, arcBuf, sndBuf] = await loadFiles(
+                [game.resources.map, game.resources.archive, game.audio.archive],
+                {
+                    dbName,
+                },
+            );
+            if (!isActive()) return null;
+        } catch (e) {
+            if (!isActive()) return null;
+            if (e instanceof IdbResetError) {
+                return reportDataError({
+                    missing: [game.resources.map, game.resources.archive, game.audio.archive],
+                    detail: e.message,
+                });
+            }
+            browserLogger.warn('IndexedDB read failed:', e);
+        }
+
+        // 2. Fallback to network fetch if not in IDB
+        if (!mapBuf || !arcBuf || !sndBuf) {
+            const names = [game.resources.map, game.resources.archive, game.audio.archive] as const;
+            const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
+            const fetchResults = await Promise.allSettled(
+                names.map((name) => fetch(`${baseUrl}data/${name}`, { signal: session.signal })),
+            );
+            if (!isActive()) return null;
+            const failedFetches = names.filter((_name, index) => {
+                const result = fetchResults[index]!;
+                return result.status === 'rejected' || isMissing(result.value);
             });
-            return null;
-        }
-        browserLogger.warn('IndexedDB read failed:', e);
-    }
+            if (failedFetches.length) {
+                return reportDataError({ missing: failedFetches });
+            }
 
-    // 2. Fallback to network fetch if not in IDB
-    if (!mapBuf || !arcBuf || !sndBuf) {
-        const names = [game.resources.map, game.resources.archive, game.audio.archive] as const;
-        const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
-        const fetchResults = await Promise.allSettled(names.map((name) => fetch(`${baseUrl}data/${name}`)));
-        const failedFetches = names.filter((_name, index) => {
-            const result = fetchResults[index]!;
-            return result.status === 'rejected' || isMissing(result.value);
-        });
-        if (failedFetches.length) {
-            showDataError({ game, mountTargets, missing: failedFetches, onOverlayChange });
-            return null;
+            const responses = fetchResults.map((result) => (result as PromiseFulfilledResult<Response>).value);
+            const bodyResults = await Promise.allSettled(responses.map((r) => r.arrayBuffer()));
+            if (!isActive()) return null;
+            const failedBodies = names.filter((_name, index) => bodyResults[index]!.status === 'rejected');
+            if (failedBodies.length) {
+                return reportDataError({ missing: failedBodies });
+            }
+
+            [mapBuf, arcBuf, sndBuf] = bodyResults.map(
+                (result) => (result as PromiseFulfilledResult<ArrayBuffer>).value,
+            ) as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
         }
 
-        const responses = fetchResults.map((result) => (result as PromiseFulfilledResult<Response>).value);
-        const bodyResults = await Promise.allSettled(responses.map((r) => r.arrayBuffer()));
-        const failedBodies = names.filter((_name, index) => bodyResults[index]!.status === 'rejected');
-        if (failedBodies.length) {
-            showDataError({ game, mountTargets, missing: failedBodies, onOverlayChange });
-            return null;
+        let res;
+        try {
+            res = loadResources(mapBuf, arcBuf);
+        } catch (err) {
+            return reportDataError({
+                missing: [game.resources.map, game.resources.archive],
+                detail: `Could not parse game data: ${(err as Error).message}`,
+            });
         }
 
-        [mapBuf, arcBuf, sndBuf] = bodyResults.map(
-            (result) => (result as PromiseFulfilledResult<ArrayBuffer>).value,
-        ) as [ArrayBuffer, ArrayBuffer, ArrayBuffer];
+        const resource = res.getResource(game.resources.archive);
+        if (!resource) {
+            return reportDataError({
+                missing: [game.resources.archive],
+                detail: 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
+            });
+        }
+        const resourceProvider = createEntryResourceProvider(resource.entries);
+
+        let introRes: LoadedScrResource | null = null;
+        try {
+            const loadedIntro = resource.loadEntry(game.resources.intro);
+            introRes = isLoadedScrResource(loadedIntro) ? loadedIntro : null;
+        } catch (err) {
+            return reportDataError({
+                missing: [game.resources.intro],
+                detail: `Could not parse game data: ${(err as Error).message}`,
+            });
+        }
+
+        const title = introRes?.images?.[0] ?? null;
+        if (!introRes || !title) {
+            return reportDataError({
+                missing: [game.resources.intro],
+                detail: `Could not parse game data: missing ${game.resources.intro}`,
+            });
+        }
+
+        // Title presentation only: remove unused black surround, preserving every
+        // visible source pixel and keeping native 640×480 buffers for live playback.
+        const titleBounds = titleArtworkBounds(title);
+        if (!isActive()) return null;
+        dismissDataError(mountTargets);
+        if (!isActive()) return null;
+
+        return { sndBuf, resourceProvider, introRes, title, titleBounds };
+    } finally {
+        ownedSession?.release();
     }
-
-    let res;
-    try {
-        res = loadResources(mapBuf, arcBuf);
-    } catch (err) {
-        showDataError({
-            game,
-            mountTargets,
-            missing: [game.resources.map, game.resources.archive],
-            detail: `Could not parse game data: ${(err as Error).message}`,
-            onOverlayChange,
-        });
-        return null;
-    }
-
-    const resource = res.getResource(game.resources.archive);
-    if (!resource) {
-        showDataError({
-            game,
-            mountTargets,
-            missing: [game.resources.archive],
-            detail: 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
-            onOverlayChange,
-        });
-        return null;
-    }
-    const resourceProvider = createEntryResourceProvider(resource.entries);
-
-    let introRes: LoadedScrResource | null = null;
-    try {
-        const loadedIntro = resource.loadEntry(game.resources.intro);
-        introRes = isLoadedScrResource(loadedIntro) ? loadedIntro : null;
-    } catch (err) {
-        showDataError({
-            game,
-            mountTargets,
-            missing: [game.resources.intro],
-            detail: `Could not parse game data: ${(err as Error).message}`,
-            onOverlayChange,
-        });
-        return null;
-    }
-
-    const title = introRes?.images?.[0] ?? null;
-    if (!introRes || !title) {
-        showDataError({
-            game,
-            mountTargets,
-            missing: [game.resources.intro],
-            detail: `Could not parse game data: missing ${game.resources.intro}`,
-            onOverlayChange,
-        });
-        return null;
-    }
-
-    // Title presentation only: remove unused black surround, preserving every
-    // visible source pixel and keeping native 640×480 buffers for live playback.
-    const titleBounds = titleArtworkBounds(title);
-    dismissDataError(mountTargets);
-
-    return { sndBuf, resourceProvider, introRes, title, titleBounds };
 }

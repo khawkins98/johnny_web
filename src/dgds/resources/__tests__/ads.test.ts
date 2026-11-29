@@ -191,4 +191,65 @@ describe('loadADSResourceEntry', () => {
         expect(result.scripts).toHaveLength(2);
         expect(result.scripts[1]!.opcode).toBe(0xffff);
     });
+
+    const makeUncompressedAds = (name: string, scriptWords: readonly number[]): ResourceEntry => {
+        const base = new Uint8Array(makeADSEntry().buffer);
+        const scrBytes = new Uint8Array(scriptWords.length * 2);
+        scriptWords.forEach((word, index) => u16(scrBytes, index * 2, word));
+        const arr = new Uint8Array(55 + scrBytes.length + (base.length - 60));
+        arr.set(base.subarray(0, 55), 0);
+        u32(arr, 46, 5 + scrBytes.length);
+        arr[50] = 0;
+        u32(arr, 51, scrBytes.length);
+        arr.set(scrBytes, 55);
+        arr.set(base.subarray(60), 55 + scrBytes.length);
+        return {
+            name,
+            type: 'ADS',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+    };
+
+    it('rejects unmatched block terminators before indentation underflows', () => {
+        // END_WHILE (0x1520) at depth 0 right after tag 1 (offset 2)
+        const unmatchedEndWhile = makeUncompressedAds('BADWHILE.ADS', [0x0001, 0x1520, 0xffff]);
+        expect(() => loadADSResourceEntry(unmatchedEndWhile)).toThrowError(RangeError);
+        expect(() => loadADSResourceEntry(unmatchedEndWhile)).toThrow(/BADWHILE\.ADS.*offset 2/);
+
+        // RANDOM_END (0x30ff) at depth 0 right after tag 1 (offset 2)
+        const unmatchedRandomEnd = makeUncompressedAds('BADRAND.ADS', [0x0001, 0x30ff, 0xffff]);
+        expect(() => loadADSResourceEntry(unmatchedRandomEnd)).toThrowError(RangeError);
+        expect(() => loadADSResourceEntry(unmatchedRandomEnd)).toThrow(/BADRAND\.ADS.*offset 2/);
+
+        // Balanced RANDOM_START (0x3010) + RANDOM_END (0x30ff) followed by an extra RANDOM_END (0x30ff at offset 6)
+        const doubleClose = makeUncompressedAds('EXTRAEND.ADS', [0x0001, 0x3010, 0x30ff, 0x30ff, 0xffff]);
+        expect(() => loadADSResourceEntry(doubleClose)).toThrowError(RangeError);
+        expect(() => loadADSResourceEntry(doubleClose)).toThrow(/EXTRAEND\.ADS.*offset 6/);
+    });
+
+    it('parses balanced WHILE_RUNNING/END_WHILE and RANDOM_START/RANDOM_END nesting accurately', () => {
+        const balanced = makeUncompressedAds('BALANCED.ADS', [
+            0x0001,
+            0x1070,
+            0x0001,
+            0x0001, // WHILE_RUNNING (indent 0 -> 1)
+            0x3010, // RANDOM_START (indent 1 -> 2)
+            0x30ff, // RANDOM_END (indent 2 -> 1)
+            0x1520, // END_WHILE (indent 1 -> 0)
+            0xffff,
+        ]);
+        const result = loadADSResourceEntry(balanced);
+        expect(result.scripts.map((cmd) => [cmd.opcode, cmd.indent])).toEqual([
+            [0x0001, 0],
+            [0x1070, 0],
+            [0x3010, 1],
+            [0x30ff, 1],
+            [0x1520, 0],
+            [0xffff, 0],
+        ]);
+    });
 });

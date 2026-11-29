@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDB, IdbResetBlockedError, loadFile, loadFiles, resolvePackageDbName, saveFile, saveFiles } from '../idb.ts';
+import {
+    getDB,
+    IdbResetBlockedError,
+    IdbResetFailedError,
+    loadFile,
+    loadFiles,
+    resolvePackageDbName,
+    saveFile,
+    saveFiles,
+} from '../idb.ts';
 import { defineGamePackage } from '../game-package.ts';
 import { johnnyCastaway } from '../../games/johnny/manifest.ts';
 
@@ -14,6 +23,7 @@ interface FakeIdbHarness {
     deferTxCompletion: boolean;
     abortThrows: Error | null;
     blockNextDelete: boolean;
+    failNextDelete: Error | null;
     install: () => void;
 }
 
@@ -88,6 +98,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
         deferTxCompletion: false,
         abortThrows: null,
         blockNextDelete: false,
+        failNextDelete: null,
         install() {
             const fakeDb = (id: number, dbName: string): FakeDbHandle => {
                 const dbStore = getStore(dbName);
@@ -164,6 +175,14 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                         if (harness.blockNextDelete) {
                             events.push(`delete-blocked:${name}`);
                             req.onblocked?.();
+                            return;
+                        }
+                        if (harness.failNextDelete) {
+                            const err = harness.failNextDelete;
+                            harness.failNextDelete = null;
+                            req.error = err;
+                            events.push(`delete-error:${name}`);
+                            req.onerror?.();
                             return;
                         }
                         events.push(`delete:${name}`);
@@ -479,6 +498,35 @@ describe('bottle idb store', () => {
             harness.blockNextDelete = false;
             const recoveredDb = await getDB({ reset: true, dbName });
             expect(recoveredDb).toBe(harness.handles.get(2));
+        } finally {
+            warnSpy.mockRestore();
+        }
+    });
+
+    it('rejects getDB({reset: true}) with IdbResetFailedError when deleteDatabase errors, never opening the old DB until retry', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const dbName = 'BottleTestFailedResetDB';
+
+        try {
+            await saveFile('RESOURCE.MAP', new Uint8Array([9, 8, 7]).buffer, { dbName });
+            harness.events.length = 0;
+            harness.failNextDelete = new DOMException('Disk I/O error', 'UnknownError');
+
+            await expect(getDB({ reset: true, dbName })).rejects.toBeInstanceOf(IdbResetFailedError);
+            // delete failed -> close happened, delete-error happened, but open was NOT called again
+            expect(harness.events).toEqual(['close:1', `delete-error:${dbName}`]);
+            expect(warnSpy).toHaveBeenCalledWith('IndexedDB delete failed:', expect.any(DOMException));
+            // Previous files remain untouched in backing store while delete failed
+            expect(new Uint8Array(harness.storesByDbName.get(dbName)!.get('RESOURCE.MAP') as ArrayBuffer)).toEqual(
+                new Uint8Array([9, 8, 7]),
+            );
+
+            // Failed promise was evicted so a subsequent reset retries cleanly and deletes the old data.
+            const recoveredDb = await getDB({ reset: true, dbName });
+            expect(recoveredDb).toBe(harness.handles.get(2));
+            expect(await loadFile('RESOURCE.MAP', { dbName })).toBeUndefined();
         } finally {
             warnSpy.mockRestore();
         }

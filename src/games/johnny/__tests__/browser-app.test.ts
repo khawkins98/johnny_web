@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     }),
     loadFiles: vi.fn<(names: readonly string[]) => Promise<Array<ArrayBuffer | undefined>>>(
         async (names: readonly string[]) => {
-            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            mocks.callOrder.push(`loadFiles:${names.join(',')}:search=${window.location.search}`);
             return names.map(() => undefined);
         },
     ),
@@ -75,6 +75,7 @@ vi.mock('../walking.ts', () => ({
 }));
 
 import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
+import { IdbResetFailedError } from '../../../bottle/idb.ts';
 import { runJohnnyCastaway } from '../browser-app.ts';
 import { createMemoryStorage, createPreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState } from '../state/ui-events.ts';
@@ -121,7 +122,7 @@ describe('Johnny Castaway composition root', () => {
         });
         mocks.loadFiles.mockReset();
         mocks.loadFiles.mockImplementation(async (names: readonly string[]) => {
-            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            mocks.callOrder.push(`loadFiles:${names.join(',')}:search=${window.location.search}`);
             return names.map(() => undefined);
         });
         mocks.loadResources.mockReset();
@@ -152,7 +153,8 @@ describe('Johnny Castaway composition root', () => {
         const loadingPromise = runLoadingScreen({ uiState, art: [], maxWait: 10000 });
         await runJohnnyCastaway({ uiState, urlSync, preferences });
 
-        expect(mocks.callOrder[0]).toBe('getDB:true:search=?faithfulRng=on');
+        expect(mocks.callOrder[0]).toBe('getDB:true:search=?reset=1&faithfulRng=on');
+        expect(mocks.callOrder[1]).toBe('loadFiles:RESOURCE.MAP,RESOURCE.001,SCRANTIC.SCR:search=?faithfulRng=on');
         expect(mocks.getDB).toHaveBeenCalledWith({ reset: true, dbName: 'BottleDGDS' });
         expect(window.location.search).toBe('?faithfulRng=on');
         expect(window.location.hash).toBe('#stage=ACTIVITY.ADS:1&day=2&mode=preview');
@@ -164,6 +166,66 @@ describe('Johnny Castaway composition root', () => {
 
         await loadingPromise;
         expect(document.getElementById('jc-loading')).toBeNull();
+    });
+
+    it('preserves ?reset and never reads old IDB files when reset deletion fails', async () => {
+        window.history.replaceState(null, '', '/?reset=1&faithfulRng=on#stage=ACTIVITY.ADS:1');
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        mocks.getDB.mockRejectedValueOnce(new IdbResetFailedError(new DOMException('Delete failed', 'UnknownError')));
+
+        const uiState = createJohnnyUIState();
+        const urlSync = createUrlSyncService();
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        await runJohnnyCastaway({ uiState, urlSync, preferences });
+
+        expect(window.location.search).toBe('?reset=1&faithfulRng=on');
+        expect(mocks.loadFiles).not.toHaveBeenCalled();
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(uiState.getState().overlay).toBe('data-error');
+        expect(document.getElementById('data-error')!.classList.contains('visible')).toBe(true);
+        expect(document.querySelector('#data-error .detail')!.textContent).toContain(
+            'Could not clear saved game data from IndexedDB',
+        );
+    });
+
+    it('disposes saver mode and releases its screen wake lock when session exits with an error', async () => {
+        window.history.replaceState(null, '', '/?saver');
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const release = vi.fn(async () => {});
+        const sentinel = { release, addEventListener: vi.fn() };
+        const wakeLockRequest = vi.fn(async () => sentinel);
+        const origNavigator = window.navigator;
+        Object.defineProperty(window, 'navigator', {
+            configurable: true,
+            value: { wakeLock: { request: wakeLockRequest } },
+        });
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('saver session crash');
+        });
+
+        try {
+            const uiState = createJohnnyUIState();
+            const urlSync = createUrlSyncService();
+            const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+            await expect(runJohnnyCastaway({ uiState, urlSync, preferences })).rejects.toThrow('saver session crash');
+
+            expect(wakeLockRequest).toHaveBeenCalledWith('screen');
+            expect(release).toHaveBeenCalledOnce();
+            expect(document.body.classList.contains('jc-saver')).toBe(false);
+        } finally {
+            Object.defineProperty(window, 'navigator', { configurable: true, value: origNavigator });
+        }
     });
 
     it('does not re-enable fullView on replay after exiting ?saver mode and returning to title', async () => {

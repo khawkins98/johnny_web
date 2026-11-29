@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { zipSync } from 'fflate';
 import { implode } from 'node-pkware/simple';
+import vm from 'node:vm';
 import {
     decompressTscomp,
     extractFromFat12,
@@ -251,5 +252,57 @@ describe('tscomp archive unpacker', () => {
         for (let i = 0; i < 'TEST.BIN'.length; i++) emptyBody[29 + i] = 'TEST.BIN'.charCodeAt(i);
         emptyBody[29 + 'TEST.BIN'.length] = 0;
         expect(() => decompressTscomp(emptyBody)).toThrow(/missing compressed payload/i);
+    });
+
+    it('preserves cross-realm ArrayBuffers and offset views in toArrayBuffer, sha256Hex, and extractFromFat12', async () => {
+        const rawCopy = toArrayBuffer(vm.runInNewContext('new Uint8Array([10, 20, 30]).buffer') as ArrayBuffer);
+        expect(new Uint8Array(rawCopy)).toEqual(new Uint8Array([10, 20, 30]));
+        expect(await sha256Hex(rawCopy)).toBe(await sha256Hex(new Uint8Array([10, 20, 30]).buffer));
+
+        const foreignView = vm.runInNewContext(
+            'new Uint8Array([99, 10, 20, 30, 88]).subarray(1, 4)',
+        ) as ArrayBufferView;
+        expect(new Uint8Array(toArrayBuffer(foreignView))).toEqual(new Uint8Array([10, 20, 30]));
+
+        const payload = new TextEncoder().encode('CROSS-REALM-FAT12');
+        const ima = buildSyntheticFat12Image([{ name8: 'REALM', ext3: 'DAT', clusters: [2], data: payload }]);
+        const context = vm.createContext({ src: ima });
+        const foreignImaBuffer = vm.runInNewContext(
+            '(() => { const out = new Uint8Array(src.length); out.set(src); return out.buffer; })()',
+            context,
+        ) as ArrayBuffer;
+        expect(extractFromFat12(foreignImaBuffer, ['REALM.DAT'])['REALM.DAT']).toEqual(payload);
+    });
+
+    it('rejects FAT12 cluster links pointing past BPB fatEnd and truncated FAT/data images', () => {
+        // 1. BPB has sectorsPerFat=1 (fatOffset=512, fatEnd=1024 -> maxFatCluster=340), even though the image is 1.44MB.
+        //    Cluster chain tries to follow link to cluster 400 (past fatEnd 1024), even with bytes present past fatEnd.
+        const ima = buildSyntheticFat12Image([
+            { name8: 'SMALLFAT', ext3: 'DAT', clusters: [2, 3], data: new Uint8Array(700) },
+        ]);
+        ima[22] = 1; // sectorsPerFat = 1 -> fatEnd = 1024, rootDirOffset = 512 + 2*512 = 1536
+        ima[23] = 0;
+        const smallRootDir = ima.subarray(1536, 1536 + 14 * 512);
+        writeDirEntry(smallRootDir, 0, 'SMALLFAT', 'DAT', 2, 700);
+        writeFat12Entry(ima.subarray(512, 1024), 2, 400); // > maxFatCluster (340), entry byte 1112 >= fatEnd (1024)
+        ima[1112] = 0xff;
+        ima[1113] = 0x0f;
+        expect(() => extractFromFat12(ima, ['SMALLFAT.DAT'])).toThrow(/out of bounds/i);
+
+        // 2. Start cluster outside valid BPB cluster range rejected immediately.
+        const badStartIma = buildSyntheticFat12Image([
+            { name8: 'BADSTART', ext3: 'DAT', clusters: [2], data: new Uint8Array([1, 2, 3]) },
+        ]);
+        badStartIma[22] = 1;
+        badStartIma[23] = 0;
+        const badStartDir = badStartIma.subarray(512 + 2 * 512, 512 + 2 * 512 + 14 * 512);
+        writeDirEntry(badStartDir, 0, 'BADSTART', 'DAT', 400, 3);
+        expect(() => extractFromFat12(badStartIma, ['BADSTART.DAT'])).toThrow(/start cluster 400/i);
+
+        // 3. Truncated image where declared FAT/data layout exceeds ima.length rejects cleanly.
+        const truncated = buildSyntheticFat12Image([
+            { name8: 'SHORT', ext3: 'DAT', clusters: [2], data: new Uint8Array([1, 2, 3]) },
+        ]).slice(0, 4096);
+        expect(() => extractFromFat12(truncated, ['SHORT.DAT'])).toThrow(/Invalid FAT12 layout bounds|exceeds/i);
     });
 });

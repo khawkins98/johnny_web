@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import tseslint from 'typescript-eslint';
 import importX from 'eslint-plugin-import-x';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
@@ -5,35 +6,49 @@ import eslintConfigPrettier from 'eslint-config-prettier';
 
 const RESTRICTED_BROWSER_GLOBALS = [
     'window',
+    'self',
     'document',
-    'localStorage',
-    'sessionStorage',
-    'indexedDB',
-    'AudioContext',
     'navigator',
     'location',
     'history',
+    'screen',
+    'localStorage',
+    'sessionStorage',
+    'indexedDB',
+    'caches',
+    'AudioContext',
+    'webkitAudioContext',
+    'OfflineAudioContext',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'requestIdleCallback',
+    'cancelIdleCallback',
+    'XMLHttpRequest',
+    'WebSocket',
+    'EventSource',
+    'Worker',
+    'SharedWorker',
+    'ServiceWorker',
+    'HTMLElement',
+    'HTMLCanvasElement',
+    'CanvasRenderingContext2D',
+    'WebGLRenderingContext',
+    'WebGL2RenderingContext',
+    'MutationObserver',
+    'ResizeObserver',
+    'IntersectionObserver',
+    'matchMedia',
+    'getComputedStyle',
+    'alert',
+    'confirm',
+    'prompt',
+    'fetch',
 ];
 
-const NODE_BUILTIN_MODULES = [
-    'fs',
-    'fs/promises',
-    'path',
-    'os',
-    'child_process',
-    'url',
-    'crypto',
-    'stream',
-    'http',
-    'https',
-    'net',
-    'zlib',
-    'buffer',
-    'process',
-    'util',
-    'events',
-    'worker_threads',
-];
+const BARE_NODE_BUILTINS = [...new Set(builtinModules.map((mod) => mod.replace(/^node:/, '')))];
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+const RESTRICTED_PURE_SPECIFIER_REGEX = `^((?:node:.*)|(?:${BARE_NODE_BUILTINS.map(escapeRegex).join('|')})|(?:.*\\/)?(?:hosts|bottle|games)\\/.*)$`;
+const PURE_BOUNDARY_MESSAGE = 'Pure dgds modules cannot import Node built-ins, hosts/, bottle/, or games/.';
 
 export default [
     {
@@ -95,7 +110,7 @@ export default [
                                 'src/dgds/scripting/oracle/**',
                                 'src/dgds/hosts/**',
                                 'src/bottle/**',
-                                'src/games/johnny/**',
+                                'src/games/**',
                                 'tools/**',
                                 'src/**/__tests__/**',
                             ],
@@ -107,18 +122,18 @@ export default [
                                 'src/dgds/scripting/{scene-flow,faithful-rng,timing-compatibility,trace,diagnostics,overrides-index}.{mjs,ts}',
                                 'src/dgds/scripting/oracle/**',
                             ],
-                            from: ['src/index.{mjs,ts}', 'src/dgds/hosts/**', 'src/bottle/**', 'src/games/johnny/**'],
-                            message: 'dgds/scripting tools cannot import dgds/hosts, bottle, or games/johnny.',
+                            from: ['src/index.{mjs,ts}', 'src/dgds/hosts/**', 'src/bottle/**', 'src/games/**'],
+                            message: 'dgds/scripting tools cannot import dgds/hosts, bottle, or games.',
                         },
                         {
                             target: 'src/dgds/hosts/**',
-                            from: ['src/index.{mjs,ts}', 'src/bottle/**', 'src/games/johnny/**'],
-                            message: 'dgds/hosts cannot import bottle or games/johnny.',
+                            from: ['src/index.{mjs,ts}', 'src/bottle/**', 'src/games/**'],
+                            message: 'dgds/hosts cannot import bottle or games.',
                         },
                         {
                             target: 'src/bottle/**',
-                            from: ['src/index.{mjs,ts}', 'src/games/johnny/**'],
-                            message: 'bottle cannot import games/johnny.',
+                            from: ['src/index.{mjs,ts}', 'src/games/**'],
+                            message: 'bottle cannot import games.',
                         },
                         {
                             target: [
@@ -156,6 +171,23 @@ export default [
         },
     },
     {
+        files: ['src/bottle/**/*.{mjs,ts}', 'src/dgds/hosts/**/*.{mjs,ts}'],
+        ignores: ['src/**/__tests__/**', 'src/**/*.test.{mjs,ts}'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        {
+                            regex: '(^|/)games/',
+                            message: 'Shared bottle and host modules cannot import game packages under games/.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    {
         files: ['src/dgds/**/*.{mjs,ts}'],
         ignores: ['src/dgds/hosts/**', 'src/dgds/**/__tests__/**', 'src/dgds/**/*.test.{mjs,ts}'],
         rules: {
@@ -168,8 +200,35 @@ export default [
                             regex: '^node:',
                             message: 'Pure dgds modules must stay browser-safe and cannot import Node built-ins.',
                         },
+                        {
+                            regex: '(^|/)(hosts|bottle|games)/',
+                            message: PURE_BOUNDARY_MESSAGE,
+                        },
                     ],
-                    paths: NODE_BUILTIN_MODULES,
+                    paths: BARE_NODE_BUILTINS,
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: `ImportExpression > Literal.source[value=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
+                    message: PURE_BOUNDARY_MESSAGE,
+                },
+                {
+                    selector: `ImportExpression > TemplateLiteral.source[expressions.length=0] > TemplateElement[value.cooked=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
+                    message: PURE_BOUNDARY_MESSAGE,
+                },
+                {
+                    selector: `CallExpression[callee.name="require"] > Literal.arguments:first-child[value=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
+                    message: PURE_BOUNDARY_MESSAGE,
+                },
+                {
+                    selector: `CallExpression[callee.name="require"] > TemplateLiteral.arguments:first-child[expressions.length=0] > TemplateElement[value.cooked=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
+                    message: PURE_BOUNDARY_MESSAGE,
+                },
+                {
+                    selector: `TSExternalModuleReference > Literal.expression[value=/${RESTRICTED_PURE_SPECIFIER_REGEX}/]`,
+                    message: PURE_BOUNDARY_MESSAGE,
                 },
             ],
         },

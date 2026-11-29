@@ -364,7 +364,11 @@ type PreferenceListener<K extends PreferenceKey> = (value: PreferenceMap[K], pre
 export interface PreferencesStore {
     get<K extends PreferenceKey>(key: K): PreferenceMap[K];
     getRaw(key: string): string | null;
-    set<K extends PreferenceKey>(key: K, value: PreferenceMap[K]): boolean;
+    set<K extends PreferenceKey>(
+        key: K,
+        value: PreferenceMap[K],
+        options?: { readonly fallbackInMemory?: boolean },
+    ): boolean;
     setRaw(key: string, value: string): boolean;
     remove(key: PreferenceKey): boolean;
     subscribe<K extends PreferenceKey>(key: K, listener: PreferenceListener<K>): () => void;
@@ -444,8 +448,11 @@ export function createPreferencesStore(options: PreferencesStoreOptions = {}): P
         }
     };
 
-    const writeRawString = (key: string, serialized: string | null): boolean => {
+    const writeRawString = (key: string, serialized: string | null, fallbackInMemory = true): boolean => {
         const persisted = persistToBacking(getBacking(), key, serialized);
+        if (!persisted && !fallbackInMemory) {
+            return false;
+        }
         if (serialized === null) fallbackValues.delete(key);
         else fallbackValues.set(key, serialized);
         if (persisted) failedOverlay.delete(key);
@@ -466,10 +473,18 @@ export function createPreferencesStore(options: PreferencesStoreOptions = {}): P
 
     const getRaw = (key: string): string | null => readRawString(key);
 
-    const set = <K extends PreferenceKey>(key: K, value: PreferenceMap[K]): boolean => {
+    const set = <K extends PreferenceKey>(
+        key: K,
+        value: PreferenceMap[K],
+        options: { readonly fallbackInMemory?: boolean } = {},
+    ): boolean => {
+        const fallbackInMemory = options.fallbackInMemory ?? true;
         const prev = get(key);
         const serialized = serializePreference(key, value);
-        const persisted = writeRawString(key, serialized);
+        const persisted = writeRawString(key, serialized, fallbackInMemory);
+        if (!persisted && !fallbackInMemory) {
+            return false;
+        }
         const next = parsePreference(key, serialized);
         notify(key, next, prev);
         return persisted;

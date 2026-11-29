@@ -40,6 +40,7 @@ export interface AudioContextLike {
     ) => Promise<AudioBuffer> | void;
     suspend?: () => Promise<void> | void;
     resume?: () => Promise<void> | void;
+    close?: () => Promise<void> | void;
 }
 
 interface BrowserAudioManagerConfig {
@@ -71,6 +72,7 @@ export interface BrowserAudioManager {
     setEnabled: (enabled: boolean) => void;
     setPaused: (paused: boolean) => Promise<void> | void;
     stopAll: () => void;
+    dispose?: () => Promise<void> | void;
 }
 
 const createAudioContext = (): AudioContextLike => {
@@ -89,6 +91,7 @@ const getSoundFxSource = (
     output: AudioGainNodeLike,
     samplesSourceCache: Map<string, AudioBuffer>,
     baseUrl: string,
+    isDisposed: () => boolean,
 ): SoundFxSource => {
     const { archive, sampleOffsets } = config.sampleCatalog;
     const source: SoundFxSource = {
@@ -99,6 +102,7 @@ const getSoundFxSource = (
         gainNode: context.createGain(),
         lowPassFilter: context.createBiquadFilter(),
         play: () => {
+            if (isDisposed()) return;
             source.isPlaying = true;
             source.bufferSource?.start();
         },
@@ -116,6 +120,7 @@ const getSoundFxSource = (
             }
         },
         load: (index: number, callback?: () => void) => {
+            if (isDisposed()) return;
             const sampleOffset = sampleOffsets[index];
             if (
                 !Number.isInteger(index) ||
@@ -148,7 +153,7 @@ const getSoundFxSource = (
                 callback?.();
             } else {
                 const loadFromBuffer = (fileBuffer: ArrayBuffer) => {
-                    if (source.bufferSource !== bufferSource) return;
+                    if (isDisposed() || source.bufferSource !== bufferSource) return;
                     if (sampleOffset < 0 || sampleOffset + 8 > fileBuffer.byteLength) {
                         browserLogger.error(
                             new RangeError(
@@ -174,6 +179,7 @@ const getSoundFxSource = (
                         const result = context.decodeAudioData?.(
                             buffer,
                             (decodeBuffer) => {
+                                if (isDisposed()) return;
                                 if (!samplesSourceCache.has(cacheKey)) {
                                     samplesSourceCache.set(cacheKey, decodeBuffer);
                                 }
@@ -185,14 +191,14 @@ const getSoundFxSource = (
                                 }
                             },
                             (err) => {
-                                browserLogger.error(err);
+                                if (!isDisposed()) browserLogger.error(err);
                             },
                         );
                         void Promise.resolve(result).catch((err) => {
-                            browserLogger.error(err);
+                            if (!isDisposed()) browserLogger.error(err);
                         });
                     } catch (err) {
-                        browserLogger.error(err);
+                        if (!isDisposed()) browserLogger.error(err);
                     }
                 };
 
@@ -202,7 +208,9 @@ const getSoundFxSource = (
                     fetch(`${normalizeBaseUrl(baseUrl)}data/${archive}`)
                         .then((response) => response.arrayBuffer())
                         .then(loadFromBuffer)
-                        .catch((err) => browserLogger.error(err));
+                        .catch((err) => {
+                            if (!isDisposed()) browserLogger.error(err);
+                        });
                 }
             }
         },
@@ -223,10 +231,12 @@ export const createAudioManager = (config: BrowserAudioManagerConfig): BrowserAu
     }
     const samplesSourceCache = new Map<string, AudioBuffer>();
     const baseUrl = config.baseUrl ?? import.meta.env?.BASE_URL ?? '/';
+    const ownsContext = !config.context;
+    let disposed = false;
     const context = config.context || createAudioContext();
     const masterGain = context.createGain();
     masterGain.connect(context.destination);
-    const sfxSource = getSoundFxSource(config, context, masterGain, samplesSourceCache, baseUrl);
+    const sfxSource = getSoundFxSource(config, context, masterGain, samplesSourceCache, baseUrl, () => disposed);
     const manager: BrowserAudioManager = {
         context,
         getSoundFxSource: () => sfxSource,
@@ -236,10 +246,23 @@ export const createAudioManager = (config: BrowserAudioManagerConfig): BrowserAu
             masterGain.gain.setValueAtTime(manager.enabled ? 1 : 0, context.currentTime);
         },
         setPaused(paused: boolean) {
+            if (disposed) return;
             return paused ? context.suspend?.() : context.resume?.();
         },
         stopAll() {
             sfxSource.stop();
+        },
+        dispose() {
+            if (disposed) return;
+            disposed = true;
+            sfxSource.stop();
+            samplesSourceCache.clear();
+            if (ownsContext) {
+                return Promise.resolve(context.close?.()).catch((err) => {
+                    browserLogger.debug(err);
+                });
+            }
+            return undefined;
         },
     };
     manager.setEnabled(manager.enabled);
