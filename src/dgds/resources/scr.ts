@@ -62,7 +62,7 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     // (BMPs blit with a mask that drops index 0); the original copies a whole
     // screen as is, so index 0 here is the colour (168,0,168). The day
     // OCEAN0x.SCR cloud reflections are drawn in it.
-    unpack4BitImages(data, images, OPAQUE_INDEXED_PALETTE_COLORS);
+    unpack4BitImages(data, images, OPAQUE_INDEXED_PALETTE_COLORS, entry.name);
 
     return {
         name: entry.name,

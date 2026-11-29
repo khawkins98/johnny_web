@@ -103,14 +103,17 @@ const getSoundFxSource = (
             source.bufferSource?.start();
         },
         stop: () => {
+            const activeSource = source.bufferSource;
+            source.bufferSource = null;
+            source.currentIndex = -1;
+            source.isPlaying = false;
             try {
-                if (source.bufferSource) {
-                    source.bufferSource.stop();
+                if (activeSource) {
+                    activeSource.stop();
                 }
             } catch (error) {
                 browserLogger.debug(error);
             }
-            source.isPlaying = false;
         },
         load: (index: number, callback?: () => void) => {
             const sampleOffset = sampleOffsets[index];

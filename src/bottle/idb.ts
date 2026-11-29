@@ -8,16 +8,66 @@ interface IdbOptions {
 const DEFAULT_DB_NAME = 'BottleDGDS';
 const dbPromises = new Map<string, Promise<IDBDatabase>>();
 
+export class IdbResetBlockedError extends Error {
+    constructor(
+        message = 'IndexedDB reset is blocked by another open tab. Close other tabs and reload to finish resetting.',
+    ) {
+        super(message);
+        this.name = 'IdbResetBlockedError';
+    }
+}
+
+export const resolvePackageDbName = (game?: {
+    readonly id?: string;
+    readonly resources?: { readonly map?: string; readonly archive?: string; readonly storageDbName?: string };
+}): string => {
+    const explicit = game?.resources?.storageDbName;
+    if (explicit) return explicit;
+    if (game?.id) return `${DEFAULT_DB_NAME}:${game.id}`;
+    return DEFAULT_DB_NAME;
+};
+
+const isArrayBufferLike = (value: unknown): value is ArrayBuffer =>
+    value instanceof ArrayBuffer || Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+
+const toStandaloneArrayBuffer = (value: ArrayBuffer | ArrayBufferView): ArrayBuffer => {
+    if (ArrayBuffer.isView(value)) {
+        if ((value.buffer as { detached?: boolean } | undefined)?.detached) {
+            throw new DOMException('ArrayBuffer is detached', 'DataCloneError');
+        }
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
+    }
+    if (isArrayBufferLike(value) && (value as { detached?: boolean }).detached) {
+        throw new DOMException('ArrayBuffer is detached', 'DataCloneError');
+    }
+    return value;
+};
+
+const normalizeLoadedBuffer = (raw: unknown): ArrayBuffer | undefined => {
+    if (raw == null) return undefined;
+    if (ArrayBuffer.isView(raw)) {
+        return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice().buffer;
+    }
+    if (isArrayBufferLike(raw)) return raw;
+    return undefined;
+};
+
 const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
-const deleteDatabase = (dbName: string): Promise<void> =>
-    new Promise<void>((resolve) => {
+const deleteDatabase = (dbName: string): Promise<{ blocked: boolean }> =>
+    new Promise<{ blocked: boolean }>((resolve) => {
         const req = indexedDB.deleteDatabase(dbName);
-        req.onsuccess = () => resolve();
-        req.onerror = () => resolve(); // Ignore errors on delete
+        let settled = false;
+        const finish = (blocked: boolean) => {
+            if (settled) return;
+            settled = true;
+            resolve({ blocked });
+        };
+        req.onsuccess = () => finish(false);
+        req.onerror = () => finish(false); // Ignore non-blocking delete errors
         req.onblocked = () => {
             browserLogger.warn('IndexedDB delete is blocked by another tab');
-            resolve();
+            finish(true);
         };
     });
 
@@ -73,7 +123,10 @@ export const getDB = ({ reset = false, dbName = DEFAULT_DB_NAME }: IdbOptions = 
                     // Ignore failed previous open before deleting database.
                 }
             }
-            await deleteDatabase(dbName);
+            const { blocked } = await deleteDatabase(dbName);
+            if (blocked) {
+                throw new IdbResetBlockedError();
+            }
             return openDatabase(dbName);
         })();
         dbPromises.set(dbName, next);
@@ -131,7 +184,8 @@ export const saveFiles = async (
         try {
             const store = tx.objectStore('files');
             for (const [name, buffer] of entries) {
-                const req = store.put(buffer, name);
+                const normalized = toStandaloneArrayBuffer(buffer);
+                const req = store.put(normalized, name);
                 req.onerror = () => finish(req.error ?? new Error('IndexedDB put failed'));
             }
         } catch (err) {
@@ -175,7 +229,7 @@ export const loadFiles = async (
             names.forEach((name, index) => {
                 const req = store.get(name);
                 req.onsuccess = () => {
-                    results[index] = req.result as ArrayBuffer | undefined;
+                    results[index] = normalizeLoadedBuffer(req.result);
                 };
                 req.onerror = () => finish(req.error ?? new Error('IndexedDB get failed'));
             });

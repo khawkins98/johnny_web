@@ -146,4 +146,30 @@ describe('loadSCRResourceEntry', () => {
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
         expect(() => loadSCRResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
     });
+
+    it('throws RangeError when RLE pixel payload is truncated for the declared dimensions', () => {
+        const arr = new Uint8Array(34);
+        ws(arr, 0, 'SCR');
+        ws(arr, 8, 'DIM');
+        u32(arr, 12, 4);
+        u16(arr, 16, 4); // width = 4
+        u16(arr, 18, 1); // height = 1 -> needs 2 packed bytes
+        ws(arr, 20, 'BIN');
+        u32(arr, 24, 6); // 5 + 1 payload byte
+        arr[28] = 1; // RLE
+        u32(arr, 29, 2);
+        arr[33] = 0x82; // repeat 2 bytes, missing repeat value byte
+
+        const entry: ResourceEntry = {
+            name: 'INTRO.SCR',
+            type: 'SCR',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        expect(() => loadSCRResourceEntry(entry)).toThrow(RangeError);
+        expect(() => loadSCRResourceEntry(entry)).toThrow(/Truncated pixel data for INTRO\.SCR/);
+    });
 });

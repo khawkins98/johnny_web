@@ -1,6 +1,7 @@
 # Architectural Assessment & Refactoring Plan
 
-**Baseline commit:** `3654eee` (`khawkins98/architecture`)  
+**Baseline commit:** `3654eee` (`khawkins98/architecture`)
+
 **Scope:** Full architectural diagnosis, alternatives evaluation, target architecture & contracts, and incremental PR roadmap for `johnny_web` (Bottle DGDS + Johnny Castaway browser application + offline tools).
 
 ---
@@ -264,7 +265,8 @@ Enforced statically via ESLint `import-x/no-restricted-paths` + `no-restricted-g
 - `src/index.ts` and `src/games/johnny/browser-app.ts` form the **App Composition Root** layer (explicitly excluded from the `games/johnny` Domain & `state/` ESLint restriction zone), so `browser-app.ts` can wire `bottle` (`browser-presentation`, `debug-ui`), `games/johnny` Domain & `state/`, and `games/johnny/ui` together while keeping `games/johnny` Domain & `state/` strictly forbidden from importing `games/johnny/ui` or `bottle/host-background`.
 - `preview-runtime.ts` lives in `src/games/johnny/ui/preview-runtime.ts` (not `state/`) because it imports `bottle/host-background.ts` and creates offscreen `<canvas>` elements for `scene-flow-preview.ts` and `story-card-faces.ts`.
 
-**Expanded `CANONICAL_FILES` (16 → 23):** Keep the existing 16 (`runtime.ts`, `script-runner.ts`, `scene-frame.ts`, `scene-factory.ts`, `composition.ts`, `surface.ts`, `surface-frame-presenter.ts`, `frame-operation.ts`, `frame-timing.ts`, `ttm-run-state.ts`, `ttm-sequence-order.ts`, `execution-outcome.ts`, `timing.ts`, `background-resources.ts`, `trace-event.ts`, `log.ts`) and add the 7 previously unguarded pure scripting modules: `ads-walker.ts`, `ads-scene-changes.ts`, `ttm-opcodes.ts`, `script-dispatch.ts`, `scripting-log.ts`, `audio-operation.ts`, `ttm-thread-script.ts`.  
+**Expanded `CANONICAL_FILES` (16 → 23):** Keep the existing 16 (`runtime.ts`, `script-runner.ts`, `scene-frame.ts`, `scene-factory.ts`, `composition.ts`, `surface.ts`, `surface-frame-presenter.ts`, `frame-operation.ts`, `frame-timing.ts`, `ttm-run-state.ts`, `ttm-sequence-order.ts`, `execution-outcome.ts`, `timing.ts`, `background-resources.ts`, `trace-event.ts`, `log.ts`) and add the 7 previously unguarded pure scripting modules: `ads-walker.ts`, `ads-scene-changes.ts`, `ttm-opcodes.ts`, `script-dispatch.ts`, `scripting-log.ts`, `audio-operation.ts`, `ttm-thread-script.ts`.
+
 **`no-restricted-globals` on pure `src/dgds/` (excluding `hosts/`):** forbid `window`, `document`, `localStorage`, `sessionStorage`, `indexedDB`, `AudioContext`, `navigator`, `location`, `history`.
 
 ### 4.3 Build, TypeScript, ESLint, Prettier, Vitest & CI Config Specifications

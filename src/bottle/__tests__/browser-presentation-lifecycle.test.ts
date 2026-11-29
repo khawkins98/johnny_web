@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browserPlayback } from '../../dgds/hosts/browser-playback.ts';
 import { defineGamePackage } from '../game-package.ts';
+import type * as IdbModule from '../idb.ts';
 
 const mocks = vi.hoisted(() => ({
     audioManagers: [] as Array<{
@@ -15,13 +16,17 @@ const mocks = vi.hoisted(() => ({
     startProcess: vi.fn(),
 }));
 
-vi.mock('../idb.ts', () => ({
-    getDB: vi.fn(async () => ({}) as IDBDatabase),
-    loadFile: vi.fn(async () => new ArrayBuffer(16)),
-    loadFiles: vi.fn(async (names: readonly string[]) => names.map(() => new ArrayBuffer(16))),
-    saveFile: vi.fn(async () => {}),
-    saveFiles: vi.fn(async () => {}),
-}));
+vi.mock('../idb.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof IdbModule>();
+    return {
+        ...actual,
+        getDB: vi.fn(async () => ({}) as IDBDatabase),
+        loadFile: vi.fn(async () => new ArrayBuffer(16)),
+        loadFiles: vi.fn(async (names: readonly string[]) => names.map(() => new ArrayBuffer(16))),
+        saveFile: vi.fn(async () => {}),
+        saveFiles: vi.fn(async () => {}),
+    };
+});
 
 vi.mock('../../dgds/resource.ts', () => ({
     loadResources: mocks.loadResources,

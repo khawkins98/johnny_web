@@ -161,4 +161,30 @@ describe('loadBMPResourceEntry', () => {
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
         expect(() => loadBMPResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
     });
+
+    it('throws RangeError when RLE pixel payload is truncated for the declared dimensions', () => {
+        const arr = new Uint8Array(36);
+        ws(arr, 0, 'BMP');
+        ws(arr, 8, 'INF');
+        u16(arr, 16, 1);
+        u16(arr, 18, 4); // width = 4
+        u16(arr, 20, 1); // height = 1 -> needs 2 packed bytes
+        ws(arr, 22, 'BIN');
+        u32(arr, 26, 6); // 5 + 1 payload byte
+        arr[30] = 1; // RLE
+        u32(arr, 31, 2);
+        arr[35] = 0x82; // repeat 2 bytes, missing repeat value byte
+
+        const entry: ResourceEntry = {
+            name: 'TEST.BMP',
+            type: 'BMP',
+            size: arr.byteLength,
+            offset: 0,
+            compressedSize: arr.byteLength,
+            data: new DataView(arr.buffer),
+            buffer: arr.buffer,
+        };
+        expect(() => loadBMPResourceEntry(entry)).toThrow(RangeError);
+        expect(() => loadBMPResourceEntry(entry)).toThrow(/Truncated pixel data for TEST\.BMP/);
+    });
 });

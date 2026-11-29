@@ -3,16 +3,21 @@ import { zipSync } from 'fflate';
 import { implode } from 'node-pkware/simple';
 import { sha256Hex, toArrayBuffer } from '../../dgds/archive/tscomp.ts';
 import { defineGamePackage } from '../game-package.ts';
+import type * as IdbModule from '../idb.ts';
 
 const idbMocks = vi.hoisted(() => ({
     saveFile: vi.fn(async () => {}),
     saveFiles: vi.fn<(...args: unknown[]) => Promise<void>>(async () => {}),
 }));
 
-vi.mock('../idb.ts', () => ({
-    saveFile: idbMocks.saveFile,
-    saveFiles: idbMocks.saveFiles,
-}));
+vi.mock('../idb.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof IdbModule>();
+    return {
+        ...actual,
+        saveFile: idbMocks.saveFile,
+        saveFiles: idbMocks.saveFiles,
+    };
+});
 
 import { buildArchiveSpec, extractArchiveToIndexedDB } from '../extractor.ts';
 
@@ -204,7 +209,7 @@ describe('bottle archive extractor', () => {
                 ['CUSTOM.MAP', expect.any(ArrayBuffer)],
                 ['CUSTOM.001', expect.any(ArrayBuffer)],
             ]),
-            undefined,
+            { dbName: 'BottleDGDS:uncompressed-title' },
         );
 
         const defaultSpec = buildArchiveSpec(

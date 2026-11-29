@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as IdbModule from '../../../bottle/idb.ts';
 
 const mocks = vi.hoisted(() => ({
     callOrder: [] as string[],
@@ -22,13 +23,17 @@ const mocks = vi.hoisted(() => ({
     stopProcess: vi.fn(() => true),
 }));
 
-vi.mock('../../../bottle/idb.ts', () => ({
-    getDB: mocks.getDB,
-    loadFile: mocks.loadFile,
-    loadFiles: mocks.loadFiles,
-    saveFile: vi.fn(async () => {}),
-    saveFiles: vi.fn(async () => {}),
-}));
+vi.mock('../../../bottle/idb.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof IdbModule>();
+    return {
+        ...actual,
+        getDB: mocks.getDB,
+        loadFile: mocks.loadFile,
+        loadFiles: mocks.loadFiles,
+        saveFile: vi.fn(async () => {}),
+        saveFiles: vi.fn(async () => {}),
+    };
+});
 
 vi.mock('../../../dgds/resource.ts', () => ({
     loadResources: mocks.loadResources,
@@ -148,6 +153,7 @@ describe('Johnny Castaway composition root', () => {
         await runJohnnyCastaway({ uiState, urlSync, preferences });
 
         expect(mocks.callOrder[0]).toBe('getDB:true:search=?faithfulRng=on');
+        expect(mocks.getDB).toHaveBeenCalledWith({ reset: true, dbName: 'BottleDGDS' });
         expect(window.location.search).toBe('?faithfulRng=on');
         expect(window.location.hash).toBe('#stage=ACTIVITY.ADS:1&day=2&mode=preview');
         expect(uiState.getState().overlay).toBe('data-error');

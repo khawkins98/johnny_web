@@ -10,6 +10,7 @@ vi.mock('../../../../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { createMemoryStorage, createPreferencesStore } from '../../../state/preferences-store.ts';
+import { diagnostics } from '../../../../../dgds/hosts/browser-diagnostics.ts';
 import { createJohnnyUIState } from '../../../state/ui-events.ts';
 import { createPlaybackShelf, PEEK_LINGER_MS, SHELF_SETTING_KEY } from '../playback-shelf.ts';
 
@@ -295,5 +296,29 @@ describe('playback-shelf', () => {
 
         shelf.destroy();
         expect(removeDocSpy).toHaveBeenCalledWith('pointermove', expect.any(Function), true);
+    });
+
+    it('records a sound user-control diagnostic when clicking #jc-deck-sound', () => {
+        const recordSpy = vi.spyOn(diagnostics, 'record');
+        const { preferences, shelf } = mountShelf();
+        const soundButton = document.getElementById('jc-deck-sound') as HTMLButtonElement;
+
+        soundButton.click();
+        expect(preferences.get('jc-sound')).toBe('off');
+        expect(recordSpy).toHaveBeenCalledWith('user-control', {
+            control: 'setting',
+            setting: 'sound',
+            value: 'off',
+        });
+
+        soundButton.click();
+        expect(preferences.get('jc-sound')).toBe('on');
+        expect(recordSpy).toHaveBeenLastCalledWith('user-control', {
+            control: 'setting',
+            setting: 'sound',
+            value: 'on',
+        });
+
+        shelf.destroy();
     });
 });

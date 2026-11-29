@@ -66,7 +66,7 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
     offset += 13;
     blockSize -= 5; // take type and size out of the block
     const data = decompress(compressionType, entry.data, offset, blockSize);
-    unpack4BitImages(data, images, INDEXED_PALETTE_COLORS);
+    unpack4BitImages(data, images, INDEXED_PALETTE_COLORS, entry.name);
 
     return {
         name: entry.name,

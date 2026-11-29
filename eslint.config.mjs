@@ -15,6 +15,26 @@ const RESTRICTED_BROWSER_GLOBALS = [
     'history',
 ];
 
+const NODE_BUILTIN_MODULES = [
+    'fs',
+    'fs/promises',
+    'path',
+    'os',
+    'child_process',
+    'url',
+    'crypto',
+    'stream',
+    'http',
+    'https',
+    'net',
+    'zlib',
+    'buffer',
+    'process',
+    'util',
+    'events',
+    'worker_threads',
+];
+
 export default [
     {
         ignores: [
@@ -139,7 +159,19 @@ export default [
         files: ['src/dgds/**/*.{mjs,ts}'],
         ignores: ['src/dgds/hosts/**', 'src/dgds/**/__tests__/**', 'src/dgds/**/*.test.{mjs,ts}'],
         rules: {
-            'no-restricted-globals': ['error', ...RESTRICTED_BROWSER_GLOBALS],
+            'no-restricted-globals': ['error', { globals: RESTRICTED_BROWSER_GLOBALS, checkGlobalObject: true }],
+            'no-restricted-imports': [
+                'error',
+                {
+                    patterns: [
+                        {
+                            regex: '^node:',
+                            message: 'Pure dgds modules must stay browser-safe and cannot import Node built-ins.',
+                        },
+                    ],
+                    paths: NODE_BUILTIN_MODULES,
+                },
+            ],
         },
     },
     eslintConfigPrettier,

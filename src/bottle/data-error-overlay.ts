@@ -9,6 +9,19 @@ export const clearDataErrorListeners = (win: Window = window): void => {
     wiredDropWindows.delete(win);
 };
 
+export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?: Window): void => {
+    const resolvedWin =
+        win ??
+        mountTargets?.dataErrorCard?.ownerDocument?.defaultView ??
+        mountTargets?.dataErrorOverlay?.ownerDocument?.defaultView ??
+        (typeof window !== 'undefined' ? window : undefined);
+    if (resolvedWin) {
+        clearDataErrorListeners(resolvedWin);
+    }
+    mountTargets?.dataErrorOverlay?.classList.remove('visible');
+    mountTargets?.dataErrorCard?.classList.remove('dragover');
+};
+
 export const showDataError = ({
     game,
     mountTargets,

@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDB, loadFile, loadFiles, saveFile, saveFiles } from '../idb.ts';
+import { getDB, IdbResetBlockedError, loadFile, loadFiles, resolvePackageDbName, saveFile, saveFiles } from '../idb.ts';
+import { defineGamePackage } from '../game-package.ts';
+import { johnnyCastaway } from '../../games/johnny/manifest.ts';
 
 interface FakeIdbHarness {
     events: string[];
     txEvents: string[];
     storeData: Map<string, ArrayBuffer | ArrayBufferView>;
+    storesByDbName: Map<string, Map<string, ArrayBuffer | ArrayBufferView>>;
     closeCalls: number[];
     handles: Map<number, FakeDbHandle>;
     lastTx: FakeTransaction | null;
     deferTxCompletion: boolean;
     abortThrows: Error | null;
+    blockNextDelete: boolean;
     install: () => void;
 }
 
@@ -51,7 +55,15 @@ const isDetachedBuffer = (value: ArrayBuffer | ArrayBufferView): boolean => {
 const createFakeIndexedDB = (): FakeIdbHarness => {
     const events: string[] = [];
     const txEvents: string[] = [];
-    const storeData = new Map<string, ArrayBuffer | ArrayBufferView>();
+    const storesByDbName = new Map<string, Map<string, ArrayBuffer | ArrayBufferView>>();
+    const getStore = (dbName: string): Map<string, ArrayBuffer | ArrayBufferView> => {
+        let map = storesByDbName.get(dbName);
+        if (!map) {
+            map = new Map();
+            storesByDbName.set(dbName, map);
+        }
+        return map;
+    };
     const closeCalls: number[] = [];
     const handles = new Map<number, FakeDbHandle>();
     let handleCounter = 0;
@@ -68,14 +80,17 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
     const harness: FakeIdbHarness = {
         events,
         txEvents,
-        storeData,
+        storeData: getStore('BottleDGDS'),
+        storesByDbName,
         closeCalls,
         handles,
         lastTx: null,
         deferTxCompletion: false,
         abortThrows: null,
+        blockNextDelete: false,
         install() {
-            const fakeDb = (id: number): FakeDbHandle => {
+            const fakeDb = (id: number, dbName: string): FakeDbHandle => {
+                const dbStore = getStore(dbName);
                 const db: FakeDbHandle = {
                     objectStoreNames: { contains: () => true },
                     createObjectStore: vi.fn(),
@@ -86,7 +101,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                         events.push(`close:${id}`);
                     },
                     transaction: (_storeNames, mode = 'readwrite') => {
-                        const snapshot = new Map(storeData);
+                        const snapshot = new Map(dbStore);
                         let aborted = false;
                         let pendingRequests = 0;
                         txEvents.push(`tx:${mode}`);
@@ -104,8 +119,8 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                                 if (harness.abortThrows) throw harness.abortThrows;
                                 if (aborted) return;
                                 aborted = true;
-                                storeData.clear();
-                                for (const [k, v] of snapshot) storeData.set(k, v);
+                                dbStore.clear();
+                                for (const [k, v] of snapshot) dbStore.set(k, v);
                                 events.push('tx:abort');
                                 queueMicrotask(() => tx.onabort?.());
                             },
@@ -117,7 +132,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                                     pendingRequests++;
                                     return makeRequest<void>((req) => {
                                         if (aborted) return;
-                                        storeData.set(key, value);
+                                        dbStore.set(key, value);
                                         req.onsuccess?.();
                                         finishRequest();
                                     });
@@ -126,7 +141,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                                     pendingRequests++;
                                     return makeRequest<ArrayBuffer | undefined>((req) => {
                                         if (aborted) return;
-                                        const source = mode === 'readonly' ? snapshot : storeData;
+                                        const source = mode === 'readonly' ? snapshot : dbStore;
                                         req.result = source.get(key) as ArrayBuffer | undefined;
                                         txEvents.push(`get:${key}`);
                                         req.onsuccess?.();
@@ -146,15 +161,22 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
             vi.stubGlobal('indexedDB', {
                 deleteDatabase: (name: string) =>
                     makeRequest<undefined>((req) => {
+                        if (harness.blockNextDelete) {
+                            events.push(`delete-blocked:${name}`);
+                            req.onblocked?.();
+                            return;
+                        }
                         events.push(`delete:${name}`);
-                        storeData.clear();
+                        getStore(name).clear();
                         req.onsuccess?.();
                     }),
                 open: (name: string, version: number) =>
                     makeRequest<IDBDatabase>((req) => {
                         const id = ++handleCounter;
+                        const dbStore = getStore(name);
+                        harness.storeData = dbStore;
                         events.push(`open:${name}:${version}:${id}`);
-                        const db = fakeDb(id);
+                        const db = fakeDb(id, name);
                         req.result = db as unknown as IDBDatabase;
                         req.onupgradeneeded?.({ target: { result: db } });
                         req.onsuccess?.();
@@ -374,5 +396,91 @@ describe('bottle idb store', () => {
         await expect(writePromise).resolves.toBeUndefined();
         expect(harness.events).not.toContain('tx:abort');
         expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([7, 8]));
+    });
+
+    it('normalizes ArrayBufferView subarrays with non-zero byteOffset to standalone ArrayBuffers on write and read', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestViewNormalizeDB';
+
+        const backing = new Uint8Array([99, 17, 19, 88]);
+        const slice = backing.subarray(1, 3);
+        await saveFile('VIEW.BIN', slice, { dbName });
+
+        const storedRaw = harness.storesByDbName.get(dbName)!.get('VIEW.BIN');
+        expect(storedRaw).toBeInstanceOf(ArrayBuffer);
+        expect(new Uint8Array(storedRaw as ArrayBuffer)).toEqual(new Uint8Array([17, 19]));
+
+        const loaded = await loadFile('VIEW.BIN', { dbName });
+        expect(loaded).toBeInstanceOf(ArrayBuffer);
+        const view = new DataView(loaded!);
+        expect(view.byteLength).toBe(2);
+        expect(view.getUint8(0)).toBe(17);
+        expect(view.getUint8(1)).toBe(19);
+
+        // Legacy typed-array views already present in storage are also normalized at read time.
+        const legacyBacking = new Uint8Array([11, 22, 33, 44]);
+        harness.storesByDbName.get(dbName)!.set('LEGACY.BIN', legacyBacking.subarray(1, 3));
+        const loadedLegacy = await loadFile('LEGACY.BIN', { dbName });
+        expect(loadedLegacy).toBeInstanceOf(ArrayBuffer);
+        expect(new Uint8Array(loadedLegacy!)).toEqual(new Uint8Array([22, 33]));
+    });
+
+    it('isolates packages by dbName while preserving legacy BottleDGDS for Johnny Castaway', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+
+        const gameA = defineGamePackage({
+            id: 'game-alpha',
+            title: 'Game Alpha',
+            version: '1.0',
+            resources: { map: 'RESOURCE.MAP', archive: 'RESOURCE.001' },
+        });
+        const gameB = defineGamePackage({
+            id: 'game-beta',
+            title: 'Game Beta',
+            version: '1.0',
+            resources: { map: 'RESOURCE.MAP', archive: 'RESOURCE.001' },
+        });
+
+        expect(resolvePackageDbName(johnnyCastaway)).toBe('BottleDGDS');
+        const dbA = resolvePackageDbName(gameA);
+        const dbB = resolvePackageDbName(gameB);
+        expect(dbA).toBe('BottleDGDS:game-alpha');
+        expect(dbB).toBe('BottleDGDS:game-beta');
+
+        await saveFile('RESOURCE.MAP', new Uint8Array([1]).buffer, { dbName: dbA });
+        await saveFile('RESOURCE.MAP', new Uint8Array([2]).buffer, { dbName: dbB });
+
+        expect(new Uint8Array((await loadFile('RESOURCE.MAP', { dbName: dbA }))!)).toEqual(new Uint8Array([1]));
+        expect(new Uint8Array((await loadFile('RESOURCE.MAP', { dbName: dbB }))!)).toEqual(new Uint8Array([2]));
+
+        await getDB({ reset: true, dbName: dbA });
+        expect(await loadFile('RESOURCE.MAP', { dbName: dbA })).toBeUndefined();
+        expect(new Uint8Array((await loadFile('RESOURCE.MAP', { dbName: dbB }))!)).toEqual(new Uint8Array([2]));
+    });
+
+    it('surfaces IdbResetBlockedError when reset is blocked and recovers cleanly once unblocked', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const dbName = 'BottleTestBlockedResetDB';
+
+        try {
+            await getDB({ dbName });
+            harness.events.length = 0;
+            harness.blockNextDelete = true;
+
+            await expect(getDB({ reset: true, dbName })).rejects.toBeInstanceOf(IdbResetBlockedError);
+            expect(harness.events).toEqual(['close:1', `delete-blocked:${dbName}`]);
+            expect(warnSpy).toHaveBeenCalledWith('IndexedDB delete is blocked by another tab');
+
+            // Blocked promise was evicted so a subsequent reset succeeds once unblocked.
+            harness.blockNextDelete = false;
+            const recoveredDb = await getDB({ reset: true, dbName });
+            expect(recoveredDb).toBe(harness.handles.get(2));
+        } finally {
+            warnSpy.mockRestore();
+        }
     });
 });

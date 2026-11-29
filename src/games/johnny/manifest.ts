@@ -15,6 +15,7 @@ export const johnnyCastaway = defineGamePackage({
         archive: 'RESOURCE.001',
         intro: 'INTRO.SCR',
         activity: 'ACTIVITY.ADS',
+        storageDbName: 'BottleDGDS',
         aliases: Object.freeze({
             'FLAME.BMP': 'FIRE1.BMP',
             'FLURRY.BMP': 'FIRE1.BMP',

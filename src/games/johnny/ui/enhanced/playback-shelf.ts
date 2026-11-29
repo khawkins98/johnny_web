@@ -1,3 +1,4 @@
+import { diagnostics } from '../../../../dgds/hosts/browser-diagnostics.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
@@ -180,6 +181,7 @@ export function createPlaybackShelf({
     const sound = button('jc-deck-sound', 'Sound', 'sound', () => {
         const next = preferences.get('jc-sound') === 'off' ? 'on' : 'off';
         preferences.set('jc-sound', next);
+        diagnostics.record('user-control', { control: 'setting', setting: 'sound', value: next });
         onSoundChange?.();
     });
 

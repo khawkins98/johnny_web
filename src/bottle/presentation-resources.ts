@@ -3,14 +3,14 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { loadResources } from '../dgds/resource.ts';
 import { createEntryResourceProvider, type ResourceProvider } from '../dgds/resource-provider.ts';
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
-import { showDataError } from './data-error-overlay.ts';
+import { dismissDataError, showDataError } from './data-error-overlay.ts';
 import {
     requireStringField,
     type BottleMountTargets,
     type BottleOverlayKind,
     type GamePackageDefinition,
 } from './game-package.ts';
-import { getDB, loadFiles } from './idb.ts';
+import { getDB, IdbResetBlockedError, loadFiles, resolvePackageDbName } from './idb.ts';
 
 type ValidatedBrowserPackage = GamePackageDefinition & {
     readonly resources: GamePackageDefinition['resources'] & {
@@ -88,13 +88,26 @@ export async function loadBrowserPresentationResources({
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
 }): Promise<LoadedBrowserPresentationResources | null> {
     // 1. Try to load from IndexedDB first
+    const dbName = resolvePackageDbName(game);
     let mapBuf: ArrayBuffer | undefined;
     let arcBuf: ArrayBuffer | undefined;
     let sndBuf: ArrayBuffer | undefined;
     try {
-        await getDB({ reset: resetStorage });
-        [mapBuf, arcBuf, sndBuf] = await loadFiles([game.resources.map, game.resources.archive, game.audio.archive]);
+        await getDB({ reset: resetStorage, dbName });
+        [mapBuf, arcBuf, sndBuf] = await loadFiles([game.resources.map, game.resources.archive, game.audio.archive], {
+            dbName,
+        });
     } catch (e) {
+        if (e instanceof IdbResetBlockedError) {
+            showDataError({
+                game,
+                mountTargets,
+                missing: [game.resources.map, game.resources.archive, game.audio.archive],
+                detail: e.message,
+                onOverlayChange,
+            });
+            return null;
+        }
         browserLogger.warn('IndexedDB read failed:', e);
     }
 
@@ -182,6 +195,7 @@ export async function loadBrowserPresentationResources({
     // Title presentation only: remove unused black surround, preserving every
     // visible source pixel and keeping native 640×480 buffers for live playback.
     const titleBounds = titleArtworkBounds(title);
+    dismissDataError(mountTargets);
 
     return { sndBuf, resourceProvider, introRes, title, titleBounds };
 }

@@ -1,7 +1,7 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import type { GamePackageDefinition } from './game-package.ts';
-import { saveFiles } from './idb.ts';
+import { resolvePackageDbName, saveFiles } from './idb.ts';
 
 interface ExtractArchiveOptions {
     buffer: ArrayBuffer | ArrayBufferView;
@@ -61,8 +61,8 @@ export const extractArchiveToIndexedDB = async ({
     const entries = Object.entries(outputs);
     if (entries.length > 0) {
         onProgress?.(`Saving ${entries.map(([name]) => name).join(', ')}...`);
-        const saveOptions =
-            dbName || signal ? { ...(dbName ? { dbName } : {}), ...(signal ? { signal } : {}) } : undefined;
+        const resolvedDbName = dbName ?? resolvePackageDbName(game);
+        const saveOptions = { dbName: resolvedDbName, ...(signal ? { signal } : {}) };
         await saveFiles(entries, saveOptions);
     }
 

@@ -5,7 +5,19 @@ export const unpack4BitImages = (
     data: readonly number[],
     images: readonly SpriteImage[],
     palette: readonly PaletteColor[],
+    resourceName?: string,
 ): void => {
+    let totalPixels = 0;
+    for (let i = 0; i < images.length; i += 1) {
+        const image = images[i]!;
+        totalPixels += image.width * image.height;
+    }
+    const requiredBytes = Math.ceil(totalPixels / 2);
+    if (data.length < requiredBytes) {
+        throw new RangeError(
+            `Truncated pixel data${resourceName ? ` for ${resourceName}` : ''}: decoded ${data.length} bytes, need ${requiredBytes} for ${totalPixels} pixels`,
+        );
+    }
     const fallback = palette[0]!;
     let dataIndex = 0;
     let pixelIndex = 0;

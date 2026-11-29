@@ -133,4 +133,61 @@ describe('createAudioManager concurrent load safety', () => {
         expect(createdSources[1]!.buffer).toBe(decoded);
         expect(cb2).toHaveBeenCalledOnce();
     });
+
+    it('drops in-flight audio decode after stopAll() without starting playback later', () => {
+        type MockedSource = AudioBufferSourceLike & {
+            connect: ReturnType<typeof vi.fn<(destination: unknown) => void>>;
+        };
+        const createdSources: MockedSource[] = [];
+        const pendingDecodes: Array<(decoded: AudioBuffer) => void> = [];
+
+        const context: AudioContextLike = {
+            currentTime: 0,
+            state: 'running',
+            destination: {},
+            createGain: () => ({ gain: { setValueAtTime: vi.fn() }, connect: vi.fn() }),
+            createBiquadFilter: () => ({ type: 'allpass', connect: vi.fn() }),
+            createBufferSource: () => {
+                const node: MockedSource = {
+                    buffer: null,
+                    onended: null,
+                    start: vi.fn(),
+                    stop: vi.fn(),
+                    connect: vi.fn<(destination: unknown) => void>(),
+                };
+                createdSources.push(node);
+                return node;
+            },
+            decodeAudioData: (_data, onSuccess) => {
+                pendingDecodes.push(onSuccess);
+                return Promise.resolve({} as AudioBuffer);
+            },
+        };
+
+        const manager = createAudioManager({
+            sampleCatalog: { archive: 'SCRANTIC.SCR', sampleOffsets: [0] },
+            archiveBuffer: buildTwoSampleArchive(),
+            context,
+        });
+        const sfx = manager.getSoundFxSource();
+
+        const cb1 = vi.fn(() => sfx.play());
+        sfx.load(0, cb1);
+        manager.stopAll();
+        expect(sfx.isPlaying).toBe(false);
+
+        const decoded = { duration: 1.5 } as AudioBuffer;
+        pendingDecodes[0]!(decoded);
+        expect(cb1).not.toHaveBeenCalled();
+        expect(createdSources[0]!.connect).not.toHaveBeenCalled();
+        expect(createdSources[0]!.start).not.toHaveBeenCalled();
+        expect(sfx.isPlaying).toBe(false);
+
+        // An explicit later load reuses the decoded cache entry cleanly.
+        const cb2 = vi.fn(() => sfx.play());
+        sfx.load(0, cb2);
+        expect(cb2).toHaveBeenCalledOnce();
+        expect(createdSources[1]!.connect).toHaveBeenCalledOnce();
+        expect(createdSources[1]!.start).toHaveBeenCalledOnce();
+    });
 });

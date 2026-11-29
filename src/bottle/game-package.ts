@@ -35,6 +35,7 @@ interface GameResourcesSpec {
     readonly activity?: string;
     readonly aliases?: Readonly<Record<string, string>>;
     readonly archiveSpec?: GameArchiveInstallSpec;
+    readonly storageDbName?: string;
 }
 
 interface GameAudioSpec {

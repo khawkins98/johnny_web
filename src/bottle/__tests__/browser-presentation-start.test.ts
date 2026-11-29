@@ -450,6 +450,109 @@ describe('starting playback', () => {
         }
     });
 
+    it('surfaces data-error overlay when fetched INTRO.SCR RLE pixel data is truncated', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg" width="640" height="480"></canvas>
+                <canvas id="fg" width="640" height="480"></canvas>
+                <div id="err-overlay"><div id="err-card"><p id="err-detail"></p></div></div>`;
+            for (const canvas of document.querySelectorAll('canvas')) {
+                vi.spyOn(canvas, 'getContext').mockReturnValue({
+                    clearRect: vi.fn(),
+                    drawImage: vi.fn(),
+                } as unknown as CanvasRenderingContext2D);
+            }
+
+            const writeAscii = (arr: Uint8Array, offset: number, text: string) => {
+                for (let i = 0; i < text.length; i++) arr[offset + i] = text.charCodeAt(i);
+            };
+            // Truncated 4x1 RLE INTRO.SCR (missing repeat value byte)
+            const scr = new Uint8Array(34);
+            const scrView = new DataView(scr.buffer);
+            writeAscii(scr, 0, 'SCR');
+            writeAscii(scr, 8, 'DIM');
+            scrView.setUint32(12, 4, true);
+            scrView.setUint16(16, 4, true);
+            scrView.setUint16(18, 1, true);
+            writeAscii(scr, 20, 'BIN');
+            scrView.setUint32(24, 6, true);
+            scr[28] = 1; // RLE
+            scrView.setUint32(29, 2, true);
+            scr[33] = 0x82;
+
+            // Archive entry container: 12-char name + NUL + uint32 length + SCR payload
+            const arc = new Uint8Array(17 + scr.length);
+            const arcView = new DataView(arc.buffer);
+            writeAscii(arc, 0, 'INTRO.SCR');
+            arcView.setUint32(13, scr.length, true);
+            arc.set(scr, 17);
+
+            // MAP: 6-byte header (numResources=1) + 12-char name + NUL + uint16 numEntries + 8-byte entry
+            const map = new Uint8Array(29);
+            const mapView = new DataView(map.buffer);
+            map[4] = 1;
+            writeAscii(map, 6, 'GAME.PAK');
+            mapView.setUint16(19, 1, true);
+            mapView.setUint16(21, scr.length, true);
+            mapView.setUint32(25, 0, true);
+
+            const snd = new Uint8Array(0);
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async (url: string) => ({
+                    ok: true,
+                    headers: new Headers({ 'content-type': 'application/octet-stream' }),
+                    arrayBuffer: async () =>
+                        url.endsWith('WORLD.MAP')
+                            ? map.buffer.slice(0)
+                            : url.endsWith('GAME.PAK')
+                              ? arc.buffer.slice(0)
+                              : snd.buffer.slice(0),
+                })),
+            );
+
+            const overlays: BottleOverlayKind[] = [];
+            const game = defineGamePackage({
+                id: 'truncated-scr-boot-test',
+                title: 'Truncated SCR Test',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'INTRO.SCR',
+                    activity: 'BRIDGE.SCN',
+                    archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
+                },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            await expect(
+                runBrowserPresentation({
+                    game,
+                    mountTargets: {
+                        mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                        canvas: document.getElementById('fg') as HTMLCanvasElement,
+                        dataErrorOverlay: document.getElementById('err-overlay'),
+                        dataErrorCard: document.getElementById('err-card'),
+                        dataErrorDetail: document.getElementById('err-detail'),
+                        onOverlayChange: (overlay) => overlays.push(overlay),
+                    },
+                    setupSettingsUI: () => ({ open: vi.fn() }),
+                }),
+            ).resolves.toBeUndefined();
+
+            expect(overlays).toEqual(['data-error']);
+            expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+            expect(document.getElementById('err-detail')!.textContent).toContain('Truncated pixel data');
+        } finally {
+            warnSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
     it('rejects and removes all start-screen listeners when signal aborts while waiting or beforehand', async () => {
         const { overlay, playButton, mountTargets } = page();
         const audioManager = manager('running');

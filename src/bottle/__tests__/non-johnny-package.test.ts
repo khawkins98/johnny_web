@@ -8,6 +8,7 @@ import {
     type BottleOverlayKind,
     type BottleStorageAdapter,
 } from '../game-package.ts';
+import type * as IdbModule from '../idb.ts';
 
 const mocks = vi.hoisted(() => ({
     callOrder: [] as string[],
@@ -39,13 +40,17 @@ const mocks = vi.hoisted(() => ({
     })),
 }));
 
-vi.mock('../idb.ts', () => ({
-    getDB: mocks.getDB,
-    loadFile: mocks.loadFile,
-    loadFiles: mocks.loadFiles,
-    saveFile: vi.fn(async () => {}),
-    saveFiles: vi.fn(async () => {}),
-}));
+vi.mock('../idb.ts', async (importOriginal) => {
+    const actual = await importOriginal<typeof IdbModule>();
+    return {
+        ...actual,
+        getDB: mocks.getDB,
+        loadFile: mocks.loadFile,
+        loadFiles: mocks.loadFiles,
+        saveFile: vi.fn(async () => {}),
+        saveFiles: vi.fn(async () => {}),
+    };
+});
 
 vi.mock('../extractor.ts', () => ({
     extractArchiveToIndexedDB: mocks.extractArchiveToIndexedDB,
@@ -79,6 +84,7 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
 
 import { runBrowserPresentation } from '../browser-presentation.ts';
 import { setupDebugUI } from '../debug-ui.ts';
+import { IdbResetBlockedError } from '../idb.ts';
 
 const spaceQuestMini = defineGamePackage({
     id: 'space-quest-mini',
@@ -238,6 +244,10 @@ describe('non-Johnny Bottle game package integration', () => {
         });
 
         expect(mocks.callOrder).toEqual(['getDB:true', 'loadFiles:WORLD.MAP,GAME.PAK,AUDIO.SND']);
+        expect(mocks.getDB).toHaveBeenCalledWith({ reset: true, dbName: 'BottleDGDS:space-quest-mini' });
+        expect(mocks.loadFiles).toHaveBeenCalledWith(['WORLD.MAP', 'GAME.PAK', 'AUDIO.SND'], {
+            dbName: 'BottleDGDS:space-quest-mini',
+        });
         expect(overlays).toEqual(['data-error']);
         expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
         expect((window as unknown as Record<string, unknown>).__bottleDropWired).toBeUndefined();
@@ -643,5 +653,75 @@ describe('non-Johnny Bottle game package integration', () => {
         debugSequence.status.mockClear();
         publishUpstream?.({ storyDay: 2 });
         expect(debugSequence.status).not.toHaveBeenCalled();
+    });
+
+    it('surfaces blocked reset guidance when IndexedDB deletion is blocked by another open tab', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        mocks.getDB.mockRejectedValueOnce(new IdbResetBlockedError());
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                resetStorage: true,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).resolves.toBeUndefined();
+
+        expect(overlays).toEqual(['data-error']);
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
+        expect(document.getElementById('sq-detail')!.textContent).toContain('blocked by another open tab');
+        expect(mocks.loadFiles).not.toHaveBeenCalled();
+    });
+
+    it('dismisses a stale data-error overlay and its window drop listeners when a subsequent mount succeeds', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => {
+                throw new Error('offline');
+            }),
+        );
+
+        await runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn() }),
+        });
+        expect(overlays).toEqual(['data-error']);
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
+        document.getElementById('sq-card')!.classList.add('dragover');
+
+        // Make valid resources available in IndexedDB and remount on the same DOM.
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValueOnce([buf, buf, buf]);
+        mocks.loadResources.mockReturnValueOnce({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('stop after start');
+        });
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                autoStart: () => true,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).rejects.toThrow('stop after start');
+
+        expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(false);
+        expect(document.getElementById('sq-card')!.classList.contains('dragover')).toBe(false);
+
+        const dropped = new File([new Uint8Array([1, 2, 3])], 'late.zip', { type: 'application/zip' });
+        const dropEvent = new Event('drop') as Event & { dataTransfer: unknown };
+        dropEvent.dataTransfer = { getData: () => '', files: [dropped] };
+        window.dispatchEvent(dropEvent);
+        await Promise.resolve();
+        expect(mocks.extractArchiveToIndexedDB).not.toHaveBeenCalled();
     });
 });
