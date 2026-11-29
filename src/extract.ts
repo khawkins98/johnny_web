@@ -33,23 +33,28 @@ const JOHNNY_ARCHIVE_SPEC: TscompArchiveSpec = {
 
 function printUsage(exitCode: number): never {
     const out = exitCode === 0 ? console.log : console.error;
-    out('Usage: pnpm run extract -- [--force] "<path-to-zip-or-ima>"');
+    out('Usage: pnpm run extract -- [--force] [--] "<path-to-zip-or-ima>"');
     out('');
     out('Download the ZIP from Archive.org:');
     out('  https://archive.org/details/screen-antics-johnny-castaway-16-color-v1.01-int.-1.4.93-win3.1-1.44m');
     process.exit(exitCode);
 }
 
-const args = process.argv.slice(2).filter((arg) => arg !== '--');
+const rawArgs = process.argv.slice(2);
+// pnpm 10 forwards a single leading '--' when invoked as `pnpm run extract -- ...`.
+const args = rawArgs[0] === '--' && process.env.npm_lifecycle_event === 'extract' ? rawArgs.slice(1) : rawArgs;
 let allowUnverifiedZip = false;
+let endOfOptions = false;
 let archivePath: string | undefined;
 
 for (const arg of args) {
-    if (arg === '--force') {
+    if (!endOfOptions && arg === '--') {
+        endOfOptions = true;
+    } else if (!endOfOptions && arg === '--force') {
         allowUnverifiedZip = true;
-    } else if (arg === '--help' || arg === '-h') {
+    } else if (!endOfOptions && (arg === '--help' || arg === '-h')) {
         printUsage(0);
-    } else if (arg.startsWith('-')) {
+    } else if (!endOfOptions && arg.startsWith('-')) {
         console.error(`✗  Unknown option: ${arg}`);
         printUsage(1);
     } else {

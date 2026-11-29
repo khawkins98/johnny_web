@@ -20,6 +20,7 @@ vi.mock('../../../bottle/idb.ts', () => ({
     getDB: mocks.getDB,
     loadFile: mocks.loadFile,
     saveFile: vi.fn(async () => {}),
+    saveFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../../../dgds/resource.ts', () => ({

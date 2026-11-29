@@ -1,7 +1,7 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import type { GamePackageDefinition } from './game-package.ts';
-import { saveFile } from './idb.ts';
+import { saveFiles } from './idb.ts';
 
 interface ExtractArchiveOptions {
     buffer: ArrayBuffer | ArrayBufferView;
@@ -9,7 +9,10 @@ interface ExtractArchiveOptions {
     game: GamePackageDefinition;
     onProgress?: (stage: string) => void;
     dbName?: string;
+    signal?: AbortSignal;
 }
+
+const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
 export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec => {
     const install = game.resources.archiveSpec;
@@ -39,11 +42,13 @@ export const extractArchiveToIndexedDB = async ({
     game,
     onProgress,
     dbName,
+    signal,
 }: ExtractArchiveOptions): Promise<Record<string, ArrayBuffer>> => {
+    if (signal?.aborted) throw abortReason(signal);
     const spec = buildArchiveSpec(game);
     const outputs = await extractTscompArchive(buffer, filename, spec, {
         onProgress: (stage) => {
-            if (stage !== 'Done!') onProgress?.(stage);
+            if (!signal?.aborted && stage !== 'Done!') onProgress?.(stage);
         },
         onHashWarning: (expected, actual) => {
             browserLogger.warn(
@@ -51,11 +56,16 @@ export const extractArchiveToIndexedDB = async ({
             );
         },
     });
+    if (signal?.aborted) throw abortReason(signal);
 
-    for (const [name, data] of Object.entries(outputs)) {
-        onProgress?.(`Saving ${name}...`);
-        await saveFile(name, data, dbName ? { dbName } : undefined);
+    const entries = Object.entries(outputs);
+    if (entries.length > 0) {
+        onProgress?.(`Saving ${entries.map(([name]) => name).join(', ')}...`);
+        const saveOptions =
+            dbName || signal ? { ...(dbName ? { dbName } : {}), ...(signal ? { signal } : {}) } : undefined;
+        await saveFiles(entries, saveOptions);
     }
+    if (signal?.aborted) throw abortReason(signal);
 
     onProgress?.('Done!');
     return outputs;

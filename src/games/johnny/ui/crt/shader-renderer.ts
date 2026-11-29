@@ -16,7 +16,7 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
         settings: TSettings,
         frame: { width: number; height: number; sharp?: number },
     ) => Record<string, ShaderUniformValue>,
-    options?: { filter?: 'nearest' | 'linear' },
+    options?: { filter?: 'nearest' | 'linear'; maxOutputSize?: number },
 ): ShaderRenderer<TSettings> {
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     if (!gl) throw Error('WebGL unavailable');
@@ -86,7 +86,7 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
         canvas.addEventListener('webglcontextlost', lost);
         const maxRb = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
         const maxVp = (gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Iterable<number> | null) ?? [4096, 4096];
-        const limit = Math.min(4096, maxRb, ...maxVp);
+        const limit = Math.min(options?.maxOutputSize ?? 4096, maxRb, ...maxVp);
         return {
             maxOutputSize: limit,
             draw(source, width, height, settings, sharp) {

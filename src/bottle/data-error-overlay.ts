@@ -45,6 +45,25 @@ export const showDataError = ({
     wiredDropWindows.set(win, dropController);
     const { signal } = dropController;
 
+    let activeImport = false;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+    const releaseImport = () => {
+        if (!activeImport) return;
+        activeImport = false;
+        delete card.dataset.isExtracting;
+    };
+    signal.addEventListener(
+        'abort',
+        () => {
+            if (reloadTimer !== null) {
+                clearTimeout(reloadTimer);
+                reloadTimer = null;
+            }
+            releaseImport();
+        },
+        { once: true },
+    );
+
     win.addEventListener('dragenter', (e) => e.preventDefault(), { signal });
     win.addEventListener(
         'dragover',
@@ -69,6 +88,7 @@ export const showDataError = ({
     const instructionBox = mountTargets.uploadInstruction ?? null;
 
     const setInstructionNodes = (nodes: readonly (Node | string)[], color?: string) => {
+        if (signal.aborted) return;
         const inst = mountTargets.dataErrorInstruction ?? null;
         if (!inst) return;
         const hadPicker = Boolean(filePicker && inst.contains(filePicker));
@@ -96,7 +116,8 @@ export const showDataError = ({
     };
 
     const processFile = async (file: File | undefined | null, url: string | null) => {
-        if (card.dataset.isExtracting) return;
+        if (signal.aborted || card.dataset.isExtracting) return;
+        activeImport = true;
         card.dataset.isExtracting = 'true';
 
         let buffer: ArrayBuffer;
@@ -105,26 +126,31 @@ export const showDataError = ({
         if (file && isSupportedExt(file.name)) {
             try {
                 buffer = await file.arrayBuffer();
+                if (signal.aborted) return;
                 filename = file.name;
             } catch (err) {
+                if (signal.aborted) return;
                 setInstructionNodes([`Error: ${(err as Error).message}`], '#e07070');
-                delete card.dataset.isExtracting;
+                releaseImport();
                 return;
             }
         } else if (url && isSupportedExt(url)) {
             setInstructionStatus('Please wait', 'Downloading from Internet Archive...', 'small');
             try {
-                const response = await fetch(url);
+                const response = await fetch(url, { signal });
+                if (signal.aborted) return;
                 if (!response.ok) throw new Error('Download failed');
                 buffer = await response.arrayBuffer();
+                if (signal.aborted) return;
                 filename = url;
             } catch (err) {
+                if (signal.aborted) return;
                 setInstructionNodes([`Could not download: ${(err as Error).message}`], '#e07070');
-                delete card.dataset.isExtracting;
+                releaseImport();
                 return;
             }
         } else {
-            delete card.dataset.isExtracting;
+            releaseImport();
             return;
         }
 
@@ -133,15 +159,21 @@ export const showDataError = ({
                 buffer,
                 filename,
                 game,
+                signal,
                 onProgress: (msg) => {
-                    setInstructionStatus('Extracting...', msg);
+                    if (!signal.aborted) setInstructionStatus('Extracting...', msg);
                 },
             });
+            if (signal.aborted) return;
             setInstructionStatus('All set!', 'Reloading...');
-            setTimeout(() => window.location.reload(), 500);
+            reloadTimer = setTimeout(() => {
+                reloadTimer = null;
+                if (!signal.aborted) win.location.reload();
+            }, 500);
         } catch (err) {
+            if (signal.aborted) return;
             setInstructionNodes([`Error: ${(err as Error).message}`], '#e07070');
-            delete card.dataset.isExtracting;
+            releaseImport();
         }
     };
 
@@ -180,7 +212,7 @@ export const showDataError = ({
                         await processFile(file, null);
                     }
                 } finally {
-                    input.value = '';
+                    if (!signal.aborted) input.value = '';
                 }
             },
             { signal },

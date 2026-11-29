@@ -35,6 +35,7 @@ vi.mock('../idb.ts', () => ({
     getDB: mocks.getDB,
     loadFile: mocks.loadFile,
     saveFile: vi.fn(async () => {}),
+    saveFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../extractor.ts', () => ({

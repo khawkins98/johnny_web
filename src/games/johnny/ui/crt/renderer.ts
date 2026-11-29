@@ -73,6 +73,6 @@ export function createCrt(
             effectsA: [settings.blur ?? 0, settings.bleed ?? 0, settings.bloom ?? 0, settings.scanlines ?? 0],
             effectsB: [settings.curvature ?? 0, settings.vignette ?? 0],
         }),
-        { filter: 'linear' },
+        { filter: 'linear', maxOutputSize: Infinity },
     );
 }

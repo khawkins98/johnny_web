@@ -172,7 +172,7 @@ describe('createCrt', () => {
         }
     });
 
-    it('computes maxOutputSize with 4096 cap and fallbacks when GL parameters are zero or null', () => {
+    it('preserves hardware maxOutputSize for createCrt and falls back to 4096 when GL parameters are zero or null', () => {
         const bounded = createMockWebGL({ maxRenderbufferSize: 2048, maxViewportDims: [4096, 1536] });
         const { canvas: c1 } = attachMockCanvas(bounded.gl);
         expect(createCrt(c1, vi.fn()).maxOutputSize).toBe(1536);
@@ -181,9 +181,14 @@ describe('createCrt', () => {
         const { canvas: c2 } = attachMockCanvas(fallback.gl);
         expect(createCrt(c2, vi.fn()).maxOutputSize).toBe(4096);
 
-        const capped = createMockWebGL({ maxRenderbufferSize: 8192, maxViewportDims: [8192, 8192] });
-        const { canvas: c3 } = attachMockCanvas(capped.gl);
-        expect(createCrt(c3, vi.fn()).maxOutputSize).toBe(4096);
+        const highRes = createMockWebGL({ maxRenderbufferSize: 8192, maxViewportDims: [8192, 8192] });
+        const { canvas: c3 } = attachMockCanvas(highRes.gl);
+        const crt = createCrt(c3, vi.fn());
+        expect(crt.maxOutputSize).toBe(8192);
+        crt.draw({} as TexImageSource, 4266, 3200, { blur: 0, bleed: 0, bloom: 0, scanlines: 0 });
+        expect(c3.width).toBe(4266);
+        expect(c3.height).toBe(3200);
+        expect(highRes.gl.viewport).toHaveBeenCalledWith(0, 0, 4266, 3200);
     });
 
     it('configures LINEAR texture sampling, resizes canvas, uploads texture, binds uniforms, draws, and guards lost context', () => {

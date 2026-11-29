@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDB, loadFile, saveFile } from '../idb.ts';
+import { getDB, loadFile, saveFile, saveFiles } from '../idb.ts';
 
 interface FakeIdbHarness {
     events: string[];
@@ -16,6 +16,7 @@ interface FakeTransaction {
     oncomplete?: () => void;
     onerror?: () => void;
     onabort?: () => void;
+    abort: () => void;
     objectStore: () => {
         put: (value: ArrayBuffer | ArrayBufferView, key: string) => FakeRequest<void>;
         get: (key: string) => FakeRequest<ArrayBuffer | undefined>;
@@ -75,15 +76,28 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                         events.push(`close:${id}`);
                     },
                     transaction: () => {
+                        const snapshot = new Map(storeData);
+                        let aborted = false;
                         const tx: FakeTransaction = {
                             error: null,
+                            abort: () => {
+                                if (aborted) return;
+                                aborted = true;
+                                storeData.clear();
+                                for (const [k, v] of snapshot) storeData.set(k, v);
+                                events.push('tx:abort');
+                                queueMicrotask(() => tx.onabort?.());
+                            },
                             objectStore: () => ({
                                 put: (value: ArrayBuffer | ArrayBufferView, key: string) =>
                                     makeRequest<void>((req) => {
+                                        if (aborted) return;
                                         storeData.set(key, value);
                                         req.onsuccess?.();
-                                        if (!harness.deferTxCompletion) {
-                                            queueMicrotask(() => tx.oncomplete?.());
+                                        if (!harness.deferTxCompletion && !aborted) {
+                                            queueMicrotask(() => {
+                                                if (!aborted) tx.oncomplete?.();
+                                            });
                                         }
                                     }),
                                 get: (key: string) =>
@@ -203,5 +217,40 @@ describe('bottle idb store', () => {
         expect(harness.closeCalls).toContain(2);
         const thirdDb = await getDB({ dbName });
         expect(thirdDb).toBe(harness.handles.get(3));
+    });
+
+    it('saveFiles commits multiple entries atomically and aborts/rolls back when AbortSignal aborts', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestAtomicDB';
+
+        await saveFiles(
+            [
+                ['A.MAP', new Uint8Array([1, 2]).buffer],
+                ['B.001', new Uint8Array([3, 4]).buffer],
+            ],
+            { dbName },
+        );
+        expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([1, 2]));
+        expect(new Uint8Array((await loadFile('B.001', { dbName }))!)).toEqual(new Uint8Array([3, 4]));
+
+        // Defer transaction completion and abort mid-transaction: rolls back staged puts cleanly.
+        harness.deferTxCompletion = true;
+        const controller = new AbortController();
+        const abortedWrite = saveFiles(
+            [
+                ['A.MAP', new Uint8Array([9, 9]).buffer],
+                ['NEW.SCR', new Uint8Array([7]).buffer],
+            ],
+            { dbName, signal: controller.signal },
+        );
+        await vi.waitFor(() => {
+            expect(harness.storeData.has('NEW.SCR')).toBe(true);
+        });
+        controller.abort(new DOMException('Superseded import', 'AbortError'));
+        await expect(abortedWrite).rejects.toThrow('Superseded import');
+        expect(harness.events).toContain('tx:abort');
+        expect(harness.storeData.has('NEW.SCR')).toBe(false);
+        expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([1, 2]));
     });
 });

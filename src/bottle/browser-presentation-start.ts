@@ -107,8 +107,18 @@ export function waitForStart({
     });
 
     return new Promise((resolve, reject) => {
-        if (signal?.aborted) {
-            reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        const abortError = () => signal?.reason ?? new DOMException('Aborted', 'AbortError');
+        let settled = false;
+        const rejectIfAborted = (): boolean => {
+            if (!signal?.aborted) return false;
+            if (!settled) {
+                settled = true;
+                reject(abortError());
+            }
+            return true;
+        };
+
+        if (rejectIfAborted()) {
             return;
         }
 
@@ -141,9 +151,22 @@ export function waitForStart({
 
         if (autoStart) {
             const audioManager = audioManagerForStart();
-            resumeAudioOnFirstGesture(audioManager, signal);
+            if (rejectIfAborted()) {
+                audioManager?.stopAll?.();
+                return;
+            }
             notifyOverlay?.('none');
+            if (rejectIfAborted()) {
+                audioManager?.stopAll?.();
+                return;
+            }
             notifyPlayback?.(true);
+            if (rejectIfAborted()) {
+                audioManager?.stopAll?.();
+                return;
+            }
+            resumeAudioOnFirstGesture(audioManager, signal);
+            settled = true;
             resolve({ audioManager });
             return;
         }
@@ -156,19 +179,29 @@ export function waitForStart({
         const settingsBtn = mountTargets?.startSettingsButton ?? null;
 
         const startAbort = new AbortController();
-        signal?.addEventListener(
-            'abort',
-            () => {
-                startAbort.abort();
-                overlay?.classList.remove('visible');
-                reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-            },
-            { once: true, signal: startAbort.signal },
-        );
+        const onAbort = () => {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            if (!settled) {
+                settled = true;
+                reject(abortError());
+            }
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
 
         overlay?.classList.add('visible');
         notifyOverlay?.('title');
+        if (rejectIfAborted()) {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            return;
+        }
         settings.refreshLayout?.();
+        if (rejectIfAborted()) {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            return;
+        }
         help?.classList.remove('visible');
         helpBtn?.setAttribute('aria-expanded', 'false');
 
@@ -186,13 +219,25 @@ export function waitForStart({
             try {
                 overlay?.classList.remove('visible');
                 notifyOverlay?.('none');
+                if (rejectIfAborted()) return;
                 notifyPlayback?.(true);
+                if (rejectIfAborted()) return;
                 settings.refreshLayout?.();
-                resolve({
-                    audioManager: audioManagerForStart(),
-                });
+                if (rejectIfAborted()) return;
+                const audioManager = audioManagerForStart();
+                if (rejectIfAborted()) {
+                    audioManager?.stopAll?.();
+                    return;
+                }
+                settled = true;
+                signal?.removeEventListener('abort', onAbort);
+                resolve({ audioManager });
             } catch (err) {
-                reject(err);
+                if (!settled) {
+                    settled = true;
+                    signal?.removeEventListener('abort', onAbort);
+                    reject(err);
+                }
             }
         };
         playBtn?.addEventListener('click', start, { signal: startAbort.signal });
