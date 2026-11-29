@@ -9,6 +9,7 @@ interface FakeIdbHarness {
     handles: Map<number, FakeDbHandle>;
     lastTx: FakeTransaction | null;
     deferTxCompletion: boolean;
+    abortThrows: Error | null;
     install: () => void;
 }
 
@@ -72,6 +73,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
         handles,
         lastTx: null,
         deferTxCompletion: false,
+        abortThrows: null,
         install() {
             const fakeDb = (id: number): FakeDbHandle => {
                 const db: FakeDbHandle = {
@@ -99,6 +101,7 @@ const createFakeIndexedDB = (): FakeIdbHarness => {
                         const tx: FakeTransaction = {
                             error: null,
                             abort: () => {
+                                if (harness.abortThrows) throw harness.abortThrows;
                                 if (aborted) return;
                                 aborted = true;
                                 storeData.clear();
@@ -346,5 +349,30 @@ describe('bottle idb store', () => {
         expect(new Uint8Array(a!)).toEqual(new Uint8Array([1, 1]));
         expect(new Uint8Array(b!)).toEqual(new Uint8Array([1, 2]));
         expect(new Uint8Array(c!)).toEqual(new Uint8Array([1, 3]));
+    });
+
+    it('saveFiles resolves when AbortSignal fires after the transaction has already begun committing', async () => {
+        const harness = createFakeIndexedDB();
+        harness.install();
+        const dbName = 'BottleTestLateAbortCommitDB';
+
+        harness.deferTxCompletion = true;
+        harness.abortThrows = new DOMException('Transaction is already committing', 'InvalidStateError');
+        const controller = new AbortController();
+        const writePromise = saveFiles([['A.MAP', new Uint8Array([7, 8]).buffer]], {
+            dbName,
+            signal: controller.signal,
+        });
+
+        await vi.waitFor(() => {
+            expect(harness.storeData.has('A.MAP')).toBe(true);
+        });
+        controller.abort(new DOMException('Too late to cancel', 'AbortError'));
+        harness.deferTxCompletion = false;
+        harness.lastTx!.oncomplete?.();
+
+        await expect(writePromise).resolves.toBeUndefined();
+        expect(harness.events).not.toContain('tx:abort');
+        expect(new Uint8Array((await loadFile('A.MAP', { dbName }))!)).toEqual(new Uint8Array([7, 8]));
     });
 });

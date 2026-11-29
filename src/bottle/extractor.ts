@@ -65,8 +65,7 @@ export const extractArchiveToIndexedDB = async ({
             dbName || signal ? { ...(dbName ? { dbName } : {}), ...(signal ? { signal } : {}) } : undefined;
         await saveFiles(entries, saveOptions);
     }
-    if (signal?.aborted) throw abortReason(signal);
 
-    onProgress?.('Done!');
+    if (!signal?.aborted) onProgress?.('Done!');
     return outputs;
 };

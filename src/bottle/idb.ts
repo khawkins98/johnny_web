@@ -105,7 +105,8 @@ export const saveFiles = async (
             try {
                 tx.abort();
             } catch {
-                // Ignore if transaction is already finishing.
+                // Transaction is already committing or finished; let oncomplete/onerror settle truthfully.
+                return;
             }
             finish(abortReason(signal));
         };

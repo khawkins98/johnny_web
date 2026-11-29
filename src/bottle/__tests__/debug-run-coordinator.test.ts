@@ -306,22 +306,35 @@ describe('debug run coordinator', () => {
         expect(coordinator.status()).toMatchObject({ preview: true, band: 'night' });
     });
 
-    it('unsubscribes upstream status, aborts active attempt, and clears listeners on destroy()', () => {
+    it('unsubscribes upstream status, aborts active attempt, and neutralizes mutators on destroy()', () => {
         const upstreamUnsubscribe = vi.fn();
         let publishFromUpstream: (status: StorySequenceStatus | null) => void = () => {};
-        const upstreamStatus = vi.fn<() => StorySequenceStatus | null>(() => ({ storyDay: 1 }));
+        const upstreamStatus = vi.fn<() => StorySequenceStatus | null>(() => ({ storyDay: 1, band: 'night' }));
         const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
             publishFromUpstream = listener;
             return upstreamUnsubscribe;
         });
+        const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
+        const planFrom = vi.fn();
+        const returnToLive = vi.fn();
+        const holdPlace = vi.fn();
+        const keepVisit = vi.fn();
+        const clearRun = vi.fn();
+        const stopRuntime = vi.fn();
+        const stopAudio = vi.fn();
         const coordinator = createDebugRunCoordinator({
             sequenceTools: {
-                preview: (script, tagId) => ({ script, tagId, preview: true }),
-                planFrom: vi.fn(),
+                preview,
+                planFrom,
+                returnToLive,
+                holdPlace,
+                keepVisit,
+                clearRun,
                 status: upstreamStatus,
                 subscribeStatus,
             },
-            stopRuntime: vi.fn(),
+            stopRuntime,
+            stopAudio,
         })!;
 
         const downstreamListener = vi.fn();
@@ -339,6 +352,25 @@ describe('debug run coordinator', () => {
 
         // Upstream publications after teardown neither query status nor reach downstream listeners.
         publishFromUpstream({ storyDay: 2 });
+        expect(upstreamStatus).not.toHaveBeenCalled();
+        expect(downstreamListener).not.toHaveBeenCalled();
+
+        // Stale coordinator mutators do not stop runtime/audio or mutate shared sequenceTools.
+        expect(coordinator.request({ mode: 'preview', script: 'ACTIVITY.ADS', tagId: 1, storyDay: 2 })).toBeNull();
+        expect(coordinator.keep()).toBe(false);
+        coordinator.reset();
+        coordinator.activate({ script: 'FISHING.ADS', tagId: 3, preview: true });
+        const postDestroyAttempt = coordinator.beginAttempt();
+        expect(postDestroyAttempt.signal.aborted).toBe(true);
+        expect(postDestroyAttempt.signal.reason).toBe('destroy');
+        expect(stopRuntime).not.toHaveBeenCalled();
+        expect(stopAudio).not.toHaveBeenCalled();
+        expect(preview).not.toHaveBeenCalled();
+        expect(planFrom).not.toHaveBeenCalled();
+        expect(returnToLive).not.toHaveBeenCalled();
+        expect(holdPlace).not.toHaveBeenCalled();
+        expect(keepVisit).not.toHaveBeenCalled();
+        expect(clearRun).not.toHaveBeenCalled();
         expect(upstreamStatus).not.toHaveBeenCalled();
         expect(downstreamListener).not.toHaveBeenCalled();
 

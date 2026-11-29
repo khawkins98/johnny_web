@@ -99,6 +99,7 @@ export const createDebugRunCoordinator = ({
         childTag,
         route,
     }: StorySequenceRunRequest): StorySequenceSelection | null => {
+        if (destroyed) return null;
         const options = band == null ? { storyDay } : { storyDay, band };
         if (mode === 'live') sequenceTools.returnToLive?.();
         // A preview interrupts the gag in progress; remember it so the viewer can go back.
@@ -129,6 +130,7 @@ export const createDebugRunCoordinator = ({
 
     /** Keep the temporary day and time of day as the saved position, without a cut. */
     const keep = (): boolean => {
+        if (destroyed) return false;
         const current = status();
         if (!current) return false;
         const canKeep = sequenceTools.canKeep ? sequenceTools.canKeep(current) : Boolean(current.band);
@@ -153,6 +155,7 @@ export const createDebugRunCoordinator = ({
         request,
         keep,
         reset() {
+            if (destroyed) return;
             generation++;
             interruptionReason = 'restart';
             pendingOverride = null;
@@ -172,10 +175,22 @@ export const createDebugRunCoordinator = ({
             return () => statusListeners.delete(listener);
         },
         activate(selection: StorySequenceSelection) {
+            if (destroyed) return;
             activeSelection = selection;
             publishStatus();
         },
         beginAttempt(): DebugRunAttempt {
+            if (destroyed) {
+                const controller = new AbortController();
+                controller.abort('destroy');
+                return Object.freeze({
+                    generation,
+                    controller,
+                    get signal() {
+                        return this.controller.signal;
+                    },
+                });
+            }
             const attempt: DebugRunAttempt = Object.freeze({
                 generation,
                 controller: new AbortController(),
