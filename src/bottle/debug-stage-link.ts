@@ -2,7 +2,7 @@ const MODES = new Set(['preview', 'sequence'] as const);
 
 type DebugStageMode = 'preview' | 'sequence';
 
-interface DebugStageLink {
+export interface DebugStageLink {
     readonly script: string;
     readonly tagId: number;
     readonly storyDay: number;

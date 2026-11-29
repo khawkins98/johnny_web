@@ -156,12 +156,13 @@ describe.skipIf(!hasData)('faithful RNG stream (validated against the binary)', 
 });
 
 describe('selectWeightedBucket', () => {
-    it('applies 655-per-weight inclusive thresholds and skips undefined weights', () => {
+    it('applies 655-per-weight inclusive thresholds including sparse weights', () => {
         expect(selectWeightedBucket(655, [1])).toBe(1);
         expect(selectWeightedBucket(656, [1])).toBe(0);
         expect(selectWeightedBucket(19650, [10, 20])).toBe(2);
         expect(selectWeightedBucket(65535, [10, 20, 30, 20, 10, 10])).toBe(0);
-        expect(selectWeightedBucket(0, [undefined as unknown as number, 1])).toBe(2);
+        expect(selectWeightedBucket(0, [undefined as unknown as number, 1])).toBe(1);
+        expect(selectWeightedBucket(1, [undefined as unknown as number, 1])).toBe(2);
 
         const table = new Uint16Array(56);
         table[0] = 655;

@@ -1,6 +1,17 @@
-import { bandById } from '../../story-steps.ts';
+import { bandById, type GagRef } from '../../story-steps.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
-import type { SequenceRunRequest, SequenceStatus } from '../sequence-tools.ts';
+
+export interface ClockNoticeStatus {
+    readonly storyDay?: number;
+    readonly band?: string | null;
+    readonly night?: boolean;
+    readonly forceNight?: boolean;
+    readonly forceHighTide?: boolean;
+    readonly lowTide?: boolean;
+    readonly island?: boolean;
+    readonly preview?: boolean;
+    readonly active?: GagRef | null;
+}
 
 interface MapResumeState {
     filter: string | null;
@@ -10,16 +21,16 @@ interface MapResumeState {
 
 interface ClockNoticeOptions {
     preferences: PreferencesStore;
-    getStatus?: () => SequenceStatus | null;
-    startRun?: (request: SequenceRunRequest) => unknown;
-    keepVisit?: (visit?: { storyDay?: number; band?: string | null; preview?: boolean }) => void;
+    getStatus?: () => ClockNoticeStatus | null;
+    startRun?: (request: { mode: 'live' }) => unknown;
+    keepVisit?: () => void;
     onReturnToMap?: (resume: MapResumeState | null) => void;
     container?: HTMLElement;
 }
 
 interface ClockNoticeHandle {
     element: HTMLElement;
-    update: (status: SequenceStatus | null) => void;
+    update: (status: ClockNoticeStatus | null) => void;
     markVisit: (resume: MapResumeState | null) => void;
     markChildVisit: () => void;
     clearResume: () => void;
@@ -27,7 +38,7 @@ interface ClockNoticeHandle {
 }
 
 /** Summarize the current story day, sky, scene exceptions, and beach tide. */
-export function describeClockConditions(status: SequenceStatus, preferences: PreferencesStore): string {
+export function describeClockConditions(status: ClockNoticeStatus, preferences: PreferencesStore): string {
     const local = preferences.get('jc-time') === 'local';
     const night =
         status?.forceNight || status?.band
@@ -87,7 +98,7 @@ export function createClockNotice({
     // Go back was pressed before the interrupted gag is running again: open once it is.
     let reopenWhenPlaying = false;
     let reopenToken = 0;
-    let temporaryStatus: SequenceStatus | null = null;
+    let temporaryStatus: ClockNoticeStatus | null = null;
 
     const reopenMap = (token = reopenToken): void => {
         if (destroyed || token !== reopenToken) return;
@@ -118,7 +129,7 @@ export function createClockNotice({
     returnLive.addEventListener('click', onReturnLiveClick);
     saveClock.addEventListener('click', onSaveClockClick);
 
-    const update = (status: SequenceStatus | null): void => {
+    const update = (status: ClockNoticeStatus | null): void => {
         if (destroyed) return;
         // The visit is over (it ran out, or was kept with Stay here): nothing to come back from.
         if (temporaryStatus?.band && !status?.band) visitFromTimeline = false;

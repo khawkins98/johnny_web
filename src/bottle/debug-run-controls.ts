@@ -47,7 +47,6 @@ export const mountDebugRunControls = ({
     debugStoryDayKey,
     session,
     isDestroyed,
-    onStatusSync,
 }: {
     container: HTMLElement;
     sequenceTools: StorySequenceApi | null;
@@ -60,7 +59,6 @@ export const mountDebugRunControls = ({
     debugStoryDayKey: string;
     session: BottleSessionController<StorySequenceSelection> | null;
     isDestroyed: () => boolean;
-    onStatusSync: (status: StorySequenceStatus | null | undefined, preferRuntimeState: boolean) => void;
 }): DebugRunControlsHandle => {
     const resolvedExtensions = (scriptExtensions?.length ? scriptExtensions : ['.ADS']).map((ext) =>
         (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase(),
@@ -531,7 +529,6 @@ export const mountDebugRunControls = ({
     renderSequenceStatus = (nextStatus?: StorySequenceStatus | null): void => {
         if (!sequenceTools || isDestroyed()) return;
         const status = nextStatus !== undefined ? nextStatus : sequenceTools.status?.();
-        onStatusSync(status, nextStatus === undefined);
         if (!status) {
             sequenceStatus.textContent = 'No sequence is queued yet.';
             return;

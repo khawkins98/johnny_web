@@ -19,6 +19,14 @@ import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '.
 import { johnnyCastaway } from '../manifest.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 
+export interface PreviewTitleStateProvider {
+    preview?: (
+        script: string,
+        tagId: number,
+        options?: { storyDay?: number; band?: string | null },
+    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
+}
+
 interface PreviewCanvasOptions {
     width?: number;
     height?: number;

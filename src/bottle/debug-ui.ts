@@ -92,8 +92,6 @@ export function setupDebugUI({
 
     const drag = attachDebugPanelDrag(container, title, () => destroyed);
 
-    let syncNightCheckbox: (status?: StorySequenceStatus | null, preferRuntimeState?: boolean) => void = () => {};
-
     const runControls = mountDebugRunControls({
         container,
         sequenceTools,
@@ -106,7 +104,6 @@ export function setupDebugUI({
         debugStoryDayKey,
         session,
         isDestroyed: () => destroyed,
-        onStatusSync: (status, preferRuntimeState) => syncNightCheckbox(status, preferRuntimeState),
     });
 
     // Keep traceBtn as a direct child of #debug-menu (`#debug-menu > button.debug-control`).
@@ -163,7 +160,7 @@ export function setupDebugUI({
         __DEBUG__.setNightMode((e.target as HTMLInputElement).checked);
     });
 
-    syncNightCheckbox = (status?: StorySequenceStatus | null, preferRuntimeState = true) => {
+    const syncNightCheckbox = (status?: StorySequenceStatus | null, preferRuntimeState = true): void => {
         const state = __DEBUG__.getState();
         if (preferRuntimeState && state && (state.titleState?.night !== undefined || state.isNightMode !== undefined)) {
             timeCheckbox.checked = state.titleState?.night ?? state.isNightMode === true;
@@ -175,6 +172,13 @@ export function setupDebugUI({
         }
         if (state) timeCheckbox.checked = state.titleState?.night ?? state.isNightMode === true;
     };
+
+    const unsubscribeNightStatus =
+        sequenceTools?.subscribeStatus?.((nextStatus) => {
+            if (destroyed) return;
+            const status = nextStatus !== undefined ? nextStatus : sequenceTools.status?.();
+            syncNightCheckbox(status, nextStatus === undefined);
+        }) ?? null;
 
     timeLabel.prepend(timeCheckbox);
     timeLabel.title = 'Override day/night for the currently playing sequence.';
@@ -237,7 +241,7 @@ export function setupDebugUI({
             drag.anchorToLeft();
         }
         runControls.populate();
-        syncNightCheckbox();
+        syncNightCheckbox(sequenceTools?.status?.(), true);
         debugConsole.syncBufferedLogs();
     };
 
@@ -274,6 +278,7 @@ export function setupDebugUI({
         drag.destroy();
         window.removeEventListener('keydown', onKeydown);
         runControls.destroy();
+        unsubscribeNightStatus?.();
         unsubscribeDiagnostics();
         debugConsole.destroy();
         container.remove();

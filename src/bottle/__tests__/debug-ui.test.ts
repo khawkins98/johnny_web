@@ -356,7 +356,10 @@ describe('developer sequence controls', () => {
     });
 
     it('labels selected controls separately from live playback', () => {
-        let publishStatus!: () => void;
+        const statusListeners = new Set<() => void>();
+        const publishStatus = () => {
+            for (const listener of statusListeners) listener();
+        };
         const resourceProvider = {
             names: () => ['ACTIVITY.ADS', 'FISHING.ADS', 'JOHNNY.ADS', 'MARY.ADS', 'STAND.ADS', 'VISITOR.ADS'],
             resolve: (name: string) =>
@@ -390,9 +393,9 @@ describe('developer sequence controls', () => {
                 lowTide: true,
             })),
             subscribeStatus: vi.fn((listener: () => void) => {
-                publishStatus = listener;
+                statusListeners.add(listener);
                 listener();
-                return vi.fn();
+                return () => statusListeners.delete(listener);
             }),
         };
         mountDebugUI({
@@ -556,7 +559,10 @@ describe('developer sequence controls', () => {
     });
 
     it('matches initialStageHash and active playback scripts case-insensitively when lowercase names arrive late', () => {
-        let publishStatus!: () => void;
+        const statusListeners = new Set<() => void>();
+        const publishStatus = () => {
+            for (const listener of statusListeners) listener();
+        };
         const lateProvider: ResourceProvider = {
             names: () => ['alpha.scn', 'zeta.cmd', 'ignore.ads'],
             resolve: (name: string) =>
@@ -578,8 +584,8 @@ describe('developer sequence controls', () => {
             describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
             status: vi.fn<() => Record<string, unknown> | null>(() => null),
             subscribeStatus: vi.fn((listener: () => void) => {
-                publishStatus = listener;
-                return vi.fn();
+                statusListeners.add(listener);
+                return () => statusListeners.delete(listener);
             }),
         };
 
@@ -658,13 +664,16 @@ describe('developer sequence controls', () => {
 
     it('pushes sequence status updates via subscribeStatus without polling setInterval', () => {
         const setIntervalSpy = vi.spyOn(window, 'setInterval');
-        let publishStatus!: (status: Record<string, unknown> | null) => void;
+        const statusListeners = new Set<(status: Record<string, unknown> | null) => void>();
+        const publishStatus = (status: Record<string, unknown> | null) => {
+            for (const listener of statusListeners) listener(status);
+        };
         const sequenceTools = {
             describe: vi.fn(() => ({ fixedDay: null, action: 'starting-event' })),
             status: vi.fn(() => null),
             subscribeStatus: vi.fn((listener: (status: Record<string, unknown> | null) => void) => {
-                publishStatus = listener;
-                return vi.fn();
+                statusListeners.add(listener);
+                return () => statusListeners.delete(listener);
             }),
         };
 
@@ -823,7 +832,8 @@ describe('developer sequence controls', () => {
         const removeListenerSpy = vi.spyOn(window, 'removeEventListener');
         handle.destroy();
         expect(document.querySelector('#debug-menu')).toBeNull();
-        expect(unsubStatus).toHaveBeenCalledOnce();
+        expect(sequenceTools.subscribeStatus).toHaveBeenCalledTimes(2);
+        expect(unsubStatus).toHaveBeenCalledTimes(2);
         expect(unsubLogs).toHaveBeenCalledOnce();
         expect(unsubClear).toHaveBeenCalledOnce();
         expect(removeListenerSpy).toHaveBeenCalledWith('mousemove', expect.any(Function));
@@ -976,7 +986,10 @@ describe('developer sequence controls', () => {
     });
 
     it('ignores repeated D keydown events and syncs night-mode checkbox across sequence transitions', () => {
-        let publishStatus!: (status: Record<string, unknown> | null) => void;
+        const statusListeners = new Set<(status: Record<string, unknown> | null) => void>();
+        const publishStatus = (status: Record<string, unknown> | null) => {
+            for (const listener of statusListeners) listener(status);
+        };
         processMocks.debug.getState.mockReturnValue({
             titleState: { night: false },
             data: { name: 'ACTIVITY.ADS' },
@@ -993,11 +1006,17 @@ describe('developer sequence controls', () => {
                 active: { script: 'ACTIVITY.ADS', tagId: 1 },
             })),
             subscribeStatus: vi.fn((listener: (status: Record<string, unknown> | null) => void) => {
-                publishStatus = listener;
-                return vi.fn();
+                statusListeners.add(listener);
+                return () => {
+                    statusListeners.delete(listener);
+                };
             }),
         };
-        mountDebugUI({ sequenceTools: sequenceTools as never, resourceProvider: makeResourceProvider(), storage });
+        const handle = mountDebugUI({
+            sequenceTools: sequenceTools as never,
+            resourceProvider: makeResourceProvider(),
+            storage,
+        });
         const panel = document.querySelector('#debug-menu') as HTMLElement;
         const nightCheckbox = document.querySelector('[data-debug-control="night-mode"]') as HTMLInputElement;
 
@@ -1028,6 +1047,19 @@ describe('developer sequence controls', () => {
             remaining: 2,
             night: false,
             active: { script: 'FISHING.ADS', tagId: 1 },
+        });
+        expect(nightCheckbox.checked).toBe(false);
+
+        // Explicit Night Mode status subscription unsubscribes on destroy()
+        handle.destroy();
+        expect(statusListeners.size).toBe(0);
+        publishStatus({
+            storyDay: 4,
+            current: 1,
+            total: 3,
+            remaining: 2,
+            night: true,
+            active: { script: 'MARY.ADS', tagId: 1 },
         });
         expect(nightCheckbox.checked).toBe(false);
     });

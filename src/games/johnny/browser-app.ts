@@ -1,12 +1,12 @@
-import type { BottleMountTargets } from '../../bottle/game-package.ts';
+import type { BottleMountTargets, StorySequenceApi } from '../../bottle/game-package.ts';
 import { runBrowserPresentation } from '../../bottle/browser-presentation.ts';
 import { setupDebugUI } from '../../bottle/debug-ui.ts';
 import { johnnyCastaway } from './manifest.ts';
 import './ui/styles/index.ts';
-import { setupEnhancedUI } from './ui/enhanced.ts';
-import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.ts';
-import { createTimelineDialog } from './ui/timeline/timeline-dialog.ts';
-import { setupShareLink } from './ui/share-link.ts';
+import { setupEnhancedUI, type IslandLogSequenceTools } from './ui/enhanced.ts';
+import { setupSettingsUI, SOUND_SETTING_KEY, type SettingsStoryController } from './ui/settings.ts';
+import { createTimelineDialog, type TimelineSequenceTools } from './ui/timeline/timeline-dialog.ts';
+import { setupShareLink, type ShareLinkSequenceTools } from './ui/share-link.ts';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS } from './ui/holidays.ts';
 import { createJohnnyStoryController } from './story-controller.ts';
 import { runJohnnySequenceTransition } from './ui/transitions.ts';
@@ -88,6 +88,54 @@ const resolveMountTargets = ({
     };
 };
 
+const adaptEnhancedSequenceTools = (api: StorySequenceApi | null | undefined): IslandLogSequenceTools | null => {
+    if (!api) return null;
+    const { status, subscribeStatus, startRun, getStoryDay, setStoryDay } = api;
+    return {
+        ...(status ? { status: () => status.call(api) } : {}),
+        ...(subscribeStatus ? { subscribeStatus: (listener) => subscribeStatus.call(api, listener) } : {}),
+        ...(startRun ? { startRun: (request) => startRun.call(api, request) } : {}),
+        ...(getStoryDay ? { getStoryDay: () => getStoryDay.call(api) } : {}),
+        ...(setStoryDay ? { setStoryDay: (day) => setStoryDay.call(api, day) } : {}),
+    };
+};
+
+const adaptSettingsStoryController = (api: StorySequenceApi | null | undefined): SettingsStoryController | null => {
+    if (!api) return null;
+    const { getStoryDay, resetStory } = api;
+    return {
+        ...(getStoryDay ? { getStoryDay: () => getStoryDay.call(api) } : {}),
+        ...(resetStory ? { resetStory: () => resetStory.call(api) } : {}),
+    };
+};
+
+const adaptTimelineSequenceTools = (api: StorySequenceApi | null | undefined): TimelineSequenceTools | null => {
+    if (!api) return null;
+    const { preview, status, subscribeStatus, startRun, keepVisit, getStoryDay, getStartTime, snapshot } = api;
+    return {
+        preview: (script, tagId, options) => {
+            const selection = preview.call(api, script, tagId, options);
+            return selection ? { titleState: selection.titleState } : null;
+        },
+        ...(status ? { status: () => status.call(api) } : {}),
+        ...(subscribeStatus ? { subscribeStatus: (listener) => subscribeStatus.call(api, listener) } : {}),
+        ...(startRun ? { startRun: (request) => startRun.call(api, request) } : {}),
+        ...(keepVisit ? { keepVisit: () => keepVisit.call(api) } : {}),
+        ...(getStoryDay ? { getStoryDay: () => getStoryDay.call(api) } : {}),
+        ...(getStartTime ? { getStartTime: () => getStartTime.call(api) } : {}),
+        ...(snapshot ? { snapshot: () => snapshot.call(api) } : {}),
+    };
+};
+
+const adaptShareLinkSequenceTools = (api: StorySequenceApi | null | undefined): ShareLinkSequenceTools | null => {
+    if (!api) return null;
+    const { subscribeStatus, startRun } = api;
+    return {
+        ...(subscribeStatus ? { subscribeStatus: (listener) => subscribeStatus.call(api, listener) } : {}),
+        ...(startRun ? { startRun: (request) => startRun.call(api, request) } : {}),
+    };
+};
+
 export const runJohnnyCastaway = ({
     uiState = createJohnnyUIState(),
     urlSync = createUrlSyncService(),
@@ -117,7 +165,10 @@ export const runJohnnyCastaway = ({
         setupDebugUI,
         setupEnhancedUI: (options) => {
             const ui = setupEnhancedUI({
-                ...options,
+                settings: options.settings,
+                sceneFlow: options.sceneFlow,
+                resolveEntry: options.resolveEntry,
+                sequenceTools: adaptEnhancedSequenceTools(options.sequenceTools),
                 preferences,
                 uiState,
             });
@@ -128,7 +179,10 @@ export const runJohnnyCastaway = ({
         autoStart: () => saver.armed,
         setupSettingsUI: (options) =>
             setupSettingsUI({
-                ...options,
+                getAudioManager: options.getAudioManager,
+                onRestart: options.onRestart,
+                onOpenDebugPanel: options.onOpenDebugPanel,
+                storyController: adaptSettingsStoryController(options.storyController),
                 preferences,
                 uiState,
             }),
@@ -136,12 +190,12 @@ export const runJohnnyCastaway = ({
         setupSceneFlowUI: (options) => {
             const panel = createTimelineDialog({
                 resolveEntry: options.resolveEntry,
-                sequenceTools: options.sequenceTools,
+                sequenceTools: adaptTimelineSequenceTools(options.sequenceTools),
                 preferences,
                 uiState,
             });
             const share = setupShareLink({
-                sequenceTools: options.sequenceTools,
+                sequenceTools: adaptShareLinkSequenceTools(options.sequenceTools),
                 urlSync,
             });
             return {

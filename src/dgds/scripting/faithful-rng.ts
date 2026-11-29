@@ -47,9 +47,7 @@ export function extractFaithfulSeed(
 export const selectWeightedBucket = (rawWord: number, weights: readonly number[]): number => {
     let remaining = rawWord;
     for (let index = 0; index < weights.length; index++) {
-        const weight = weights[index];
-        if (weight === undefined) continue;
-        const threshold = weight * 655;
+        const threshold = (weights[index] ?? 0) * 655;
         if (remaining <= threshold) return index + 1;
         remaining -= threshold;
     }

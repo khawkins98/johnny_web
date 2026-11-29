@@ -7,6 +7,7 @@ import {
     type DescribedGag,
     type GagFactsResult,
     type GagRef,
+    type VisitGagInput,
 } from '../../story-steps.ts';
 import { placeForGag } from '../../island-places.ts';
 import { DEFAULT_START_TIME } from '../../start-time.ts';
@@ -14,12 +15,39 @@ import { getSharedPreferencesStore, type PreferencesStore } from '../../state/pr
 import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
 import { isolateDialog } from '../dialog-background.ts';
 import { createFloatingCog } from '../floating-cog.ts';
-import type { SequenceStatus, SequenceTools } from '../sequence-tools.ts';
 import { renderStoryStepper, type StepperState } from '../story-stepper.ts';
 import { playStepEntrance, stepDirection } from '../story-step-motion.ts';
 import { createCardFaceQueue, type CardFaceQueue } from '../story-card-faces.ts';
-import { createClockNotice, describeClockConditions } from './clock-notice.ts';
-import { createSceneOutline, describeGagName, renderSourceLinks } from './scene-outline.ts';
+import { createClockNotice, describeClockConditions, type ClockNoticeStatus } from './clock-notice.ts';
+import {
+    createSceneOutline,
+    describeGagName,
+    renderSourceLinks,
+    type ChildSceneRunRequest,
+    type SceneOutlineSequenceTools,
+} from './scene-outline.ts';
+
+export interface TimelineStatus extends ClockNoticeStatus {
+    readonly tidePhase?: number | null;
+    readonly startTime?: number;
+    readonly current?: number;
+    readonly total?: number;
+}
+
+export type TimelineRunRequest =
+    | { mode: 'live' }
+    | { mode: 'preview'; script: string; tagId: number; storyDay: number; band: string }
+    | ChildSceneRunRequest;
+
+export interface TimelineSequenceTools extends SceneOutlineSequenceTools {
+    status?: () => TimelineStatus | null;
+    subscribeStatus?: (listener: (status: TimelineStatus | null) => void) => (() => void) | void;
+    startRun?: (request: TimelineRunRequest) => unknown;
+    keepVisit?: () => void;
+    getStoryDay?: () => number;
+    getStartTime?: () => number | null;
+    snapshot?: () => readonly VisitGagInput[];
+}
 
 interface SceneFlowPanelHandle {
     open: () => void;
@@ -29,7 +57,7 @@ interface SceneFlowPanelHandle {
 
 interface CreateTimelineDialogOptions {
     resolveEntry?: (name: string) => unknown;
-    sequenceTools?: SequenceTools | null;
+    sequenceTools?: TimelineSequenceTools | null;
     preferences?: PreferencesStore;
     uiState?: JohnnyUIState;
 }
@@ -188,7 +216,7 @@ export function createTimelineDialog({
         },
     });
 
-    const liveSpot = (status: SequenceStatus) => ({
+    const liveSpot = (status: TimelineStatus) => ({
         day: status?.storyDay || sequenceTools?.getStoryDay?.() || 1,
         band: bandForPhase(status?.tidePhase as number | null | undefined)?.id ?? null,
         gag: status?.active
@@ -201,7 +229,7 @@ export function createTimelineDialog({
 
     // Keep the open screen on where Johnny is: the map tracks the day and time, and the
     // scene screen (when it is showing the running gag) follows on to the next gag.
-    const followLive = (status: SequenceStatus, level: 'home' | 'detail' = step?.level ?? 'home'): void => {
+    const followLive = (status: TimelineStatus, level: 'home' | 'detail' = step?.level ?? 'home'): void => {
         const live = liveSpot(status);
         step = {
             level: level === 'detail' && live.gag ? 'detail' : 'home',
@@ -275,7 +303,7 @@ export function createTimelineDialog({
         body.appendChild(p);
     };
 
-    const renderStoryTimeline = (status: SequenceStatus): HTMLElement | null => {
+    const renderStoryTimeline = (status: TimelineStatus): HTMLElement | null => {
         const live = liveSpot(status);
         if (!step || step.followLive) followLive(status);
         const currentStep = step!;

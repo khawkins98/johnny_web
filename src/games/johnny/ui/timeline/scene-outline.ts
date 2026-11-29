@@ -9,7 +9,24 @@ import type { TtmTag } from '../../../../dgds/resources/ttm.ts';
 import type { PreviewRouteStep } from '../../../../dgds/scripting/runtime.ts';
 import type { GagRef } from '../../story-steps.ts';
 import { buildSceneFlowMap } from '../scene-flow-graph.ts';
-import type { SequenceTools } from '../sequence-tools.ts';
+import type { PreviewTitleStateProvider } from '../preview-runtime.ts';
+
+export interface ChildSceneRunRequest {
+    mode: 'preview-child';
+    script: string;
+    tagId: number;
+    storyDay: number;
+    band?: string | null;
+    slot: number;
+    childTag: number;
+    route?: readonly PreviewRouteStep[];
+}
+
+export interface SceneOutlineSequenceTools extends PreviewTitleStateProvider {
+    status?: () => { readonly storyDay?: number } | null;
+    getStoryDay?: () => number;
+    startRun?: (request: ChildSceneRunRequest) => unknown;
+}
 
 const REPO_URL = 'https://github.com/khawkins98/johnny_web';
 // The git ref the "see the source / docs" links point at. `main` is correct once
@@ -29,7 +46,7 @@ interface GagOutlineStep {
 
 interface SceneOutlineOptions {
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: SequenceTools | null;
+    sequenceTools?: SceneOutlineSequenceTools | null;
     isPanelOpen: () => boolean;
     onAfterPlayChild?: () => void;
 }

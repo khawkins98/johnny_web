@@ -11,8 +11,7 @@
 import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
 import type { DgdsRuntime } from '../../../dgds/scripting/runtime.ts';
 import type { BrowserFramePresenter } from '../../../dgds/hosts/browser-frame-presenter.ts';
-import { createJohnnyPreviewRuntime, createPreviewCanvas } from './preview-runtime.ts';
-import type { SequenceTools } from './sequence-tools.ts';
+import { createJohnnyPreviewRuntime, createPreviewCanvas, type PreviewTitleStateProvider } from './preview-runtime.ts';
 import type { GagRef } from '../story-steps.ts';
 
 export const CARD_WIDTH = 320;
@@ -172,7 +171,7 @@ function captureGagFrame({
     isCancelled,
 }: {
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: SequenceTools | null;
+    sequenceTools?: PreviewTitleStateProvider | null;
     script: string;
     tagId: number;
     storyDay?: number;
@@ -377,7 +376,7 @@ export function createCardFaceQueue({
     store = createFaceStore(),
 }: {
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: SequenceTools | null;
+    sequenceTools?: PreviewTitleStateProvider | null;
     store?: FaceStore;
 }): CardFaceQueue {
     const memory = new Map<string, CardFaceImage | null>();

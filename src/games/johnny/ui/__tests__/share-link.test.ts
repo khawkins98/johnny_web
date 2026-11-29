@@ -1,17 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setupShareLink, shareHashFor } from '../share-link.ts';
-import type { SequenceStatus } from '../sequence-tools.ts';
+import { setupShareLink, shareHashFor, type ShareLinkStatus } from '../share-link.ts';
 
 const tools = () => {
-    const listeners = new Set<(status: SequenceStatus | null) => void>();
+    const listeners = new Set<(status: ShareLinkStatus | null) => void>();
     return {
         startRun: vi.fn(),
-        subscribeStatus: (listener: (status: SequenceStatus | null) => void) => {
+        subscribeStatus: (listener: (status: ShareLinkStatus | null) => void) => {
             listeners.add(listener);
-            return () => listeners.delete(listener);
+            return () => {
+                listeners.delete(listener);
+            };
         },
-        publish: (status: SequenceStatus | null) => {
+        publish: (status: ShareLinkStatus | null) => {
             for (const listener of listeners) listener(status);
         },
         count: () => listeners.size,
@@ -49,7 +50,7 @@ describe('share link', () => {
 
     it('rewrites the address as gags play, without adding history entries', () => {
         const sequenceTools = tools();
-        const link = setupShareLink({ sequenceTools: sequenceTools as never });
+        const link = setupShareLink({ sequenceTools });
         const before = window.history.length;
         sequenceTools.publish({ active: { script: 'FISHING.ADS', tagId: 3 }, storyDay: 2, tidePhase: 3 });
         expect(window.location.hash).toBe('#stage=FISHING.ADS:3&day=2&mode=preview&time=early');
@@ -66,7 +67,7 @@ describe('share link', () => {
 
     it('plays a link pasted into an open page, and ignores junk', () => {
         const sequenceTools = tools();
-        const link = setupShareLink({ sequenceTools: sequenceTools as never });
+        const link = setupShareLink({ sequenceTools });
         window.location.hash = '#stage=VISITOR.ADS:4&day=7&mode=preview&time=late';
         window.dispatchEvent(new Event('hashchange'));
         expect(sequenceTools.startRun).toHaveBeenCalledWith({
