@@ -188,7 +188,16 @@ export async function loadBrowserPresentationResources({
         allowImport?: boolean;
     }): null => {
         if (!isActive()) return null;
-        showDataError({ game, mountTargets, missing, detail, onOverlayChange, allowImport, signal: dataErrorSignal });
+        showDataError({
+            game,
+            mountTargets,
+            missing,
+            detail,
+            onOverlayChange,
+            allowImport,
+            signal: dataErrorSignal,
+            isActive,
+        });
         return null;
     };
 

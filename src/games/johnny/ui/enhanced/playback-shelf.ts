@@ -155,7 +155,10 @@ export function createPlaybackShelf({
         restoreBar.hidden = restore.hidden = hudVisible || !isTvTabVisible();
     };
 
-    restoreClose.onclick = () => onDismissTvTab();
+    restoreClose.onclick = () => {
+        if (destroyed || !isCurrentMount()) return;
+        onDismissTvTab();
+    };
 
     const deckButtons: HTMLButtonElement[] = [];
     const button = (
@@ -174,7 +177,10 @@ export function createPlaybackShelf({
                 : paintedControl(symbol, symbol === 'speed' ? '1×' : symbol === 'sound' ? 'ON' : '');
         b.setAttribute('aria-label', label);
         b.title = label;
-        b.onclick = action;
+        b.onclick = () => {
+            if (destroyed || !isCurrentMount()) return;
+            action();
+        };
         (symbol === 'hide' ? deckTabs : tools).append(b);
         deckButtons.push(b);
         return b;
@@ -199,7 +205,7 @@ export function createPlaybackShelf({
     button('jc-deck-picture', 'Picture', 'picture', () => onOpenPicture?.());
     button('jc-deck-options', 'Options', 'options', () => onOpenOptions?.());
     const toggleFullView = (): void => {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         setFullView(!uiState.getState().fullView);
     };
     button('jc-deck-fullscreen', 'Full view', 'full', toggleFullView);
@@ -290,7 +296,7 @@ export function createPlaybackShelf({
     }
 
     const toggleShelf = (): void => {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         setShelfReceded(!shelfReceded);
         announcementEl.textContent = shelfReceded
             ? 'Shelf tucked away. Point at it, or press B, to bring it back.'
@@ -300,6 +306,7 @@ export function createPlaybackShelf({
     recede.onclick = toggleShelf;
 
     shelfHandle.onclick = () => {
+        if (destroyed || !isCurrentMount()) return;
         // Hovering already revealed the shelf; a mouse or pen click must not tuck it straight back.
         // Not every browser gives click a pointer type, so use the press that led to it.
         const hovering = !keyboardInput && Boolean(lastPointerType) && lastPointerType !== 'touch';
@@ -314,11 +321,13 @@ export function createPlaybackShelf({
 
     const hovers = (event: PointerEvent): boolean => event.pointerType !== 'touch';
     const onShelfEnter = (event: PointerEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (!hovers(event) || !shelfReceded || !hudVisible || suppressPointerEnterUntilMove) return;
         pointerOnShelf = true;
         setShelfPeek(true);
     };
     const onShelfLeave = (event: PointerEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (!hovers(event)) return;
         pointerOnShelf = false;
         peekPinned = false;
@@ -330,6 +339,7 @@ export function createPlaybackShelf({
     }
 
     const onDeckFocusIn = (): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (!shelfReceded) return;
         setShelfPeek(true);
         settleShelfPeek();
@@ -337,6 +347,7 @@ export function createPlaybackShelf({
     deck.addEventListener('focusin', onDeckFocusIn);
 
     const onShelfFocusOut = (event: FocusEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (!shelfPeeking || onShelf(event.relatedTarget)) return;
         peekPinned = false;
         settleShelfPeek();
@@ -345,6 +356,7 @@ export function createPlaybackShelf({
     shelfHandle.addEventListener('focusout', onShelfFocusOut);
 
     const onPointerMove = (event: PointerEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (!hovers(event) || !suppressPointerEnterUntilMove) return;
         suppressPointerEnterUntilMove = false;
         // A one-step pointer move onto the shelf fires pointerenter before pointermove; recover peek if now on shelf.
@@ -356,6 +368,7 @@ export function createPlaybackShelf({
     document.addEventListener('pointermove', onPointerMove, true);
 
     const onOutsidePointerDown = (event: PointerEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         keyboardInput = false;
         lastPointerType = event.pointerType || 'mouse';
         if (hovers(event)) suppressPointerEnterUntilMove = false;
@@ -367,6 +380,7 @@ export function createPlaybackShelf({
     // nothing to scroll. So the wheel (or a two-finger scroll) raises it and holds it there;
     // scrolling up, a click elsewhere or Esc tucks it again. Panels that scroll keep the wheel.
     const onShelfWheel = (event: WheelEvent): void => {
+        if (destroyed || !isCurrentMount()) return;
         if (uiState.getState().activeDialog !== 'none') return;
         if (!shelfReceded || !hudVisible || event.ctrlKey || Math.abs(event.deltaY) < 4) return;
         if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -416,6 +430,7 @@ export function createPlaybackShelf({
     }
 
     restore.onclick = () => {
+        if (destroyed || !isCurrentMount()) return;
         setHudVisible(true);
         focusShelf(logButton);
     };

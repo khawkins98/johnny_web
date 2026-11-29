@@ -14,6 +14,16 @@ const assertArchiveByteSize = (byteLength: number): void => {
     }
 };
 
+const cancelResponseBody = (response: Response | null): void => {
+    const body = response?.body;
+    if (!body || body.locked || typeof body.cancel !== 'function') return;
+    try {
+        void Promise.resolve(body.cancel()).catch(() => {});
+    } catch {
+        // Ignore cancel errors from already-closed or mocked streams.
+    }
+};
+
 const readBoundedResponseBody = async (response: Response): Promise<ArrayBuffer> => {
     const rawContentLength =
         typeof response.headers?.get === 'function' ? response.headers.get('content-length') : null;
@@ -105,6 +115,7 @@ export const showDataError = ({
     onOverlayChange,
     allowImport = true,
     signal: mountSignal,
+    isActive,
 }: {
     game: GamePackageDefinition;
     mountTargets: BottleMountTargets;
@@ -113,8 +124,12 @@ export const showDataError = ({
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
     allowImport?: boolean;
     signal?: AbortSignal;
+    isActive?: () => boolean;
 }): (() => void) => {
+    const isCancelledOrSuperseded = (): boolean => Boolean(mountSignal?.aborted || (isActive && !isActive()));
+    if (isCancelledOrSuperseded()) return () => {};
     onOverlayChange?.('data-error');
+    if (isCancelledOrSuperseded()) return () => {};
     const overlay = mountTargets.dataErrorOverlay ?? null;
     if (!overlay) return () => {};
 
@@ -282,18 +297,46 @@ export const showDataError = ({
             }
         } else if (url && isSupportedExt(extractUrlPathname(url))) {
             setInstructionStatus('Please wait', 'Downloading archive...', 'small');
+            const downloadController = new AbortController();
+            const onOverlayAbort = () => downloadController.abort();
+            if (signal.aborted) {
+                downloadController.abort();
+            } else {
+                signal.addEventListener('abort', onOverlayAbort, { once: true });
+            }
+            let response: Response | null = null;
+            const cancelResponse = () => {
+                const target = response;
+                response = null;
+                cancelResponseBody(target);
+            };
             try {
-                const response = await fetch(url, { signal });
-                if (signal.aborted) return;
-                if (!response.ok) throw new Error('Download failed');
+                response = await fetch(url, { signal: downloadController.signal });
+                if (signal.aborted) {
+                    cancelResponse();
+                    if (!downloadController.signal.aborted) downloadController.abort();
+                    return;
+                }
+                if (!response.ok) {
+                    cancelResponse();
+                    if (!downloadController.signal.aborted) downloadController.abort();
+                    throw new Error('Download failed');
+                }
                 buffer = await readBoundedResponseBody(response);
+                response = null;
                 if (signal.aborted) return;
                 filename = extractUrlPathname(url);
             } catch (err) {
+                cancelResponse();
+                if (!downloadController.signal.aborted) {
+                    downloadController.abort();
+                }
                 if (signal.aborted) return;
                 setInstructionNodes([`Could not download: ${(err as Error).message}`], '#e07070');
                 releaseImport();
                 return;
+            } finally {
+                signal.removeEventListener('abort', onOverlayAbort);
             }
         } else if (file && !file.name.includes('.')) {
             try {

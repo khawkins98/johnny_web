@@ -748,17 +748,24 @@ describe('starting playback', () => {
             expect(extractSpy).not.toHaveBeenCalled();
             expect('isExtracting' in card.dataset).toBe(false);
 
-            // 2. Dropped URL with oversized Content-Length rejects before reading response body
+            // 2. Dropped URL with oversized Content-Length cancels unread response stream + aborts fetch signal
             const cancelHeaderBody = vi.fn(async () => {});
+            let oversizedSignal: AbortSignal | null | undefined;
             const oversizedHeaderResponse = {
                 ok: true,
                 headers: new Headers({ 'content-length': String(MAX_ARCHIVE_INPUT_BYTES + 1) }),
-                body: { getReader: vi.fn(() => ({ read: vi.fn(), cancel: cancelHeaderBody })) },
+                body: {
+                    cancel: cancelHeaderBody,
+                    getReader: vi.fn(() => ({ read: vi.fn(), cancel: cancelHeaderBody })),
+                },
                 arrayBuffer: vi.fn(async () => new ArrayBuffer(0)),
             } as unknown as Response;
             vi.stubGlobal(
                 'fetch',
-                vi.fn(async () => oversizedHeaderResponse),
+                vi.fn(async (_url: unknown, init?: RequestInit) => {
+                    oversizedSignal = init?.signal;
+                    return oversizedHeaderResponse;
+                }),
             );
             const urlDrop1 = new Event('drop') as Event & { dataTransfer: unknown };
             urlDrop1.dataTransfer = {
@@ -771,6 +778,37 @@ describe('starting playback', () => {
                 expect(inst.textContent).toContain('exceeds maximum allowed size');
             });
             expect(oversizedHeaderResponse.arrayBuffer).not.toHaveBeenCalled();
+            expect(cancelHeaderBody).toHaveBeenCalledOnce();
+            expect(oversizedSignal?.aborted).toBe(true);
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 2b. Failed HTTP response (e.g. 403) cancels unread response body + aborts fetch signal cleanly
+            const cancelForbiddenBody = vi.fn(async () => {});
+            let forbiddenSignal: AbortSignal | null | undefined;
+            const forbiddenResponse = {
+                ok: false,
+                status: 403,
+                headers: new Headers(),
+                body: { cancel: cancelForbiddenBody },
+            } as unknown as Response;
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async (_url: unknown, init?: RequestInit) => {
+                    forbiddenSignal = init?.signal;
+                    return forbiddenResponse;
+                }),
+            );
+            const urlDrop403 = new Event('drop') as Event & { dataTransfer: unknown };
+            urlDrop403.dataTransfer = {
+                getData: (type: string) => (type === 'text/uri-list' ? 'https://example.com/forbidden.zip' : ''),
+                files: [],
+            };
+            window.dispatchEvent(urlDrop403);
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Could not download: Download failed');
+            });
+            expect(cancelForbiddenBody).toHaveBeenCalledOnce();
+            expect(forbiddenSignal?.aborted).toBe(true);
             expect('isExtracting' in card.dataset).toBe(false);
 
             // 3. Dropped URL with streaming body exceeding 16 MiB cancels reader and aborts buffering

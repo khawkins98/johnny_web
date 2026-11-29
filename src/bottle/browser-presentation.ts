@@ -550,8 +550,48 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         }
     };
 
+    const teardownPresentationUi = (): void => {
+        if (unsubscribePlayback || stopGestureResume) {
+            runCleanup('playback unsubscription', () => {
+                unsubscribePlayback?.();
+                unsubscribePlayback = null;
+                stopGestureResume?.();
+                stopGestureResume = null;
+            });
+        }
+        if (enhancedUI) {
+            const handle = enhancedUI;
+            enhancedUI = null;
+            runCleanup('enhanced UI destroy', () => {
+                handle.destroy();
+            });
+        }
+        if (settings) {
+            const handle = settings;
+            settings = null;
+            runCleanup('settings destroy', () => {
+                handle.destroy?.();
+            });
+        }
+        if (debugUI) {
+            const handle = debugUI;
+            debugUI = null;
+            runCleanup('debug UI destroy', () => {
+                handle.destroy();
+            });
+        }
+        if (sceneFlow) {
+            const handle = sceneFlow;
+            sceneFlow = null;
+            runCleanup('scene flow destroy', () => {
+                handle.destroy?.();
+            });
+        }
+    };
+
     const onMountAbort = () => {
         session?.stopRuntime('aborted');
+        teardownPresentationUi();
         try {
             setPlaybackActive(false);
         } catch (err) {
@@ -674,6 +714,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             storyController: debugSequence,
             ...(debugUI ? { onOpenDebugPanel: () => debugUI?.open() } : {}),
         });
+        if (!mountSession.isOwner()) return;
 
         while (mountSession.isOwner()) {
             context.clearRect(0, 0, 640, 480);
@@ -712,6 +753,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 resolveEntry: (name) => resourceProvider.resolve(name),
                 isCurrentMount: mountSession.isCurrent,
             });
+            if (!mountSession.isOwner()) {
+                teardownPresentationUi();
+                break;
+            }
 
             // One host-owned raster per sequence (story day), persisting across
             // the per-event DgdsRuntime instances created below (faithful to the
@@ -791,10 +836,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         runCleanup('session destroy', () => {
             session?.destroy();
         });
-        runCleanup('enhanced UI destroy', () => {
-            enhancedUI?.destroy();
-            enhancedUI = null;
-        });
+        teardownPresentationUi();
         if (playbackActive) {
             runCleanup('playback stop notification', () => {
                 settlePlayback({ stopActiveNotification: true });
@@ -807,18 +849,6 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             const disposed = audioManager?.dispose?.();
             audioManager = null;
             void Promise.resolve(disposed).catch(() => {});
-        });
-        runCleanup('settings destroy', () => {
-            settings?.destroy?.();
-            settings = null;
-        });
-        runCleanup('debug UI destroy', () => {
-            debugUI?.destroy();
-            debugUI = null;
-        });
-        runCleanup('scene flow destroy', () => {
-            sceneFlow?.destroy?.();
-            sceneFlow = null;
         });
         runCleanup('debug runs destroy', () => {
             debugRuns?.destroy();

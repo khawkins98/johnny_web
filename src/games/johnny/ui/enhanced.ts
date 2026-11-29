@@ -125,7 +125,7 @@ export function setupEnhancedUI({
     });
 
     function renderStatus(): void {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         const p = __DEBUG__.getPresentation();
         const status = logDrawer.getStatus();
         const day = status?.storyDay ?? sequenceTools?.getStoryDay?.() ?? 1;
@@ -174,7 +174,7 @@ export function setupEnhancedUI({
     });
 
     function render(time: number): void {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         if (!document.hidden && !browserPlayback.paused) {
             if (previousTime != null) watching += (time - previousTime) / 1000;
             previousTime = time;
@@ -191,7 +191,7 @@ export function setupEnhancedUI({
     }
 
     const handleKeydown = (event: KeyboardEvent): void => {
-        if (destroyed || uiState.getState().activeDialog !== 'none') return;
+        if (destroyed || !isCurrentMount() || uiState.getState().activeDialog !== 'none') return;
         shelf.markKeyboardInput();
         if (event.key === 'Escape' && uiState.getState().fullView) {
             event.preventDefault();
@@ -248,7 +248,10 @@ export function setupEnhancedUI({
     };
     document.addEventListener('visibilitychange', resetVisibilityClock);
     window.addEventListener('keydown', handleKeydown, true);
-    const onResize = (): void => refreshLayout();
+    const onResize = (): void => {
+        if (!isCurrentMount()) return;
+        refreshLayout();
+    };
     window.addEventListener('resize', onResize);
 
     initialized = true;

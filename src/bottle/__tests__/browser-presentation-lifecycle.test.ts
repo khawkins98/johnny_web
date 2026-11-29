@@ -1111,4 +1111,166 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
         expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
     });
+
+    it('tears down a superseded HUD at handoff so one Space keydown toggles pause once while the old interlude is still pending', async () => {
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn(() => 1),
+        );
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const sharedUiState = createJohnnyUIState();
+        const sharedPreferences = createPreferencesStore({ storage: createMemoryStorage() });
+
+        let releaseMountAInterlude!: () => void;
+        let mountBStarted!: () => void;
+        const waitForMountB = new Promise<void>((resolve) => {
+            mountBStarted = resolve;
+        });
+
+        let enhancedCount = 0;
+        const realEnhancedFactory = (options: {
+            settings: { open: () => void; refreshLayout?: () => void };
+            sequenceTools?: unknown;
+            sceneFlow?: { open: () => void } | null;
+            resolveEntry: (name: string) => unknown;
+            isCurrentMount?: () => boolean;
+        }) => {
+            enhancedCount += 1;
+            const handle = setupEnhancedUI({
+                ...options,
+                sequenceTools: options.sequenceTools as never,
+                preferences: sharedPreferences,
+                uiState: sharedUiState,
+            });
+            if (enhancedCount === 2) {
+                mountBStarted();
+            }
+            return handle;
+        };
+
+        let mountBComplete: ((res: { reason: string }) => void) | null = null;
+        let mountBOwner: object | undefined;
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner: object; onComplete: (res: { reason: string }) => void }) => {
+                mountBOwner = owner;
+                mountBComplete = onComplete;
+            },
+        );
+        mocks.stopProcess.mockImplementation((reason = 'stopped', owner?: object) => {
+            if (owner && owner === mountBOwner) {
+                mountBComplete?.({ reason });
+                return true;
+            }
+            return false;
+        });
+
+        const mountA = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: realEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { spot: 1 } }),
+            runInterlude: () =>
+                new Promise<void>((resolve) => {
+                    releaseMountAInterlude = resolve;
+                }),
+        });
+
+        await vi.waitFor(() => expect(releaseMountAInterlude).toBeTypeOf('function'));
+        expect(document.querySelectorAll('#enhanced-hud')).toHaveLength(1);
+
+        const mountBController = new AbortController();
+        const mountB = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: mountBController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            setupEnhancedUI: realEnhancedFactory,
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await waitForMountB;
+        expect(document.querySelectorAll('#enhanced-hud')).toHaveLength(1);
+        expect(browserPlayback.paused).toBe(false);
+
+        const dispatchSpace = () => {
+            const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+            window.dispatchEvent(event);
+            return event;
+        };
+
+        const firstSpace = dispatchSpace();
+        expect(firstSpace.defaultPrevented).toBe(true);
+        expect(browserPlayback.paused).toBe(true);
+
+        const secondSpace = dispatchSpace();
+        expect(secondSpace.defaultPrevented).toBe(true);
+        expect(browserPlayback.paused).toBe(false);
+
+        releaseMountAInterlude();
+        await expect(mountA).resolves.toBeUndefined();
+        expect(document.querySelectorAll('#enhanced-hud')).toHaveLength(1);
+
+        mountBController.abort(new DOMException('Done', 'AbortError'));
+        await expect(mountB).rejects.toThrow('Done');
+    });
+
+    it('does not show data-error overlay or install window drop listeners when synchronous onOverlayChange callback supersedes the mount', async () => {
+        vi.mocked(loadFiles).mockResolvedValue([]);
+        let fetchCount = 0;
+        const mountBFetchResolvers: Array<(res: Response) => void> = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+            fetchCount += 1;
+            if (fetchCount <= 3) {
+                return Promise.resolve(new Response(null, { status: 404 }));
+            }
+            return new Promise<Response>((resolve) => {
+                mountBFetchResolvers.push(resolve);
+            });
+        });
+
+        const targetsA = createDataErrorTargets();
+        const targetsB = createDataErrorTargets();
+        const mountBController = new AbortController();
+        let mountB: Promise<void> | null = null;
+
+        await runBrowserPresentation({
+            game: testGame,
+            mountTargets: targetsA,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            onOverlayChange: (overlay) => {
+                if (overlay === 'data-error' && !mountB) {
+                    mountB = runBrowserPresentation({
+                        game: testGame,
+                        mountTargets: targetsB,
+                        signal: mountBController.signal,
+                        setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                    });
+                }
+            },
+        });
+
+        await vi.waitFor(() => expect(mountBFetchResolvers).toHaveLength(3));
+        expect(mountB).not.toBeNull();
+        expect(targetsA.dataErrorOverlay.classList.contains('visible')).toBe(false);
+
+        const { dragover, drop } = dispatchUnsupportedDrop();
+        await Promise.resolve();
+        expect(dragover.defaultPrevented).toBe(false);
+        expect(drop.defaultPrevented).toBe(false);
+        expect(targetsA.dataErrorCard.classList.contains('dragover')).toBe(false);
+        expect(targetsA.dataErrorInstruction.textContent).toBe('Drop game data here.');
+
+        mountBController.abort(new DOMException('Cancelled', 'AbortError'));
+        for (const resolve of mountBFetchResolvers) {
+            resolve(new Response(null, { status: 404 }));
+        }
+        await expect(mountB!).resolves.toBeUndefined();
+    });
 });

@@ -4,19 +4,9 @@ import { assertDecompressedLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './compr
 
 export { DEFAULT_MAX_DECOMPRESSED_BYTES };
 
-type DecompressCallback = (data: DataView, offset: number, length: number, maxOutputBytes?: number) => number[];
-
-interface CompressionSpec {
-    readonly index: number;
-    readonly type: string;
-    readonly callback: DecompressCallback | null;
-}
-
-const CompressionType: readonly CompressionSpec[] = [
-    { index: 0, type: 'None', callback: null },
-    { index: 1, type: 'RLE', callback: decompressRLE },
-    { index: 2, type: 'LZW', callback: decompressLZW },
-];
+const COMPRESSION_NONE = 0;
+const COMPRESSION_RLE = 1;
+const COMPRESSION_LZW = 2;
 
 export const decompress = (
     type: number,
@@ -26,17 +16,20 @@ export const decompress = (
     maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES,
 ): number[] => {
     assertDecompressedLimit(0, maxOutputBytes, 'Compression');
-    if (!type) {
-        if (offset < 0 || length <= 0 || offset >= data.byteLength) {
-            return [];
+    switch (type) {
+        case COMPRESSION_NONE: {
+            if (offset < 0 || length <= 0 || offset >= data.byteLength) {
+                return [];
+            }
+            const available = Math.min(length, data.byteLength - offset);
+            assertDecompressedLimit(available, maxOutputBytes, 'Uncompressed');
+            return Array.from(new Uint8Array(data.buffer, data.byteOffset + offset, available));
         }
-        const available = Math.min(length, data.byteLength - offset);
-        assertDecompressedLimit(available, maxOutputBytes, 'Uncompressed');
-        return Array.from(new Uint8Array(data.buffer, data.byteOffset + offset, available));
+        case COMPRESSION_RLE:
+            return decompressRLE(data, offset, length, maxOutputBytes);
+        case COMPRESSION_LZW:
+            return decompressLZW(data, offset, length, maxOutputBytes);
+        default:
+            throw new RangeError(`Unsupported compression type: ${type}`);
     }
-    const spec = CompressionType[type];
-    if (!spec?.callback) {
-        throw new RangeError(`Unsupported compression type: ${type}`);
-    }
-    return spec.callback(data, offset, length, maxOutputBytes);
 };

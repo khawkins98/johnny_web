@@ -128,7 +128,7 @@ export function createTvCabinet({
     };
 
     const dismissTvTab = (): void => {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         preferences.set(TV_TAB_SETTING_KEY, 'hidden');
         uiState.setTvTab('hidden');
         applyTvTabDetail('hidden');
@@ -163,7 +163,7 @@ export function createTvCabinet({
     };
 
     const togglePause = (): void => {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         browserPlayback.setPaused(!browserPlayback.paused);
         if (onPlaybackChange) {
             onPlaybackChange();
@@ -177,11 +177,13 @@ export function createTvCabinet({
     if (pauseBtn) pauseBtn.onclick = togglePause;
 
     tvSpeedBtn.onclick = () => {
+        if (destroyed || !isCurrentMount()) return;
         onCycleSpeed?.();
         screenMessage(`Speed · ${browserPlayback.rate}×`);
     };
 
     tvPictureBtn.onclick = () => {
+        if (destroyed || !isCurrentMount()) return;
         const name = onCyclePicturePreset?.();
         if (name) {
             pictureTurns++;
@@ -193,7 +195,7 @@ export function createTvCabinet({
     };
 
     const unsubscribePlayback = browserPlayback.subscribe(() => {
-        if (destroyed) return;
+        if (destroyed || !isCurrentMount()) return;
         if (onPlaybackChange) {
             onPlaybackChange();
         } else {
