@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
 import { setupSettingsUI } from '../settings.ts';
 
@@ -31,6 +32,7 @@ const start = ({
     document.body.innerHTML = `<div id="root"><canvas width="640" height="480"></canvas></div><section id="enhanced-hud" class="${hud}"></section>`;
     document.body.classList.remove('jc-deck-visible', 'jc-full-view');
     localStorage.clear();
+    resetSharedPreferencesStore();
     if (mode) localStorage.setItem('jc-scale-mode', mode);
     vi.stubGlobal('innerWidth', width);
     vi.stubGlobal('innerHeight', height);
@@ -47,6 +49,8 @@ beforeEach(() => {
 afterEach(() => {
     vi.unstubAllGlobals();
     document.body.classList.remove('jc-full-view');
+    localStorage.clear();
+    resetSharedPreferencesStore();
 });
 
 it('fills the opening under a CRT look and returns to device-pixel sizing without one', () => {

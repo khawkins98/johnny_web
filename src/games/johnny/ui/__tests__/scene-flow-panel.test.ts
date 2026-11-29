@@ -4,6 +4,7 @@ import '../styles/index.ts';
 import { createTimelineDialog } from '../timeline/timeline-dialog.ts';
 import { placeForGag } from '../../island-places.ts';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
+import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 
 // Synthetic ADS bytecode ops, matching the shape scene-flow.test.ts uses. Real
 // ADS ops carry a numeric `opcode` (which the outline grouping in scene-flow.ts reads
@@ -704,6 +705,7 @@ describe('scene-flow panel', () => {
     describe('island map view', () => {
         const start = (active = { script: 'FISHING.ADS', tagId: 3 }) => {
             localStorage.clear();
+            resetSharedPreferencesStore();
             const sequenceTools = makeSequenceTools(active);
             sequenceTools.status = () => ({ active, current: 1, total: 2, storyDay: 2, tidePhase: 3 });
             Object.assign(sequenceTools, { startRun: vi.fn(), getStoryDay: () => 2 });
@@ -717,6 +719,7 @@ describe('scene-flow panel', () => {
         afterEach(() => {
             vi.unstubAllGlobals();
             localStorage.clear();
+            resetSharedPreferencesStore();
         });
 
         it("shows sixteen places and eleven days, with today's diary page beside them", () => {
@@ -950,6 +953,7 @@ describe('scene-flow panel', () => {
 
         it('writes the visit into the diary as a checklist: done, happening now, still to come', () => {
             localStorage.clear();
+            resetSharedPreferencesStore();
             const active = { script: 'FISHING.ADS', tagId: 3 };
             let status: Record<string, unknown> = {
                 active: { script: 'BUILDING.ADS', tagId: 1 },
