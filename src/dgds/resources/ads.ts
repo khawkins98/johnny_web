@@ -200,8 +200,14 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             }
             sceneScripts.push(command);
         } else {
-            command.tag = tags.find((t) => t.id === command.opcode) ?? null;
-            command.line += `${command.tag?.description ?? ''}`;
+            const matchedTag = tags.find((t) => t.id === command.opcode);
+            if (!matchedTag) {
+                throw new RangeError(
+                    `Unknown ADS opcode 0x${opcode.toString(16)} in ${entry.name} at offset ${commandOffset}`,
+                );
+            }
+            command.tag = matchedTag;
+            command.line += matchedTag.description;
 
             while (indent > 0) {
                 indent -= 1;

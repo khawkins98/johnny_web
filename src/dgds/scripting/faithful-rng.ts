@@ -33,8 +33,9 @@ export function extractFaithfulSeed(
     data: Uint8Array | ArrayBuffer,
     offset = FAITHFUL_RNG_SEED_OFFSET,
 ): { i: number; j: number; table: Uint16Array } {
-    const view =
-        data instanceof ArrayBuffer ? new DataView(data) : new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const view = ArrayBuffer.isView(data)
+        ? new DataView(data.buffer, data.byteOffset, data.byteLength)
+        : new DataView(data);
     const j = view.getUint16(offset, true);
     const i = view.getUint16(offset + 2, true);
     if (i >= FAITHFUL_RNG_TABLE_SIZE || j >= FAITHFUL_RNG_TABLE_SIZE) {

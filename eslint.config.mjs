@@ -4,7 +4,7 @@ import importX from 'eslint-plugin-import-x';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import eslintConfigPrettier from 'eslint-config-prettier';
 
-const RESTRICTED_BROWSER_GLOBALS = [
+const RESTRICTED_PLATFORM_GLOBALS = [
     'window',
     'self',
     'document',
@@ -43,6 +43,27 @@ const RESTRICTED_BROWSER_GLOBALS = [
     'confirm',
     'prompt',
     'fetch',
+    'Image',
+    'OffscreenCanvas',
+    'Audio',
+    'performance',
+    'top',
+    'parent',
+    'frames',
+    'innerWidth',
+    'innerHeight',
+    'outerWidth',
+    'outerHeight',
+    'devicePixelRatio',
+    'addEventListener',
+    'removeEventListener',
+    'dispatchEvent',
+    'process',
+    'Buffer',
+    'global',
+    '__dirname',
+    '__filename',
+    'module',
 ];
 
 const BARE_NODE_BUILTINS = [...new Set(builtinModules.map((mod) => mod.replace(/^node:/, '')))];
@@ -191,7 +212,7 @@ export default [
         files: ['src/dgds/**/*.{mjs,ts}'],
         ignores: ['src/dgds/hosts/**', 'src/dgds/**/__tests__/**', 'src/dgds/**/*.test.{mjs,ts}'],
         rules: {
-            'no-restricted-globals': ['error', { globals: RESTRICTED_BROWSER_GLOBALS, checkGlobalObject: true }],
+            'no-restricted-globals': ['error', { globals: RESTRICTED_PLATFORM_GLOBALS, checkGlobalObject: true }],
             'no-restricted-imports': [
                 'error',
                 {

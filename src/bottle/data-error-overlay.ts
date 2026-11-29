@@ -20,6 +20,12 @@ export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?:
     }
     mountTargets?.dataErrorOverlay?.classList.remove('visible');
     mountTargets?.dataErrorCard?.classList.remove('dragover');
+    if (mountTargets?.uploadInstruction) {
+        mountTargets.uploadInstruction.hidden = false;
+    }
+    if (mountTargets?.filePicker) {
+        mountTargets.filePicker.disabled = false;
+    }
 };
 
 export const showDataError = ({
@@ -28,12 +34,14 @@ export const showDataError = ({
     missing,
     detail,
     onOverlayChange,
+    allowImport = true,
 }: {
     game: GamePackageDefinition;
     mountTargets: BottleMountTargets;
     missing: string[];
     detail?: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    allowImport?: boolean;
 }): void => {
     onOverlayChange?.('data-error');
     const overlay = mountTargets.dataErrorOverlay ?? null;
@@ -47,13 +55,23 @@ export const showDataError = ({
     overlay.classList.add('visible');
     browserLogger.error(`[bottle-dgds:${game.id}]`, missing.join(', '), detail ?? '');
 
-    // Setup drag and drop on the entire window to prevent accidental navigation
     const card = mountTargets.dataErrorCard ?? null;
-    if (!card) return;
+    const doc = card?.ownerDocument ?? overlay.ownerDocument ?? document;
+    const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
+    if (win) {
+        clearDataErrorListeners(win);
+    }
 
-    const doc = card.ownerDocument ?? document;
-    const win = doc.defaultView ?? window;
-    clearDataErrorListeners(win);
+    if (mountTargets.uploadInstruction) {
+        mountTargets.uploadInstruction.hidden = !allowImport;
+    }
+    if (mountTargets.filePicker) {
+        mountTargets.filePicker.disabled = !allowImport;
+    }
+
+    if (!allowImport || !card || !win) return;
+
+    // Setup drag and drop on the entire window to prevent accidental navigation
     const dropController = new AbortController();
     wiredDropWindows.set(win, dropController);
     const { signal } = dropController;

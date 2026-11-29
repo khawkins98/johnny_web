@@ -252,4 +252,14 @@ describe('loadADSResourceEntry', () => {
             [0xffff, 0],
         ]);
     });
+
+    it('throws RangeError with resource, offset, and opcode on unknown ADS opcodes (S3)', () => {
+        // tag 1, ADD_SCENE (0x2005 + 4 params), unknown 0x1380 at offset 12, then ADD_SCENE, END
+        const unknownOp = makeUncompressedAds(
+            'UNKNOWN.ADS',
+            [0x0001, 0x2005, 1, 1, 0, 1, 0x1380, 7, 9, 0x2005, 1, 2, 0, 1, 0xffff],
+        );
+        expect(() => loadADSResourceEntry(unknownOp)).toThrowError(RangeError);
+        expect(() => loadADSResourceEntry(unknownOp)).toThrow(/Unknown ADS opcode 0x1380 in UNKNOWN\.ADS at offset 12/);
+    });
 });

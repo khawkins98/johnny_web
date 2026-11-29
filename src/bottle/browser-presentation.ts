@@ -157,6 +157,48 @@ const isDgdsTitleState = (value: unknown): value is DgdsTitleState =>
 
 const asDiagnosticRecord = (value: object): Record<string, unknown> => ({ ...value });
 
+const linkSignals = (
+    primary: AbortSignal,
+    secondary?: AbortSignal | null,
+): { readonly signal: AbortSignal; readonly cleanup: () => void } => {
+    if (!secondary) {
+        return { signal: primary, cleanup: () => {} };
+    }
+    const linked = new AbortController();
+    const abortFrom = (source: AbortSignal) => {
+        if (!linked.signal.aborted) {
+            linked.abort(source.reason ?? new DOMException('Aborted', 'AbortError'));
+        }
+    };
+    if (primary.aborted) {
+        abortFrom(primary);
+        return { signal: linked.signal, cleanup: () => {} };
+    }
+    if (secondary.aborted) {
+        abortFrom(secondary);
+        return { signal: linked.signal, cleanup: () => {} };
+    }
+    const onPrimary = () => abortFrom(primary);
+    const onSecondary = () => abortFrom(secondary);
+    primary.addEventListener('abort', onPrimary, { once: true });
+    secondary.addEventListener('abort', onSecondary, { once: true });
+    return {
+        signal: linked.signal,
+        cleanup: () => {
+            primary.removeEventListener('abort', onPrimary);
+            secondary.removeEventListener('abort', onSecondary);
+        },
+    };
+};
+
+const runCleanup = (label: string, fn: () => void): void => {
+    try {
+        fn();
+    } catch (err) {
+        browserLogger.warn(`[DGDS] Failed during ${label}:`, err);
+    }
+};
+
 const renderTitlePicture = (
     mountTargets: BottleMountTargets,
     title: SpriteImageLike,
@@ -193,6 +235,8 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
     faithfulPick,
     session,
     debugRuns,
+    mountSignal,
+    isActive,
 }: {
     game: GamePackageDefinition;
     activityScript: string;
@@ -214,159 +258,177 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
     faithfulPick: FaithfulRng['pick'] | null;
     session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
     debugRuns: ReturnType<typeof createDebugRunCoordinator>;
+    mountSignal: AbortSignal;
+    isActive: () => boolean;
 }): Promise<{ outcome: { reason: string }; sharedRaster: DgdsSurface }> => {
     const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
-    const override = debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
-    const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
-    debugRuns?.activate(selection);
-    const script = selection.script || activityScript;
-    const tagId = selection.tagId ?? null;
-    const storyDay =
-        selection.titleState &&
-        typeof selection.titleState === 'object' &&
-        'storyDay' in selection.titleState &&
-        typeof selection.titleState.storyDay === 'number'
-            ? selection.titleState.storyDay
-            : null;
-    diagnostics.record('host-event', {
-        phase: 'selected',
-        script,
-        tagId,
-        storyDay,
-        hasWalk: Boolean(selection.walk),
-        sequenceEnd: Boolean(selection.sequenceEnd),
-    });
-
-    const presentSelectionBackground = () => {
-        mainContext.clearRect(0, 0, 640, 480);
-        const presentationState = selectionPresenter?.(selection, mainContext);
-        if (presentationState) backgroundDecorator?.(presentationState, mainContext);
-        return Boolean(presentationState);
-    };
-    const hasPersistentBackground = presentSelectionBackground();
-
-    if (selection.walk && runInterlude) {
-        diagnostics.record('host-interlude', {
-            phase: 'start',
-            interlude: 'walk',
-            ...asDiagnosticRecord(selection.walk),
-        });
-        await runInterlude({
-            ...selection,
-            archiveBuffer: sndBuf,
-            resourceProvider,
-            context,
-            mainContext,
-            presentBackground: presentSelectionBackground,
-            signal: attempt?.signal ?? null,
-            record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
-            storyRandom: faithfulRandom,
-        });
-        diagnostics.record('host-interlude', {
-            phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
-            interlude: 'walk',
-        });
-    }
-
-    if (attempt && debugRuns?.interrupted(attempt)) {
-        const outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
-        debugRuns.endAttempt(attempt);
-        return { outcome, sharedRaster };
-    }
-
-    if (hasPersistentBackground) presentSelectionBackground();
-    else mainContext.clearRect(0, 0, 640, 480);
-
-    let outcome: { reason: string };
-    // A pure-pose scene (binary adsId 0xFF) has no ADS runtime: stand Johnny
-    // at the spot/heading from the walk sheet for an idle, then continue.
-    if (selection.pose && runPose) {
+    const { signal: cycleSignal, cleanup: cleanupCycleSignal } = linkSignals(mountSignal, attempt?.signal);
+    try {
+        if (!isActive()) {
+            return { outcome: { reason: 'aborted' }, sharedRaster };
+        }
+        const override = debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
+        const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
+        debugRuns?.activate(selection);
+        const script = selection.script || activityScript;
+        const tagId = selection.tagId ?? null;
+        const storyDay =
+            selection.titleState &&
+            typeof selection.titleState === 'object' &&
+            'storyDay' in selection.titleState &&
+            typeof selection.titleState.storyDay === 'number'
+                ? selection.titleState.storyDay
+                : null;
         diagnostics.record('host-event', {
-            phase: 'pose',
-            ...asDiagnosticRecord(selection.pose),
+            phase: 'selected',
+            script,
+            tagId,
+            storyDay,
+            hasWalk: Boolean(selection.walk),
+            sequenceEnd: Boolean(selection.sequenceEnd),
         });
-        const done = await runPose({
-            ...selection,
-            archiveBuffer: sndBuf,
-            resourceProvider,
-            context,
-            mainContext,
-            presentBackground: presentSelectionBackground,
-            signal: attempt?.signal ?? null,
-            record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
-        });
-        outcome = { reason: done ? 'completed' : 'aborted' };
-        diagnostics.record('host-event', {
-            phase: 'pose-stop',
-            ...asDiagnosticRecord(selection.pose),
-            reason: outcome.reason,
-        });
-    } else {
-        const resolvedData = resourceProvider.resolve(script);
-        const data = isLoadedAdsResource(resolvedData) ? resolvedData : null;
 
-        outcome = await new Promise<{ reason: string }>((resolve) => {
-            startProcess({
-                type: 'ADS',
+        const presentSelectionBackground = () => {
+            mainContext.clearRect(0, 0, 640, 480);
+            const presentationState = selectionPresenter?.(selection, mainContext);
+            if (presentationState) backgroundDecorator?.(presentationState, mainContext);
+            return Boolean(presentationState);
+        };
+        const hasPersistentBackground = presentSelectionBackground();
+
+        if (selection.walk && runInterlude) {
+            diagnostics.record('host-interlude', {
+                phase: 'start',
+                interlude: 'walk',
+                ...asDiagnosticRecord(selection.walk),
+            });
+            await runInterlude({
+                ...selection,
+                archiveBuffer: sndBuf,
+                resourceProvider,
                 context,
                 mainContext,
-                data,
-                ...(faithfulPick ? { faithfulPick } : {}),
-                ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
-                resourceProvider,
-                backgroundDecorator: hasPersistentBackground
-                    ? withHostBackground({
-                          presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
-                          backgroundDecorator,
-                      })
-                    : backgroundDecorator,
-                game,
-                audioManager,
-                adsSceneTag: tagId,
-                singleAdsScene: tagId !== null,
-                ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
-                titleState: isDgdsTitleState(selection.titleState) ? selection.titleState : null,
-                hostManagedTransitions: Boolean(selectScene),
-                presentationPolicy,
-                surface: sharedRaster,
-                onComplete: resolve,
+                presentBackground: presentSelectionBackground,
+                signal: cycleSignal,
+                record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
+                storyRandom: faithfulRandom,
             });
-        });
-        diagnostics.record('host-event', { phase: 'runtime-stop', script, tagId, reason: outcome?.reason });
-    }
+            diagnostics.record('host-interlude', {
+                phase: cycleSignal.aborted ? 'aborted' : 'complete',
+                interlude: 'walk',
+            });
+        }
 
-    if (
-        outcome?.reason === 'completed' &&
-        selection.sequenceEnd &&
-        runSequenceTransition &&
-        !(attempt && debugRuns?.interrupted(attempt))
-    ) {
-        diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
-        await runSequenceTransition({
-            type: typeof selection.transition === 'number' ? selection.transition : undefined,
-            context,
-            mainContext,
-            signal: attempt?.signal ?? null,
-        });
-        diagnostics.record('host-interlude', {
-            phase: attempt?.signal?.aborted ? 'aborted' : 'complete',
-            interlude: 'transition',
-        });
-    }
+        if (!isActive() || (attempt && debugRuns?.interrupted(attempt))) {
+            const outcome = {
+                reason: !isActive() ? 'aborted' : String(debugRuns?.interruptionReason(attempt!) ?? 'aborted'),
+            };
+            return { outcome, sharedRaster };
+        }
 
-    let nextRaster = sharedRaster;
-    if (outcome?.reason === 'completed' && selection.sequenceEnd) {
-        // The sequence just ended: the next do-while iteration (if any) starts a
-        // new, unrelated story day via story-controller's buildSequence(). Give
-        // it a fresh raster so no pixels from this sequence can leak into the
-        // next, whether or not a wipe transition actually ran above.
-        nextRaster = createSoftwareSurface();
+        if (hasPersistentBackground) presentSelectionBackground();
+        else mainContext.clearRect(0, 0, 640, 480);
+
+        let outcome: { reason: string };
+        // A pure-pose scene (binary adsId 0xFF) has no ADS runtime: stand Johnny
+        // at the spot/heading from the walk sheet for an idle, then continue.
+        if (selection.pose && runPose) {
+            diagnostics.record('host-event', {
+                phase: 'pose',
+                ...asDiagnosticRecord(selection.pose),
+            });
+            const done = await runPose({
+                ...selection,
+                archiveBuffer: sndBuf,
+                resourceProvider,
+                context,
+                mainContext,
+                presentBackground: presentSelectionBackground,
+                signal: cycleSignal,
+                record: (type: string, data?: Record<string, unknown>) => diagnostics.record(type, data),
+            });
+            outcome = { reason: !isActive() || !done ? 'aborted' : 'completed' };
+            diagnostics.record('host-event', {
+                phase: 'pose-stop',
+                ...asDiagnosticRecord(selection.pose),
+                reason: outcome.reason,
+            });
+        } else {
+            const resolvedData = resourceProvider.resolve(script);
+            const data = isLoadedAdsResource(resolvedData) ? resolvedData : null;
+
+            outcome = await new Promise<{ reason: string }>((resolve) => {
+                if (!isActive()) {
+                    resolve({ reason: 'aborted' });
+                    return;
+                }
+                startProcess({
+                    type: 'ADS',
+                    context,
+                    mainContext,
+                    data,
+                    ...(faithfulPick ? { faithfulPick } : {}),
+                    ...(faithfulRandom ? { storyRandom: faithfulRandom } : {}),
+                    resourceProvider,
+                    backgroundDecorator: hasPersistentBackground
+                        ? withHostBackground({
+                              presentHost: (target) => selectionPresenter?.(selection, target) ?? null,
+                              backgroundDecorator,
+                          })
+                        : backgroundDecorator,
+                    game,
+                    audioManager,
+                    adsSceneTag: tagId,
+                    singleAdsScene: tagId !== null,
+                    ...(selection.previewRoute ? { previewRoute: selection.previewRoute } : {}),
+                    titleState: isDgdsTitleState(selection.titleState) ? selection.titleState : null,
+                    hostManagedTransitions: Boolean(selectScene),
+                    presentationPolicy,
+                    surface: sharedRaster,
+                    onComplete: resolve,
+                });
+            });
+            diagnostics.record('host-event', { phase: 'runtime-stop', script, tagId, reason: outcome?.reason });
+        }
+
+        if (
+            outcome?.reason === 'completed' &&
+            selection.sequenceEnd &&
+            runSequenceTransition &&
+            isActive() &&
+            !(attempt && debugRuns?.interrupted(attempt))
+        ) {
+            diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
+            await runSequenceTransition({
+                type: typeof selection.transition === 'number' ? selection.transition : undefined,
+                context,
+                mainContext,
+                signal: cycleSignal,
+            });
+            diagnostics.record('host-interlude', {
+                phase: cycleSignal.aborted ? 'aborted' : 'complete',
+                interlude: 'transition',
+            });
+        }
+
+        let nextRaster = sharedRaster;
+        if (outcome?.reason === 'completed' && selection.sequenceEnd && isActive()) {
+            // The sequence just ended: the next do-while iteration (if any) starts a
+            // new, unrelated story day via story-controller's buildSequence(). Give
+            // it a fresh raster so no pixels from this sequence can leak into the
+            // next, whether or not a wipe transition actually ran above.
+            nextRaster = createSoftwareSurface();
+        }
+        if (!isActive()) {
+            outcome = { reason: 'aborted' };
+        } else if (attempt && debugRuns?.interrupted(attempt)) {
+            outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
+        }
+        return { outcome, sharedRaster: nextRaster };
+    } finally {
+        cleanupCycleSignal();
+        if (attempt) debugRuns?.endAttempt(attempt);
     }
-    if (attempt && debugRuns?.interrupted(attempt)) {
-        outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
-    }
-    if (attempt) debugRuns?.endAttempt(attempt);
-    return { outcome, sharedRaster: nextRaster };
 };
 
 /**
@@ -632,6 +694,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                     faithfulPick,
                     session,
                     debugRuns,
+                    mountSignal: mountSession.signal,
+                    isActive: mountSession.isOwner,
                 });
                 outcome = cycle.outcome;
                 sharedRaster = cycle.sharedRaster;
@@ -648,6 +712,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 notifyPlayback?.(false);
             }
         }
+        if (mountSession.signal.aborted) {
+            if (mountSession.signal.reason instanceof MountSupersededError) return;
+            throw mountSession.signal.reason ?? new DOMException('Aborted', 'AbortError');
+        }
     } catch (err) {
         if (err instanceof MountSupersededError || mountSession.signal.reason instanceof MountSupersededError) {
             return;
@@ -655,33 +723,54 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         throw err;
     } finally {
         mountSession.signal.removeEventListener('abort', onMountAbort);
-        unsubscribePlayback?.();
-        unsubscribePlayback = null;
+        runCleanup('playback unsubscription', () => {
+            unsubscribePlayback?.();
+            unsubscribePlayback = null;
+        });
         if (!mountSession.signal.aborted) {
             mountSession.controller.abort();
         }
-        session?.stopRuntime('teardown');
-        session?.destroy();
-        enhancedUI?.destroy();
-        enhancedUI = null;
+        runCleanup('runtime stop', () => {
+            session?.stopRuntime('teardown');
+        });
+        runCleanup('session destroy', () => {
+            session?.destroy();
+        });
+        runCleanup('enhanced UI destroy', () => {
+            enhancedUI?.destroy();
+            enhancedUI = null;
+        });
         if (playbackActive) {
             playbackActive = false;
-            try {
+            runCleanup('playback stop notification', () => {
                 notifyPlayback?.(false);
-            } catch (err) {
-                browserLogger.warn('[DGDS] Failed to notify playback stop on teardown:', err);
-            }
+            });
         }
-        audioManager?.stopAll?.();
-        void Promise.resolve(audioManager?.dispose?.()).catch(() => {});
-        audioManager = null;
-        settings?.destroy?.();
-        settings = null;
-        debugUI?.destroy();
-        debugUI = null;
-        sceneFlow?.destroy?.();
-        sceneFlow = null;
-        debugRuns?.destroy();
-        mountSession.release();
+        runCleanup('audio stop', () => {
+            audioManager?.stopAll?.();
+        });
+        runCleanup('audio dispose', () => {
+            const disposed = audioManager?.dispose?.();
+            audioManager = null;
+            void Promise.resolve(disposed).catch(() => {});
+        });
+        runCleanup('settings destroy', () => {
+            settings?.destroy?.();
+            settings = null;
+        });
+        runCleanup('debug UI destroy', () => {
+            debugUI?.destroy();
+            debugUI = null;
+        });
+        runCleanup('scene flow destroy', () => {
+            sceneFlow?.destroy?.();
+            sceneFlow = null;
+        });
+        runCleanup('debug runs destroy', () => {
+            debugRuns?.destroy();
+        });
+        runCleanup('mount session release', () => {
+            mountSession.release();
+        });
     }
 };

@@ -35,7 +35,9 @@ export const dumpResourceEntriesCompressed = (filepath: string, resindex: Resour
     for (let e = 0; e < res.numEntries; e += 1) {
         const entry = res.entries[e];
         if (!entry) continue;
-        fs.writeFileSync(path.join(dumppath, entry.name), Buffer.from(entry.buffer));
+        const safeName = path.basename(entry.name.replace(/\\/g, '/'));
+        if (!safeName || safeName === '.' || safeName === '..') continue;
+        fs.writeFileSync(path.join(dumppath, safeName), Buffer.from(entry.buffer));
     }
 };
 

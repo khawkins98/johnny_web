@@ -671,7 +671,17 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(overlays).toEqual(['data-error']);
         expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
         expect(document.getElementById('sq-detail')!.textContent).toContain('blocked by another open tab');
+        expect((document.getElementById('sq-upload') as HTMLElement).hidden).toBe(true);
+        expect((document.getElementById('sq-picker') as HTMLInputElement).disabled).toBe(true);
         expect(mocks.loadFiles).not.toHaveBeenCalled();
+
+        // Dispatching a drop while reset is blocked must NOT trigger archive import.
+        const blockedDropFile = new File([new Uint8Array([1, 2, 3])], 'blocked.zip', { type: 'application/zip' });
+        const blockedDrop = new Event('drop') as Event & { dataTransfer: unknown };
+        blockedDrop.dataTransfer = { getData: () => '', files: [blockedDropFile] };
+        window.dispatchEvent(blockedDrop);
+        await Promise.resolve();
+        expect(mocks.extractArchiveToIndexedDB).not.toHaveBeenCalled();
     });
 
     it('surfaces retryable data-error guidance and skips reading old files or consuming reset when deletion fails', async () => {
@@ -696,9 +706,36 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(document.getElementById('sq-detail')!.textContent).toContain(
             'Could not clear saved game data from IndexedDB',
         );
+        expect((document.getElementById('sq-upload') as HTMLElement).hidden).toBe(true);
+        expect((document.getElementById('sq-picker') as HTMLInputElement).disabled).toBe(true);
         expect(mocks.loadFiles).not.toHaveBeenCalled();
         expect(fetchMock).not.toHaveBeenCalled();
         expect(onResetStorageComplete).not.toHaveBeenCalled();
+
+        const failedDropFile = new File([new Uint8Array([1, 2, 3])], 'failed.zip', { type: 'application/zip' });
+        const failedDrop = new Event('drop') as Event & { dataTransfer: unknown };
+        failedDrop.dataTransfer = { getData: () => '', files: [failedDropFile] };
+        window.dispatchEvent(failedDrop);
+        await Promise.resolve();
+        expect(mocks.extractArchiveToIndexedDB).not.toHaveBeenCalled();
+
+        // Subsequent non-reset failure restores import controls cleanly.
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => {
+                throw new Error('offline');
+            }),
+        );
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                resetStorage: false,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).resolves.toBeUndefined();
+        expect((document.getElementById('sq-upload') as HTMLElement).hidden).toBe(false);
+        expect((document.getElementById('sq-picker') as HTMLInputElement).disabled).toBe(false);
     });
 
     it('dismisses a stale data-error overlay and its window drop listeners when a subsequent mount succeeds', async () => {

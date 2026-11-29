@@ -145,9 +145,17 @@ export async function loadBrowserPresentationResources({
     const ownedSession = mountSession ? null : acquireMountSession(mountTargets, signal);
     const session = mountSession ?? ownedSession!;
     const isActive = (): boolean => session.isOwner();
-    const reportDataError = ({ missing, detail }: { missing: string[]; detail?: string }): null => {
+    const reportDataError = ({
+        missing,
+        detail,
+        allowImport = true,
+    }: {
+        missing: string[];
+        detail?: string;
+        allowImport?: boolean;
+    }): null => {
         if (!isActive()) return null;
-        showDataError({ game, mountTargets, missing, detail, onOverlayChange });
+        showDataError({ game, mountTargets, missing, detail, onOverlayChange, allowImport });
         return null;
     };
 
@@ -156,32 +164,43 @@ export async function loadBrowserPresentationResources({
 
         // 1. Try to load from IndexedDB first
         const dbName = resolvePackageDbName(game);
+        let idbReady = false;
         let mapBuf: ArrayBuffer | undefined;
         let arcBuf: ArrayBuffer | undefined;
         let sndBuf: ArrayBuffer | undefined;
         try {
             await getDB({ reset: resetStorage, dbName });
-            if (!isActive()) return null;
-            if (resetStorage) {
-                onResetStorageComplete?.();
-                if (!isActive()) return null;
-            }
-            [mapBuf, arcBuf, sndBuf] = await loadFiles(
-                [game.resources.map, game.resources.archive, game.audio.archive],
-                {
-                    dbName,
-                },
-            );
-            if (!isActive()) return null;
+            idbReady = true;
         } catch (e) {
             if (!isActive()) return null;
             if (e instanceof IdbResetError) {
                 return reportDataError({
                     missing: [game.resources.map, game.resources.archive, game.audio.archive],
                     detail: e.message,
+                    allowImport: false,
                 });
             }
             browserLogger.warn('IndexedDB read failed:', e);
+        }
+
+        if (!isActive()) return null;
+        if (idbReady && resetStorage) {
+            onResetStorageComplete?.();
+            if (!isActive()) return null;
+        }
+        if (idbReady) {
+            try {
+                [mapBuf, arcBuf, sndBuf] = await loadFiles(
+                    [game.resources.map, game.resources.archive, game.audio.archive],
+                    {
+                        dbName,
+                    },
+                );
+                if (!isActive()) return null;
+            } catch (e) {
+                if (!isActive()) return null;
+                browserLogger.warn('IndexedDB read failed:', e);
+            }
         }
 
         // 2. Fallback to network fetch if not in IDB

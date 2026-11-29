@@ -143,6 +143,12 @@ describe('canonical execution-path import boundary', () => {
 
         expect(
             await errorRules(
+                'export const env = () => [process.platform, Buffer.from("a"), new Image(), performance.now()];\n',
+            ),
+        ).toEqual(['no-restricted-globals', 'no-restricted-globals', 'no-restricted-globals', 'no-restricted-globals']);
+
+        expect(
+            await errorRules(
                 "import assert from 'assert';\nimport { readFileSync } from 'node:fs';\nexport const p = [assert, readFileSync];\n",
             ),
         ).toEqual(['no-restricted-imports', 'no-restricted-imports']);

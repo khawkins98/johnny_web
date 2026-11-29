@@ -11,6 +11,7 @@
  * visit); this module also follows a hash edited or pasted into an open page.
  */
 import { formatDebugStageHash, parseDebugStageHash, type DebugStageLink } from '../../../bottle/debug-stage-link.ts';
+import { johnnyCastaway } from '../manifest.ts';
 import { createUrlSyncService, type UrlSyncService } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
 
@@ -59,7 +60,10 @@ export function setupShareLink({
         if (hash) urlSync.setStageHash(hash);
     });
     const unsubscribeHash = urlSync.subscribeStageHashChange((hash) => {
-        const stage = parseDebugStageHash(hash, { dayCount: 11, extensions: ['.ADS'] });
+        const stage = parseDebugStageHash(hash, {
+            dayCount: johnnyCastaway.debug?.dayCount ?? 11,
+            extensions: johnnyCastaway.debug?.scriptExtensions ?? ['.ADS'],
+        });
         if (!stage || !findRecord(stage)) return;
         try {
             sequenceTools?.startRun?.(stage);

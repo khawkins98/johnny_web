@@ -74,6 +74,7 @@ const testGame = defineGamePackage({
 
 describe('runBrowserPresentation lifecycle cleanup', () => {
     beforeEach(() => {
+        vi.clearAllMocks();
         browserPlayback.reset();
         mocks.audioManagers.length = 0;
         mocks.createAudioManager.mockImplementation(() => {
@@ -225,5 +226,176 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         expect(processCalls).toBe(2);
         expect(mocks.audioManagers).toHaveLength(2);
         expect(mocks.audioManagers[1]!.dispose).toHaveBeenCalledOnce();
+    });
+
+    it('propagates mount abort into pending interlude and rejects without starting a late ADS process (S2 Case A)', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        mocks.startProcess.mockImplementation(() => {});
+
+        let interludeSignal: AbortSignal | null = null;
+        let resolveInterlude!: () => void;
+
+        const controller = new AbortController();
+        const playbackStates: boolean[] = [];
+        let settled = false;
+        let resolvedInterlude = false;
+
+        const runPromise = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: controller.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            onPlaybackChange: (playing) => playbackStates.push(playing),
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { id: 'w1' } }),
+            runInterlude: ({ signal }) => {
+                interludeSignal = signal;
+                return new Promise<void>((resolve) => {
+                    resolveInterlude = () => {
+                        resolvedInterlude = true;
+                        resolve();
+                    };
+                });
+            },
+        }).finally(() => {
+            settled = true;
+        });
+
+        await vi.waitFor(() => expect(interludeSignal).not.toBeNull());
+        expect(interludeSignal!.aborted).toBe(false);
+        expect(playbackStates).toEqual([true]);
+
+        controller.abort(new DOMException('Cancelled mid-walk', 'AbortError'));
+        expect(interludeSignal!.aborted).toBe(true);
+        expect(playbackStates).toEqual([true, false]);
+        expect(settled).toBe(false);
+        expect(mocks.startProcess).not.toHaveBeenCalled();
+
+        resolveInterlude();
+        await expect(runPromise).rejects.toThrow('Cancelled mid-walk');
+        expect(resolvedInterlude).toBe(true);
+        expect(mocks.startProcess).not.toHaveBeenCalled();
+        expect(mocks.audioManagers[0]!.dispose).toHaveBeenCalledOnce();
+    });
+
+    it('prevents a superseded mount finishing an interlude from calling startProcess over the newer mount (S2 Case B)', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const callOrder: string[] = [];
+        let finishOldWalk!: () => void;
+        let oldSignal: AbortSignal | null = null;
+        let finishNewRun!: (res: { reason: string }) => void;
+
+        mocks.startProcess.mockImplementation(
+            ({
+                adsSceneTag,
+                onComplete,
+            }: {
+                adsSceneTag: number | null;
+                onComplete: (res: { reason: string }) => void;
+            }) => {
+                callOrder.push(`startProcess(tag=${adsSceneTag})`);
+                finishNewRun = onComplete;
+            },
+        );
+
+        const oldRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, walk: { id: 'old-walk' } }),
+            runInterlude: ({ signal }) => {
+                oldSignal = signal;
+                return new Promise<void>((resolve) => {
+                    finishOldWalk = resolve;
+                });
+            },
+        });
+
+        await vi.waitFor(() => expect(oldSignal).not.toBeNull());
+
+        const newRunController = new AbortController();
+        const newRun = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: newRunController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 2 }),
+        });
+
+        await vi.waitFor(() => expect(callOrder).toEqual(['startProcess(tag=2)']));
+        expect(oldSignal!.aborted).toBe(true);
+
+        // Old walk resolves AFTER new run has started tag=2 -> old run must exit cleanly without starting tag=1
+        finishOldWalk();
+        await expect(oldRun).resolves.toBeUndefined();
+        expect(callOrder).toEqual(['startProcess(tag=2)']);
+
+        newRunController.abort(new DOMException('Done', 'AbortError'));
+        finishNewRun({ reason: 'aborted' });
+        await expect(newRun).rejects.toThrow('Done');
+    });
+
+    it('guards each teardown step independently so throwing destroy hooks never skip audio disposal or sibling cleanup (M3)', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const mountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+            };
+            const debugDestroy = vi.fn();
+            const sceneFlowDestroy = vi.fn();
+            const controller = new AbortController();
+
+            mocks.startProcess.mockImplementationOnce(() => {
+                throw new Error('runtime boom');
+            });
+
+            await expect(
+                runBrowserPresentation({
+                    game: testGame,
+                    mountTargets,
+                    signal: controller.signal,
+                    setupSettingsUI: () => ({
+                        open: vi.fn(),
+                        destroy: () => {
+                            throw new Error('settings destroy boom');
+                        },
+                    }),
+                    setupEnhancedUI: () => ({
+                        destroy: () => {
+                            throw new Error('enhancedUI destroy boom');
+                        },
+                    }),
+                    setupDebugUI: () => ({
+                        open: vi.fn(),
+                        close: vi.fn(),
+                        toggle: vi.fn(),
+                        destroy: debugDestroy,
+                    }),
+                    setupSceneFlowUI: () => ({
+                        open: vi.fn(),
+                        destroy: sceneFlowDestroy,
+                    }),
+                    autoStart: () => true,
+                }),
+            ).rejects.toThrow('runtime boom');
+
+            expect(mocks.audioManagers[0]!.stopAll).toHaveBeenCalled();
+            expect(mocks.audioManagers[0]!.dispose).toHaveBeenCalledOnce();
+            expect(debugDestroy).toHaveBeenCalledOnce();
+            expect(sceneFlowDestroy).toHaveBeenCalledOnce();
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('enhanced UI destroy'), expect.any(Error));
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('settings destroy'), expect.any(Error));
+        } finally {
+            warnSpy.mockRestore();
+        }
     });
 });

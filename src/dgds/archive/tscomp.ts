@@ -298,6 +298,18 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     return { data, originalName };
 };
 
+const isFloppyZipEntry = (entryName: string): boolean => {
+    if (entryName.endsWith('/')) return false;
+    const normalizedPath = entryName.replace(/\\/g, '/');
+    const segments = normalizedPath.split('/');
+    const baseName = segments[segments.length - 1] ?? '';
+    if (segments.some((seg) => seg.toUpperCase() === '__MACOSX') || baseName.startsWith('._')) {
+        return false;
+    }
+    const lower = normalizedPath.toLowerCase();
+    return lower.endsWith('.ima') || lower.endsWith('.img');
+};
+
 export const extractTscompArchive = async (
     buffer: ArrayBuffer | ArrayBufferView,
     filename: string,
@@ -321,17 +333,11 @@ export const extractTscompArchive = async (
         }
 
         onProgress?.('Extracting floppy image from ZIP...');
-        const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)));
+        const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)), {
+            filter: (file) => isFloppyZipEntry(file.name),
+        });
         for (const [entryName, entryData] of Object.entries(unzipped)) {
-            if (entryName.endsWith('/')) continue;
-            const normalizedPath = entryName.replace(/\\/g, '/');
-            const segments = normalizedPath.split('/');
-            const baseName = segments[segments.length - 1] ?? '';
-            if (segments.some((seg) => seg.toUpperCase() === '__MACOSX') || baseName.startsWith('._')) {
-                continue;
-            }
-            const lower = normalizedPath.toLowerCase();
-            if (lower.endsWith('.ima') || lower.endsWith('.img')) {
+            if (isFloppyZipEntry(entryName)) {
                 imaBuffer = entryData;
                 break;
             }

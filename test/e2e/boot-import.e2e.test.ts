@@ -359,5 +359,128 @@ describe('F3: Synthetic Archive Import, Boot & IDB Persistence', () => {
             expect(state.detail).toContain('INTRO.SCR');
             expect(await browser.errors()).toEqual([]);
         });
+
+        it('[browser] F3-T2-06: blocked ?reset disables archive import, preserves ?reset until unblocked reload, and clears BottleDGDS on retry', async () => {
+            const dgds = buildSyntheticDgds();
+            const bundle = buildSyntheticArchiveBundle();
+            const browser = await trackSession('f3-t2-06');
+
+            await browser.seedSyntheticArchive(dgds, { serverUrl: server.url });
+
+            // Hold an unclosable IDB handle on the outer window, then mount an iframe to /?reset
+            await browser.eval(`(async () => {
+                const db = await new Promise((resolve, reject) => {
+                    const req = indexedDB.open('BottleDGDS', 1);
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                db.onversionchange = null;
+                window.__blockingDb = db;
+                const frame = document.createElement('iframe');
+                frame.id = 'reset-probe-frame';
+                frame.src = ${JSON.stringify(`${server.url}/?reset`)};
+                document.body.appendChild(frame);
+            })()`);
+
+            await browser.waitForFn(
+                "Boolean(document.getElementById('reset-probe-frame')?.contentDocument?.querySelector('#data-error.visible')) && !document.getElementById('reset-probe-frame')?.contentDocument?.querySelector('#jc-loading')",
+            );
+
+            const blockedState = await browser.eval<{
+                search: string;
+                detail: string;
+                uploadHidden: boolean;
+                pickerDisabled: boolean;
+            }>(`(() => {
+                const frame = document.getElementById('reset-probe-frame');
+                const doc = frame.contentDocument;
+                return {
+                    search: frame.contentWindow.location.search,
+                    detail: doc.querySelector('#data-error .detail')?.textContent ?? '',
+                    uploadHidden: Boolean(doc.querySelector('#upload-instruction')?.hidden),
+                    pickerDisabled: Boolean(doc.querySelector('#file-picker')?.disabled),
+                };
+            })()`);
+
+            expect(blockedState.search).toBe('?reset');
+            expect(blockedState.detail).toContain('blocked by another open tab');
+            expect(blockedState.uploadHidden).toBe(true);
+            expect(blockedState.pickerDisabled).toBe(true);
+
+            // Dropping a ZIP while blocked must not start extraction
+            await browser.eval(`(() => {
+                const frame = document.getElementById('reset-probe-frame');
+                const win = frame.contentWindow;
+                const dt = new win.DataTransfer();
+                dt.items.add(new win.File([new Uint8Array(${JSON.stringify(Array.from(bundle.zipBytes))})], 'blocked.zip', { type: 'application/zip' }));
+                const dropEvent = new win.Event('drop', { cancelable: true });
+                Object.defineProperty(dropEvent, 'dataTransfer', { value: dt });
+                win.dispatchEvent(dropEvent);
+            })()`);
+            await browser.waitMs(200);
+
+            const afterDropState = await browser.eval<{ visible: boolean; extracting: string; inst: string }>(`(() => {
+                const doc = document.getElementById('reset-probe-frame').contentDocument;
+                return {
+                    visible: Boolean(doc.querySelector('#data-error.visible')),
+                    extracting: doc.querySelector('#data-error-card')?.dataset.isExtracting ?? '',
+                    inst: doc.querySelector('#upload-instruction')?.textContent ?? '',
+                };
+            })()`);
+            expect(afterDropState.visible).toBe(true);
+            expect(afterDropState.extracting).toBe('');
+            expect(afterDropState.inst).not.toMatch(/Extracting|Reloading/i);
+
+            // Release blocking handle and reload the iframe to finish ?reset cleanly
+            await browser.eval(`(() => {
+                const frame = document.getElementById('reset-probe-frame');
+                frame.contentWindow.__probeBeforeReload = true;
+                window.__blockingDb?.close();
+                window.__blockingDb = null;
+                frame.contentWindow.location.reload();
+            })()`);
+
+            await browser.waitForFn(
+                "(() => { const f = document.getElementById('reset-probe-frame'); return Boolean(f?.contentWindow) && !f.contentWindow.__probeBeforeReload && Boolean(f.contentDocument?.querySelector('#data-error.visible')) && !f.contentDocument?.querySelector('#jc-loading') && f.contentWindow.location.search === ''; })()",
+            );
+
+            const recoveredState = await browser.eval<{
+                search: string;
+                uploadHidden: boolean;
+                pickerDisabled: boolean;
+                keyCount: number;
+            }>(`(async () => {
+                const frame = document.getElementById('reset-probe-frame');
+                const doc = frame.contentDocument;
+                const db = await new Promise((resolve, reject) => {
+                    const req = indexedDB.open('BottleDGDS', 1);
+                    req.onupgradeneeded = (e) => {
+                        const d = e.target.result;
+                        if (!d.objectStoreNames.contains('files')) d.createObjectStore('files');
+                    };
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                const keys = await new Promise((resolve, reject) => {
+                    const tx = db.transaction('files', 'readonly');
+                    const req = tx.objectStore('files').getAllKeys();
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+                db.close();
+                return {
+                    search: frame.contentWindow.location.search,
+                    uploadHidden: Boolean(doc.querySelector('#upload-instruction')?.hidden),
+                    pickerDisabled: Boolean(doc.querySelector('#file-picker')?.disabled),
+                    keyCount: keys.length,
+                };
+            })()`);
+
+            expect(recoveredState.search).toBe('');
+            expect(recoveredState.uploadHidden).toBe(false);
+            expect(recoveredState.pickerDisabled).toBe(false);
+            expect(recoveredState.keyCount).toBe(0);
+            expect(await browser.errors()).toEqual([]);
+        });
     });
 });
