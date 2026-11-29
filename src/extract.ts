@@ -15,20 +15,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractTscompArchive, ZipHashMismatchError } from './dgds/archive/tscomp.ts';
 import type { TscompArchiveSpec } from './dgds/archive/tscomp.ts';
+import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'public', 'data');
 
-const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
-
 const JOHNNY_ARCHIVE_SPEC: TscompArchiveSpec = {
-    expectedZipSha256: EXPECTED_ZIP_SHA256,
+    ...johnnyCastaway.resources.archiveSpec,
     strictHash: true,
-    rawEntries: ['RESOURCE.MAP'],
-    compressedEntries: [
-        { archiveName: 'SCRANTIC.SC$', outputName: 'SCRANTIC.SCR' },
-        { archiveName: 'RESOURCE.00$', outputName: 'RESOURCE.001' },
-    ],
 };
 
 function printUsage(exitCode: number): never {

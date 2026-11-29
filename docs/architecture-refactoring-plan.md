@@ -382,3 +382,6 @@ All refactoring work lands on **`khawkins98/architecture`** (based on `3654eee`)
   2. Perform Tier 5 adversarial coverage & error-path hardening across refactored stores, unpackers, and UI components.
   3. Execute an independent final code/architecture audit verifying `khawkins98/architecture` matches every boundary, config, and contract in `docs/architecture-refactoring-plan.md` with zero half-migrated dead paths.
 - **Verification Criteria:** 100% pass across `typecheck`, `lint`, `format:check`, `pnpm test`, `test:tools`, E2E suite, `test:golden`, `test:faithful`, `build`, and clean independent architecture compliance sign-off.
+
+### Residual Debt (Post-PR #108 Follow-up)
+- `src/bottle/game-package.ts` (`StorySequenceTitleState`, `StorySequenceStatus`, `StorySequenceApi`) and `src/bottle/debug-run-controls.ts` still expose Johnny-specific story fields (`storyDay`, `lowTide`, `night`, `island`, `forceHighTide`, `tidePhase`, `band`) rather than parameterizing Bottle over a generic game-status type. Separating those domain fields into `src/games/johnny/` and making Bottle's debug/sequence contracts generic is deferred to a follow-up PR so PR #108 stays focused on the initial layer split.

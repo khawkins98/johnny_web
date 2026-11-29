@@ -1,4 +1,5 @@
 import { createMemoryStorage } from '../../../dgds/utils/memory-storage.ts';
+import { johnnyCastaway } from '../manifest.ts';
 import type { TvTabVisibility } from './ui-events.ts';
 import {
     DEFAULT_START_TIME,
@@ -255,11 +256,13 @@ const parsePositiveInt = (raw: string | null | undefined, fallback = 1): number 
     return Number.isFinite(n) && n >= 1 ? Math.trunc(n) : fallback;
 };
 
+const DEBUG_STORY_DAY_MAX = johnnyCastaway.debug.dayCount;
+
 const clampDebugStoryDay = (value: unknown): number | null => {
     if (value == null || value === '') return null;
     const n = Number(value);
     if (!Number.isFinite(n) || n < 1) return null;
-    return Math.max(1, Math.min(11, Math.trunc(n)));
+    return Math.max(1, Math.min(DEBUG_STORY_DAY_MAX, Math.trunc(n)));
 };
 
 const parseJson = (raw: string | null | undefined): unknown => {

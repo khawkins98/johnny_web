@@ -67,7 +67,7 @@ describe('decompressLZW', () => {
         const bytes = pack9BitCodes([256, 66, 257, 256, 257, 257], { index: 3, bits: 45 });
         expect(bytes.byteLength).toBe(13);
         const result = decompressLZW(new DataView(bytes.buffer), 0, bytes.byteLength);
-        expect(result.every((b) => b >= 0 && b <= 255)).toBe(true);
+        expect(result).toEqual([66, 66, 66]);
     });
 
     it('does not emit non-byte codes (>= 256) when stream starts with 256 or > 256', () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, holidayForDate } from '../holidays.ts';
 
 describe('Johnny holiday overlays', () => {
@@ -15,6 +15,10 @@ describe('Johnny holiday overlays', () => {
                 }),
             }),
         });
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
     });
 
     it.each([
