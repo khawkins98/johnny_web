@@ -93,4 +93,17 @@ describe('writeFilesAtomically', () => {
         expect(fs.existsSync(path.join(outDir, 'NEW_B.BIN'))).toBe(false);
         expect(fs.readdirSync(outDir).sort()).toEqual(['EXISTING_A.BIN', 'EXISTING_C.BIN']);
     });
+
+    it('rejects case-only duplicate destination names during preflight without writing files', () => {
+        const sandbox = createTempSandbox('atomic-write-case-dup-');
+        const outDir = sandbox.path('out');
+
+        expect(() =>
+            writeFilesAtomically(outDir, {
+                'RESOURCE.MAP': toBuf('upper'),
+                'resource.map': toBuf('lower'),
+            }),
+        ).toThrow(/Duplicate destination path/i);
+        expect(fs.readdirSync(outDir)).toEqual([]);
+    });
 });

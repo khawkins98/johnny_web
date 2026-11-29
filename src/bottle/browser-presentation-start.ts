@@ -176,28 +176,29 @@ export function waitForStart({
             }
         };
 
+        const abortIfCancelled = (
+            audioManager: BrowserAudioManager | null,
+            playbackPublished: boolean,
+            stopGestureResume?: () => void,
+        ): boolean => {
+            if (!rejectIfAborted()) return false;
+            rollbackStart(audioManager, playbackPublished, stopGestureResume);
+            return true;
+        };
+
         if (autoStart) {
             let audioManager: BrowserAudioManager | null = null;
             let stopGestureResume: (() => void) | undefined;
             let playbackPublished = false;
             try {
                 audioManager = audioManagerForStart();
-                if (rejectIfAborted()) {
-                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
-                    return;
-                }
+                if (abortIfCancelled(audioManager, playbackPublished, stopGestureResume)) return;
                 notifyOverlay?.('none');
-                if (rejectIfAborted()) {
-                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
-                    return;
-                }
+                if (abortIfCancelled(audioManager, playbackPublished, stopGestureResume)) return;
                 stopGestureResume = resumeAudioOnFirstGesture(audioManager, signal, isPaused);
                 playbackPublished = true;
                 notifyPlayback?.(true);
-                if (rejectIfAborted()) {
-                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
-                    return;
-                }
+                if (abortIfCancelled(audioManager, playbackPublished, stopGestureResume)) return;
                 settled = true;
                 resolve({ audioManager, stopGestureResume });
             } catch (err) {
@@ -276,16 +277,10 @@ export function waitForStart({
                 settings.refreshLayout?.();
                 if (rejectIfAborted()) return;
                 audioManager = audioManagerForStart();
-                if (rejectIfAborted()) {
-                    rollbackStart(audioManager, playbackPublished);
-                    return;
-                }
+                if (abortIfCancelled(audioManager, playbackPublished)) return;
                 playbackPublished = true;
                 notifyPlayback?.(true);
-                if (rejectIfAborted()) {
-                    rollbackStart(audioManager, playbackPublished);
-                    return;
-                }
+                if (abortIfCancelled(audioManager, playbackPublished)) return;
                 settled = true;
                 signal?.removeEventListener('abort', onAbort);
                 resolve({ audioManager });

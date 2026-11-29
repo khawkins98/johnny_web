@@ -5,6 +5,7 @@ import { createEntryResourceProvider, type ResourceProvider } from '../dgds/reso
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
 import { dismissDataError, showDataError } from './data-error-overlay.ts';
 import {
+    abortReason,
     getRequiredPackageFiles,
     requireStringField,
     type BottleMountTargets,
@@ -32,7 +33,9 @@ export class MountSupersededError extends Error {
 export interface MountSession {
     readonly controller: AbortController;
     readonly signal: AbortSignal;
+    /** True while this session remains registered as the latest session for its canvas, including while unwinding. */
     readonly isCurrent: () => boolean;
+    /** True when registered for its canvas AND not yet aborted; safe to mutate live presentation state. */
     readonly isOwner: () => boolean;
     readonly release: () => void;
 }
@@ -41,7 +44,7 @@ export function acquireMountSession(mountTargets: BottleMountTargets, externalSi
     // Do not evict or supersede a live presentation for an already-cancelled startup attempt.
     if (externalSignal?.aborted) {
         const controller = new AbortController();
-        controller.abort(externalSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+        controller.abort(abortReason(externalSignal));
         return {
             controller,
             signal: controller.signal,
@@ -60,7 +63,7 @@ export function acquireMountSession(mountTargets: BottleMountTargets, externalSi
     }
 
     const onExternalAbort = () => {
-        controller.abort(externalSignal?.reason ?? new DOMException('Aborted', 'AbortError'));
+        controller.abort(abortReason(externalSignal));
     };
     if (externalSignal) {
         externalSignal.addEventListener('abort', onExternalAbort, { once: true });

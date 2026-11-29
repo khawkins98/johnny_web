@@ -1,4 +1,5 @@
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
+import { abortReason } from './game-package.ts';
 
 interface IdbOptions {
     reset?: boolean;
@@ -74,8 +75,6 @@ const normalizeLoadedBuffer = (raw: unknown): ArrayBuffer | undefined => {
     if (isArrayBufferLike(raw)) return raw;
     return undefined;
 };
-
-const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
 const deleteDatabase = (dbName: string): Promise<void> =>
     new Promise<void>((resolve, reject) => {

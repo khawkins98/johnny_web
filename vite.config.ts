@@ -113,6 +113,10 @@ const dgdsTracePlugin = (): Plugin => {
                 request.on('error', () => {
                     rejected = true;
                     chunks.length = 0;
+                    if (!response.writableEnded && !response.destroyed) {
+                        if (!response.headersSent) response.statusCode = 400;
+                        response.end();
+                    }
                 });
                 request.on('data', (chunk: Buffer | Uint8Array) => {
                     if (rejected) return;
@@ -133,7 +137,12 @@ const dgdsTracePlugin = (): Plugin => {
                         await mkdir(traceDir, { recursive: true });
                         const traceId = request.headers['x-dgds-trace-id'];
                         const safeTraceId =
-                            typeof traceId === 'string' ? traceId.replaceAll(/[^a-zA-Z0-9_.-]/g, '') : '';
+                            typeof traceId === 'string'
+                                ? traceId
+                                      .replaceAll(/[^a-zA-Z0-9_.-]/g, '')
+                                      .replace(/^\.+/, '')
+                                      .slice(0, 100)
+                                : '';
                         const suffix = String(traceSequence++).padStart(4, '0');
                         const filename = safeTraceId
                             ? `${safeTraceId}.jsonl`
@@ -168,6 +177,7 @@ const collectDistributablePublicAssets = async (dir: string, prefix = ''): Promi
 
     const out: PublicAssetEntry[] = [];
     for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
         if (!prefix && entry.name.toLowerCase() === 'data') continue;
         const fullPath = path.join(dir, entry.name);
         const relPosix = prefix ? `${prefix}/${entry.name}` : entry.name;

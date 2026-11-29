@@ -2,7 +2,7 @@ import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/ts
 import { validateRiffSampleArchive } from '../dgds/audio-samples.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { isSupportedResourceType, loadResourceEntry, loadResources } from '../dgds/resource.ts';
-import { getRequiredPackageFiles, type GamePackageDefinition } from './game-package.ts';
+import { abortReason, getRequiredPackageFiles, type GamePackageDefinition } from './game-package.ts';
 import { resolvePackageDbName, saveFiles } from './idb.ts';
 
 interface ExtractArchiveOptions {
@@ -13,8 +13,6 @@ interface ExtractArchiveOptions {
     dbName?: string;
     signal?: AbortSignal;
 }
-
-const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
 export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec => {
     const install = game.resources.archiveSpec;
@@ -67,6 +65,8 @@ const validateExtractedArchive = (
             );
         }
 
+        // Decode every supported entry up front (~1.2 MB one-time import) so
+        // corrupt game resources never get committed into IndexedDB.
         for (const entry of archive.entries) {
             if (signal?.aborted) throw abortReason(signal);
             if (!isSupportedResourceType(entry.type)) continue;

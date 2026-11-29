@@ -402,4 +402,15 @@ describe('debug run coordinator', () => {
         expect(holdPlace).not.toHaveBeenCalled();
         expect(stopRuntime).not.toHaveBeenCalled();
     });
+
+    it('validates required target fields per debug run mode without mutating state', () => {
+        const { coordinator, stopRuntime } = create();
+
+        expect(() => coordinator.request({ mode: 'preview', tagId: 1 })).toThrow(TypeError);
+        expect(() => coordinator.request({ mode: 'sequence', script: 'ACTIVITY.ADS' })).toThrow(TypeError);
+        expect(() =>
+            coordinator.request({ mode: 'preview-child', script: 'ACTIVITY.ADS', tagId: 1, childTag: 2 }),
+        ).toThrow(TypeError);
+        expect(stopRuntime).not.toHaveBeenCalled();
+    });
 });

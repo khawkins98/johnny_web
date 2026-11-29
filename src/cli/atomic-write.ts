@@ -68,10 +68,11 @@ export const writeFilesAtomically = (
     for (const [rawName, data] of Object.entries(files)) {
         const safeName = sanitizeTargetName(rawName);
         const targetPath = path.join(targetDir, safeName);
-        if (seenTargets.has(targetPath)) {
+        const targetKey = targetPath.toLowerCase();
+        if (seenTargets.has(targetKey)) {
             throw new Error(`Duplicate destination path: ${targetPath}`);
         }
-        seenTargets.add(targetPath);
+        seenTargets.add(targetKey);
 
         // Preflight every destination before staging or modifying any file.
         try {

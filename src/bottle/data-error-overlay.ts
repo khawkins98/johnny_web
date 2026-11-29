@@ -1,9 +1,58 @@
-import { hasZipMagic } from '../dgds/archive/tscomp.ts';
+import { hasZipMagic, MAX_ARCHIVE_INPUT_BYTES } from '../dgds/archive/tscomp.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
 
 const wiredDropWindows = new WeakMap<Window, AbortController>();
+
+const assertArchiveByteSize = (byteLength: number): void => {
+    if (Number.isFinite(byteLength) && byteLength > MAX_ARCHIVE_INPUT_BYTES) {
+        throw new RangeError(
+            `Archive input size ${byteLength} exceeds maximum allowed size (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+        );
+    }
+};
+
+const readBoundedResponseBody = async (response: Response): Promise<ArrayBuffer> => {
+    const rawContentLength =
+        typeof response.headers?.get === 'function' ? response.headers.get('content-length') : null;
+    if (rawContentLength !== null && rawContentLength.trim() !== '') {
+        const declared = Number(rawContentLength);
+        if (Number.isFinite(declared) && declared >= 0) {
+            assertArchiveByteSize(declared);
+        }
+    }
+
+    if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!value || value.byteLength === 0) continue;
+                totalBytes += value.byteLength;
+                assertArchiveByteSize(totalBytes);
+                chunks.push(value);
+            }
+        } catch (err) {
+            void Promise.resolve(reader.cancel()).catch(() => {});
+            throw err;
+        }
+        const combined = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+            combined.set(chunk, offset);
+            offset += chunk.byteLength;
+        }
+        return combined.buffer;
+    }
+
+    const bodyBuffer = await response.arrayBuffer();
+    assertArchiveByteSize(bodyBuffer.byteLength);
+    return bodyBuffer;
+};
 
 export const clearDataErrorListeners = (win: Window = window): void => {
     wiredDropWindows.get(win)?.abort();
@@ -174,6 +223,16 @@ export const showDataError = ({
         return hasZipMagic(headBuffer);
     };
 
+    const showUnsupportedDrop = () => {
+        setInstructionNodes(['Unsupported file — drop the .zip or .ima/.img floppy image.'], '#e07070');
+        releaseImport();
+    };
+
+    const readBoundedFile = async (selectedFile: File): Promise<ArrayBuffer> => {
+        assertArchiveByteSize(selectedFile.size);
+        return selectedFile.arrayBuffer();
+    };
+
     const processFile = async (file: File | undefined | null, url: string | null) => {
         if (signal.aborted || card.dataset.isExtracting) return;
         activeImport = true;
@@ -184,7 +243,7 @@ export const showDataError = ({
 
         if (file && isSupportedExt(file.name)) {
             try {
-                buffer = await file.arrayBuffer();
+                buffer = await readBoundedFile(file);
                 if (signal.aborted) return;
                 filename = file.name;
             } catch (err) {
@@ -199,7 +258,7 @@ export const showDataError = ({
                 const response = await fetch(url, { signal });
                 if (signal.aborted) return;
                 if (!response.ok) throw new Error('Download failed');
-                buffer = await response.arrayBuffer();
+                buffer = await readBoundedResponseBody(response);
                 if (signal.aborted) return;
                 filename = extractUrlPathname(url);
             } catch (err) {
@@ -211,10 +270,10 @@ export const showDataError = ({
         } else if (file && !file.name.includes('.')) {
             try {
                 if (!(await hasZipMagicHeader(file))) {
-                    if (!signal.aborted) releaseImport();
+                    if (!signal.aborted) showUnsupportedDrop();
                     return;
                 }
-                buffer = await file.arrayBuffer();
+                buffer = await readBoundedFile(file);
                 if (signal.aborted) return;
                 filename = file.name || 'archive.zip';
             } catch (err) {
@@ -224,7 +283,11 @@ export const showDataError = ({
                 return;
             }
         } else {
-            releaseImport();
+            if (file || url) {
+                showUnsupportedDrop();
+            } else {
+                releaseImport();
+            }
             return;
         }
 

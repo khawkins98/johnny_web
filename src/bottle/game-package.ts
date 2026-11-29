@@ -256,6 +256,9 @@ export const defineGamePackage = <T extends GamePackageDefinition>(definition: T
     return deepFreeze(definition);
 };
 
+export const abortReason = (signal?: AbortSignal): unknown =>
+    signal?.reason ?? new DOMException('Aborted', 'AbortError');
+
 /**
  * Return the deduplicated list of top-level files required to boot and run a
  * Bottle game package (map, resource archive, and optional audio archive).

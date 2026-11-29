@@ -113,6 +113,7 @@ export default [
             'import-x/resolver-next': [createTypeScriptImportResolver({ alwaysTryTypes: true })],
         },
         rules: {
+            // Static lint rules inspect literal module specifiers and cannot trace computed `import(expr)` calls.
             'import-x/no-restricted-paths': [
                 'error',
                 {

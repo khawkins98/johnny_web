@@ -534,6 +534,22 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         playbackActive = playing;
         notifyPlayback?.(playing);
     };
+    const settlePlayback = ({
+        resetController = false,
+        stopActiveNotification = false,
+    }: {
+        resetController?: boolean;
+        stopActiveNotification?: boolean;
+    }): void => {
+        const isCurrent = mountSession.isCurrent();
+        if (resetController && isCurrent) {
+            browserPlayback.reset();
+        }
+        if (stopActiveNotification && playbackActive) {
+            if (isCurrent) setPlaybackActive(false);
+            else playbackActive = false;
+        }
+    };
 
     const onMountAbort = () => {
         session?.stopRuntime('aborted');
@@ -746,12 +762,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             stopGestureResume?.();
             stopGestureResume = null;
             audioManager?.stopAll?.();
-            if (mountSession.isCurrent()) {
-                browserPlayback.reset();
-                setPlaybackActive(false);
-            } else {
-                playbackActive = false;
-            }
+            settlePlayback({ resetController: true, stopActiveNotification: true });
         }
         if (mountSession.signal.aborted) {
             if (mountSession.signal.reason instanceof MountSupersededError) return;
@@ -769,9 +780,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             unsubscribePlayback = null;
             stopGestureResume?.();
             stopGestureResume = null;
-            if (mountSession.isCurrent()) {
-                browserPlayback.reset();
-            }
+            settlePlayback({ resetController: true });
         });
         if (!mountSession.signal.aborted) {
             mountSession.controller.abort();
@@ -787,13 +796,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             enhancedUI = null;
         });
         if (playbackActive) {
-            if (mountSession.isCurrent()) {
-                runCleanup('playback stop notification', () => {
-                    setPlaybackActive(false);
-                });
-            } else {
-                playbackActive = false;
-            }
+            runCleanup('playback stop notification', () => {
+                settlePlayback({ stopActiveNotification: true });
+            });
         }
         runCleanup('audio stop', () => {
             audioManager?.stopAll?.();

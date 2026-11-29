@@ -100,21 +100,49 @@ export const createDebugRunCoordinator = ({
         route,
     }: StorySequenceRunRequest): StorySequenceSelection | null => {
         if (destroyed) return null;
+        const requireTarget = (): { readonly script: string; readonly tagId: number } => {
+            if (typeof script !== 'string' || !script || typeof tagId !== 'number' || !Number.isFinite(tagId)) {
+                throw new TypeError(`Debug run mode "${mode}" requires a non-empty script and finite tagId`);
+            }
+            return { script, tagId };
+        };
+
         const options = band == null ? { storyDay } : { storyDay, band };
-        const override =
-            mode === 'live'
-                ? null
-                : mode === 'preview' || mode === 'preview-child'
-                  ? mode === 'preview-child'
-                      ? Object.freeze({
-                            ...sequenceTools.preview(script!, tagId!, options),
-                            previewRoute: { slot: slot!, tag: childTag!, route, continueAds: true },
-                        })
-                      : sequenceTools.preview(script!, tagId!, options)
-                  : (sequenceTools.planFrom(script!, tagId!, options), null);
-        if (mode === 'live') sequenceTools.returnToLive?.();
-        // A preview interrupts the gag in progress; remember it so the viewer can go back.
-        else if (mode === 'preview' || mode === 'preview-child') sequenceTools.holdPlace?.('preview');
+        let override: StorySequenceSelection | null = null;
+        switch (mode) {
+            case 'live':
+                sequenceTools.returnToLive?.();
+                break;
+            case 'preview': {
+                const target = requireTarget();
+                override = sequenceTools.preview(target.script, target.tagId, options);
+                // A preview interrupts the gag in progress; remember it so the viewer can go back.
+                sequenceTools.holdPlace?.('preview');
+                break;
+            }
+            case 'preview-child': {
+                const target = requireTarget();
+                if (
+                    typeof slot !== 'number' ||
+                    !Number.isFinite(slot) ||
+                    typeof childTag !== 'number' ||
+                    !Number.isFinite(childTag)
+                ) {
+                    throw new TypeError('Debug run mode "preview-child" requires finite slot and childTag');
+                }
+                override = Object.freeze({
+                    ...sequenceTools.preview(target.script, target.tagId, options),
+                    previewRoute: { slot, tag: childTag, route, continueAds: true },
+                });
+                sequenceTools.holdPlace?.('preview');
+                break;
+            }
+            case 'sequence': {
+                const target = requireTarget();
+                sequenceTools.planFrom(target.script, target.tagId, options);
+                break;
+            }
+        }
 
         generation++;
         interruptionReason = 'script_override';

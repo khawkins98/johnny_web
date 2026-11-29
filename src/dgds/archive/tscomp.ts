@@ -162,6 +162,17 @@ const readFat12Entry = (ima: Uint8Array, fatOffset: number, fatEnd: number, clus
     return (cluster & 1) === 0 ? word & 0x0fff : word >> 4;
 };
 
+const assertValidFat12Layout = (ima: Uint8Array, layout: Fat12Layout, detail: string): void => {
+    if (
+        layout.fatEnd > layout.rootDirOffset ||
+        layout.fatEnd > ima.length ||
+        layout.rootDirOffset > layout.dataOffset ||
+        layout.dataOffset > ima.length
+    ) {
+        throw new Error(`Invalid FAT12 layout bounds${detail}`);
+    }
+};
+
 const readClusterChain = (
     ima: Uint8Array,
     layout: Fat12Layout,
@@ -170,14 +181,7 @@ const readClusterChain = (
     name: string,
 ): Uint8Array => {
     if (fileSize === 0) return new Uint8Array(0);
-    if (
-        layout.fatEnd > layout.rootDirOffset ||
-        layout.fatEnd > ima.length ||
-        layout.rootDirOffset > layout.dataOffset ||
-        layout.dataOffset > ima.length
-    ) {
-        throw new Error(`Invalid FAT12 layout bounds for ${name}`);
-    }
+    assertValidFat12Layout(ima, layout, ` for ${name}`);
     const maxPayloadBytes = Math.max(0, ima.length - layout.dataOffset);
     if (fileSize < 0 || fileSize > maxPayloadBytes) {
         throw new Error(`FAT12 file size ${fileSize} exceeds image data capacity (${maxPayloadBytes}) for ${name}`);
@@ -230,14 +234,7 @@ export const extractFromFat12 = (
 ): Record<string, Uint8Array> => {
     const ima = new Uint8Array(toArrayBuffer(imaInput));
     const layout = parseFat12Layout(ima);
-    if (
-        layout.fatEnd > layout.rootDirOffset ||
-        layout.fatEnd > ima.length ||
-        layout.rootDirOffset > layout.dataOffset ||
-        layout.dataOffset > ima.length
-    ) {
-        throw new Error('Invalid FAT12 layout bounds: truncated or corrupt floppy image');
-    }
+    assertValidFat12Layout(ima, layout, ': truncated or corrupt floppy image');
     const wanted = wantedNames ? new Set(wantedNames.map((n) => n.toUpperCase())) : null;
     const files: Record<string, Uint8Array> = Object.create(null);
 
@@ -333,7 +330,7 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     return { data, originalName };
 };
 
-const MAX_ARCHIVE_INPUT_BYTES = 16 * 1024 * 1024;
+export const MAX_ARCHIVE_INPUT_BYTES = 16 * 1024 * 1024;
 const MAX_FLOPPY_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export const hasZipMagic = (input: ArrayBuffer | ArrayBufferView): boolean => {

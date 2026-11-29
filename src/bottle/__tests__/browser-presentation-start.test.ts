@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_ARCHIVE_INPUT_BYTES } from '../../dgds/archive/tscomp.ts';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
 import { showDataError, clearDataErrorListeners, dismissDataError } from '../data-error-overlay.ts';
 import * as extractorModule from '../extractor.ts';
@@ -626,7 +627,7 @@ describe('starting playback', () => {
                 missing: ['WORLD.MAP'],
             });
 
-            // 1. Unsupported drop clears data-is-extracting attribute completely (not '')
+            // 1. Unsupported drop surfaces clear message, preserves file picker, and clears data-is-extracting attribute completely
             const badExtFile = new File([new Uint8Array([1])], 'notes.txt', { type: 'text/plain' });
             const badDrop = new Event('drop') as Event & { dataTransfer: unknown };
             badDrop.dataTransfer = { getData: () => '', files: [badExtFile] };
@@ -634,6 +635,8 @@ describe('starting playback', () => {
             await Promise.resolve();
             expect(card.hasAttribute('data-is-extracting')).toBe(false);
             expect('isExtracting' in card.dataset).toBe(false);
+            expect(inst.textContent).toContain('Unsupported file');
+            expect(inst.contains(filePicker)).toBe(true);
 
             // 2. Rejected file.arrayBuffer() recovers cleanly and clears data-is-extracting
             const brokenFile = new File([new Uint8Array([1, 2])], 'broken.zip', { type: 'application/zip' });
@@ -683,6 +686,154 @@ describe('starting playback', () => {
             expect(observedColorDuringProgress).toBe('');
             expect(card.hasAttribute('data-is-extracting')).toBe(false);
         } finally {
+            clearDataErrorListeners();
+            extractSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it('rejects oversized archive files and URL downloads before reading full body and surfaces feedback on unsupported URLs or extensionless files', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst">Drop archive<input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const card = document.getElementById('err-card')!;
+            const inst = document.getElementById('err-inst')!;
+            const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+            const game = defineGamePackage({
+                id: 'bounded-import-test',
+                title: 'Bounded Import Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'TITLE.SCR', activity: 'BRIDGE.SCN' },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+            showDataError({
+                game,
+                mountTargets: {
+                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                    canvas: document.getElementById('fg') as HTMLCanvasElement,
+                    dataErrorOverlay: document.getElementById('err-overlay'),
+                    dataErrorCard: card,
+                    dataErrorDetail: document.getElementById('err-detail'),
+                    dataErrorInstruction: inst,
+                    uploadInstruction: inst,
+                    filePicker,
+                },
+                missing: ['WORLD.MAP'],
+            });
+
+            // 1. Oversized local File is rejected via file.size before calling file.arrayBuffer()
+            const arrayBufferSpy = vi.fn(async () => new ArrayBuffer(0));
+            const bigFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'huge.zip', {
+                type: 'application/zip',
+            });
+            Object.defineProperty(bigFile, 'size', { value: MAX_ARCHIVE_INPUT_BYTES + 1 });
+            Object.defineProperty(bigFile, 'arrayBuffer', { value: arrayBufferSpy });
+            const bigDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            bigDrop.dataTransfer = { getData: () => '', files: [bigFile] };
+            window.dispatchEvent(bigDrop);
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('exceeds maximum allowed size');
+            });
+            expect(arrayBufferSpy).not.toHaveBeenCalled();
+            expect(extractSpy).not.toHaveBeenCalled();
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 2. Dropped URL with oversized Content-Length rejects before reading response body
+            const cancelHeaderBody = vi.fn(async () => {});
+            const oversizedHeaderResponse = {
+                ok: true,
+                headers: new Headers({ 'content-length': String(MAX_ARCHIVE_INPUT_BYTES + 1) }),
+                body: { getReader: vi.fn(() => ({ read: vi.fn(), cancel: cancelHeaderBody })) },
+                arrayBuffer: vi.fn(async () => new ArrayBuffer(0)),
+            } as unknown as Response;
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async () => oversizedHeaderResponse),
+            );
+            const urlDrop1 = new Event('drop') as Event & { dataTransfer: unknown };
+            urlDrop1.dataTransfer = {
+                getData: (type: string) => (type === 'text/uri-list' ? 'https://example.com/giant.zip' : ''),
+                files: [],
+            };
+            window.dispatchEvent(urlDrop1);
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Could not download:');
+                expect(inst.textContent).toContain('exceeds maximum allowed size');
+            });
+            expect(oversizedHeaderResponse.arrayBuffer).not.toHaveBeenCalled();
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 3. Dropped URL with streaming body exceeding 16 MiB cancels reader and aborts buffering
+            const streamCancelSpy = vi.fn(async () => {});
+            let chunkReads = 0;
+            const streamResponse = {
+                ok: true,
+                headers: new Headers(),
+                body: {
+                    getReader: () => ({
+                        read: async () => {
+                            chunkReads += 1;
+                            if (chunkReads <= 2) {
+                                return { done: false, value: new Uint8Array(9 * 1024 * 1024) };
+                            }
+                            return { done: true, value: undefined };
+                        },
+                        cancel: streamCancelSpy,
+                    }),
+                },
+            } as unknown as Response;
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async () => streamResponse),
+            );
+            const urlDrop2 = new Event('drop') as Event & { dataTransfer: unknown };
+            urlDrop2.dataTransfer = {
+                getData: (type: string) => (type === 'text/uri-list' ? 'https://example.com/stream.ima' : ''),
+                files: [],
+            };
+            window.dispatchEvent(urlDrop2);
+            await vi.waitFor(() => {
+                expect(streamCancelSpy).toHaveBeenCalledOnce();
+                expect(inst.textContent).toContain('exceeds maximum allowed size');
+            });
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 4. Unsupported URL drops and extensionless non-ZIP drops show feedback without losing #err-picker
+            const unsupportedUrlDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            unsupportedUrlDrop.dataTransfer = {
+                getData: (type: string) => (type === 'text/uri-list' ? 'https://example.com/readme.txt' : ''),
+                files: [],
+            };
+            window.dispatchEvent(unsupportedUrlDrop);
+            expect(inst.textContent).toContain('Unsupported file');
+            expect(inst.contains(filePicker)).toBe(true);
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            inst.replaceChildren(document.createTextNode('Drop archive'), filePicker);
+            const plainExtensionless = new File([new TextEncoder().encode('plain text')], 'README');
+            Object.defineProperty(plainExtensionless, 'slice', {
+                value: () => ({ arrayBuffer: async () => new TextEncoder().encode('plai').buffer }),
+            });
+            const extlessDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            extlessDrop.dataTransfer = { getData: () => '', files: [plainExtensionless] };
+            window.dispatchEvent(extlessDrop);
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Unsupported file');
+            });
+            expect(inst.contains(filePicker)).toBe(true);
+            expect('isExtracting' in card.dataset).toBe(false);
+        } finally {
+            vi.unstubAllGlobals();
             clearDataErrorListeners();
             extractSpy.mockRestore();
             errSpy.mockRestore();

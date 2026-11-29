@@ -580,15 +580,17 @@ describe('F2: Production build (vite build) & static output', () => {
             sandbox.writeFile('main.js', 'console.log("synthetic-app");\n');
             sandbox.writeFile('public/manifest.json', manifestJson);
             sandbox.writeFile('public/favicon.ico', faviconBytes);
+            sandbox.writeFile('public/.DS_Store', sentinelBytes);
             sandbox.writeFile('public/data/sentinel.bin', sentinelBytes);
             sandbox.writeFile('public/data/nested/secret.bin', sentinelBytes);
 
             const configFile = path.join(REPO_ROOT, 'vite.config.ts');
 
-            // 1. One-shot production build emits manifest & favicon while excluding data/**
+            // 1. One-shot production build emits manifest & favicon while excluding data/** and dotfiles
             await build({ configFile, root: sandbox.dir, logLevel: 'silent' });
             expect(fs.readFileSync(sandbox.path('dist/manifest.json'), 'utf8')).toBe(manifestJson);
             expect(new Uint8Array(fs.readFileSync(sandbox.path('dist/favicon.ico')))).toEqual(faviconBytes);
+            expect(fs.existsSync(sandbox.path('dist/.DS_Store'))).toBe(false);
             expect(fs.existsSync(sandbox.path('dist/data'))).toBe(false);
 
             // 2. Watched production build must never materialize data/** even before watcher.close()
