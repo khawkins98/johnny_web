@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 import { buildSyntheticDgds } from '../../../../test/e2e/fixtures/synthetic-dgds.ts';
-import { validateExtractedPackageData } from '../validate-package.ts';
+import { getRequiredPackageFiles, validateExtractedPackageData } from '../validate-package.ts';
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer =>
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -45,7 +45,7 @@ describe('validateExtractedPackageData', () => {
         expect(() => validateExtractedPackageData(corrupted, johnnyCastaway)).toThrow(/Could not validate game data/);
     });
 
-    it('rejects corrupted RIFF audio banks and honors AbortSignal', () => {
+    it('rejects corrupted RIFF audio banks, deduplicates required files, and validates when map equals archive', () => {
         const badAudio = validOutputs();
         const sndBytes = new Uint8Array(badAudio['SCRANTIC.SCR']!);
         sndBytes.fill(0, 0x1dc00, 0x1dc10);
@@ -53,17 +53,19 @@ describe('validateExtractedPackageData', () => {
             /Corrupted audio archive SCRANTIC\.SCR/,
         );
 
-        const controller = new AbortController();
-        const customReason = new Error('cancelled validation');
-        controller.abort(customReason);
-        const onProgress = vi.fn();
-        expect(() =>
-            validateExtractedPackageData(validOutputs(), johnnyCastaway, {
-                signal: controller.signal,
-                getAbortError: (sig) => sig.reason,
-                onProgress,
+        expect(getRequiredPackageFiles(johnnyCastaway)).toEqual(['RESOURCE.MAP', 'RESOURCE.001', 'SCRANTIC.SCR']);
+        expect(
+            getRequiredPackageFiles({
+                resources: { map: 'BUNDLE.DAT', archive: 'BUNDLE.DAT' },
+                audio: { archive: 'BUNDLE.DAT', sampleOffsets: [] },
             }),
-        ).toThrow('cancelled validation');
-        expect(onProgress).not.toHaveBeenCalled();
+        ).toEqual(['BUNDLE.DAT']);
+
+        expect(() =>
+            validateExtractedPackageData(
+                { 'BUNDLE.DAT': new Uint8Array(32).fill(0xff).buffer },
+                { resources: { map: 'BUNDLE.DAT', archive: 'BUNDLE.DAT' } },
+            ),
+        ).toThrow(/Could not validate game data/);
     });
 });

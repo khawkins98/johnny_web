@@ -245,16 +245,29 @@ export async function loadBrowserPresentationResources({
 
         // 2. Fallback to network fetch if not in IDB (all-or-nothing so a partial IDB cache never mixes generations)
         if (requiredFiles.some((name) => !fileBuffers.has(name))) {
+            const cancelSettledResponses = (results: readonly PromiseSettledResult<Response>[]): void => {
+                for (const result of results) {
+                    if (result.status !== 'fulfilled') continue;
+                    const body = result.value.body;
+                    if (body && typeof body.cancel === 'function') {
+                        void Promise.resolve(body.cancel()).catch(() => {});
+                    }
+                }
+            };
             const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
             const fetchResults = await Promise.allSettled(
                 requiredFiles.map((name) => fetch(`${baseUrl}data/${name}`, { signal: session.signal })),
             );
-            if (!isActive()) return null;
+            if (!isActive()) {
+                cancelSettledResponses(fetchResults);
+                return null;
+            }
             const failedFetches = requiredFiles.filter((_name, index) => {
                 const result = fetchResults[index]!;
                 return result.status === 'rejected' || isMissing(result.value);
             });
             if (failedFetches.length) {
+                cancelSettledResponses(fetchResults);
                 return reportDataError({ missing: failedFetches });
             }
 

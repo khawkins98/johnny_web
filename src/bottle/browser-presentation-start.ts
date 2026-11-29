@@ -243,9 +243,11 @@ export function waitForStart({
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
+        let titleOverlayPublished = false;
         try {
             overlay?.classList.add('visible');
             notifyOverlay?.('title');
+            titleOverlayPublished = true;
             if (rejectIfAborted()) {
                 abortStartOverlay();
                 return;
@@ -307,6 +309,13 @@ export function waitForStart({
         } catch (err) {
             abortStartOverlay();
             signal?.removeEventListener('abort', onAbort);
+            if (titleOverlayPublished && !signal?.aborted) {
+                try {
+                    notifyOverlay?.('none');
+                } catch (rollbackErr) {
+                    browserLogger.warn('[DGDS] Failed to roll back title overlay notification:', rollbackErr);
+                }
+            }
             if (!settled) {
                 settled = true;
                 reject(err);

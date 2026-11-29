@@ -210,6 +210,7 @@ const dgdsTracePlugin = (): Plugin => {
                         const filename = safeTraceId
                             ? `${safeTraceId}.jsonl`
                             : `dgds-${new Date().toISOString().replaceAll(':', '-')}-${suffix}.jsonl`;
+                        // Unsequenced uploads (e.g. manual snapshots via __DEBUG__.persistTrace) intentionally bypass stale-revision skipping.
                         const seq = parseTraceSeq(request.headers['x-dgds-trace-seq']);
                         const { skipped } = await writeTraceAtomically(traceDir, filename, Buffer.concat(chunks), seq);
                         if (!response.writableEnded && !response.destroyed) {

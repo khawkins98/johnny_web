@@ -1499,6 +1499,7 @@ describe('starting playback', () => {
         for (const failurePoint of ['onOverlayChange', 'refreshLayout'] as const) {
             const { overlay, playButton, mountTargets } = page();
             const audioManager = manager('running');
+            const overlays: BottleOverlayKind[] = [];
             const settings = { open: vi.fn(), refreshLayout: vi.fn() };
             const boom = new Error(`boom at ${failurePoint}`);
 
@@ -1512,13 +1513,15 @@ describe('starting playback', () => {
                 waitForStart(
                     options(audioManager, mountTargets, {
                         settings,
-                        onOverlayChange: () => {
+                        onOverlayChange: (kind: BottleOverlayKind) => {
+                            overlays.push(kind);
                             if (failurePoint === 'onOverlayChange') throw boom;
                         },
                     }),
                 ),
             ).rejects.toThrow(boom);
 
+            expect(overlays).toEqual(failurePoint === 'refreshLayout' ? ['title', 'none'] : ['title']);
             expect(overlay.classList.contains('visible')).toBe(false);
             (mountTargets.startSettingsButton as HTMLElement).click();
             (mountTargets.startHelpButton as HTMLElement).click();
@@ -1526,5 +1529,58 @@ describe('starting playback', () => {
             expect(settings.open).not.toHaveBeenCalled();
             expect(mountTargets.startHelp?.classList.contains('visible')).toBe(false);
         }
+    });
+
+    it('restores default upload instruction text, color, and file picker on dismissDataError', async () => {
+        document.body.innerHTML = `
+            <canvas id="bg"></canvas>
+            <canvas id="fg"></canvas>
+            <div id="err-overlay">
+                <div id="err-card">
+                    <p id="err-detail"></p>
+                    <div id="err-inst"><strong>Got the original files?</strong><br/>Drop ZIP or IMA<input id="err-picker" type="file" /></div>
+                </div>
+            </div>`;
+        const inst = document.getElementById('err-inst')!;
+        const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+        const mountTargets: BottleMountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+            dataErrorOverlay: document.getElementById('err-overlay'),
+            dataErrorCard: document.getElementById('err-card'),
+            dataErrorDetail: document.getElementById('err-detail'),
+            dataErrorInstruction: inst,
+            uploadInstruction: inst,
+            filePicker,
+        };
+        const game = defineGamePackage({
+            id: 'restore-inst-test',
+            title: 'Restore Inst Test',
+            version: '1.0',
+            resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'INTRO.SCR', activity: 'BRIDGE.SCN' },
+            background: {},
+            audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+        });
+
+        showDataError({ game, mountTargets, missing: ['WORLD.MAP'], detail: 'Missing game data' });
+
+        const unsupportedDrop = new Event('drop') as Event & { dataTransfer: unknown };
+        unsupportedDrop.dataTransfer = {
+            getData: () => '',
+            files: [new File([new Uint8Array([1, 2, 3])], 'notes.txt', { type: 'text/plain' })],
+        };
+        window.dispatchEvent(unsupportedDrop);
+
+        await vi.waitFor(() => {
+            expect(inst.textContent).toContain('Unsupported file');
+        });
+        expect(inst.style.color).not.toBe('');
+
+        dismissDataError(mountTargets);
+
+        expect(inst.textContent).toBe('Got the original files?Drop ZIP or IMA');
+        expect(inst.style.color).toBe('');
+        expect(inst.contains(filePicker)).toBe(true);
+        expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(false);
     });
 });

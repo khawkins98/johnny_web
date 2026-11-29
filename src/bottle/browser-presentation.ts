@@ -767,10 +767,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 resolveEntry: (name) => resourceProvider.resolve(name),
                 isCurrentMount: mountSession.isCurrent,
             });
-            if (!mountSession.isOwner()) {
-                teardownPresentationUi();
-                break;
-            }
+            if (!mountSession.isOwner()) break;
 
             // One host-owned raster per sequence (story day), persisting across
             // the per-event DgdsRuntime instances created below (faithful to the
@@ -835,7 +832,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         throw err;
     } finally {
         mountSession.signal.removeEventListener('abort', onMountAbort);
-        runCleanup('playback unsubscription', () => {
+        runCleanup('playback reset', () => {
             settlePlayback({ resetController: true });
         });
         if (!mountSession.signal.aborted) {

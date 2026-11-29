@@ -3,6 +3,7 @@ import {
     lstatSync,
     mkdirSync,
     openSync,
+    readdirSync,
     readFileSync,
     renameSync,
     rmSync,
@@ -23,6 +24,7 @@ export interface AtomicWriteFsOps {
     readonly openSync: (targetPath: PathLike, flags: string) => number;
     readonly writeSync: (fd: number, data: string) => number;
     readonly readFileSync: (targetPath: string, encoding: BufferEncoding) => string;
+    readonly readdirSync: (targetPath: string) => string[];
     readonly closeSync: (fd: number) => void;
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
     readonly writeFileSync: (targetPath: string, data: Uint8Array) => void;
@@ -48,6 +50,7 @@ const defaultFsOps: AtomicWriteFsOps = {
     openSync,
     writeSync,
     readFileSync,
+    readdirSync,
     closeSync,
     lstatSync,
     writeFileSync,
@@ -79,6 +82,7 @@ interface LockMetadata {
 interface AcquiredLock {
     readonly token: string;
     readonly metadataWritten: boolean;
+    readonly reclaimedPid: number | null;
 }
 
 const isMissingPathError = (error: unknown): boolean =>
@@ -128,7 +132,7 @@ const inspectAndClearStaleLock = (
     lockPath: string,
     ops: AtomicWriteFsOps,
     originalError: unknown,
-): void => {
+): number | null => {
     let lockExists = true;
     let stat: Pick<Stats, 'isFile'> | null = null;
     try {
@@ -140,7 +144,7 @@ const inspectAndClearStaleLock = (
     if (lockExists && stat && !stat.isFile()) {
         throw lockContentionError(targetDir, lockPath, originalError);
     }
-    if (!lockExists) return;
+    if (!lockExists) return null;
 
     let content = '';
     try {
@@ -149,7 +153,7 @@ const inspectAndClearStaleLock = (
         if (!isMissingPathError(error)) throw error;
         lockExists = false;
     }
-    if (!lockExists) return;
+    if (!lockExists) return null;
 
     const metadata = parseLockMetadata(content);
     if (!metadata || ops.isProcessAlive(metadata.pid)) {
@@ -161,13 +165,14 @@ const inspectAndClearStaleLock = (
         ops.renameSync(lockPath, stalePath);
     } catch (error) {
         if (!isMissingPathError(error)) throw error;
-        return;
+        return null;
     }
     try {
         ops.rmSync(stalePath, { force: true });
     } catch {
         // Ownership has moved off `lockPath`; ignore best-effort cleanup errors.
     }
+    return metadata.pid;
 };
 
 const reclaimAndAcquireLock = (
@@ -176,7 +181,7 @@ const reclaimAndAcquireLock = (
     token: string,
     ops: AtomicWriteFsOps,
     originalError: unknown,
-): boolean => {
+): { readonly metadataWritten: boolean; readonly reclaimedPid: number | null } => {
     const reclaimPath = path.join(targetDir, RECLAIM_LOCK_FILENAME);
     let reclaimFd: number;
     try {
@@ -190,7 +195,7 @@ const reclaimAndAcquireLock = (
     writeLockMetadata(reclaimFd, token, ops);
 
     try {
-        inspectAndClearStaleLock(targetDir, lockPath, ops, originalError);
+        const reclaimedPid = inspectAndClearStaleLock(targetDir, lockPath, ops, originalError);
 
         let lockFd: number;
         try {
@@ -203,7 +208,10 @@ const reclaimAndAcquireLock = (
         }
         // Write PID/token/timestamp and close fd before releasing `.extract.lock.reclaim`
         // so the next contender always sees complete owner metadata under the mutex.
-        return writeLockMetadata(lockFd, token, ops);
+        return {
+            metadataWritten: writeLockMetadata(lockFd, token, ops),
+            reclaimedPid,
+        };
     } finally {
         try {
             ops.rmSync(reclaimPath, { force: true });
@@ -220,15 +228,35 @@ const acquireDirectoryLock = (targetDir: string, lockPath: string, ops: AtomicWr
         return {
             token,
             metadataWritten: writeLockMetadata(lockFd, token, ops),
+            reclaimedPid: null,
         };
     } catch (error) {
         if (!isAlreadyExistsError(error)) {
             throw error;
         }
+        const reclaimed = reclaimAndAcquireLock(targetDir, lockPath, token, ops, error);
         return {
             token,
-            metadataWritten: reclaimAndAcquireLock(targetDir, lockPath, token, ops, error),
+            metadataWritten: reclaimed.metadataWritten,
+            reclaimedPid: reclaimed.reclaimedPid,
         };
+    }
+};
+
+const sweepReclaimedOrphans = (targetDir: string, deadPid: number, ops: AtomicWriteFsOps): void => {
+    try {
+        const tmpPrefix = `.tmp-${deadPid}-`;
+        const bakPrefix = `.bak-${deadPid}-`;
+        for (const entry of ops.readdirSync(targetDir)) {
+            if (!entry.startsWith(tmpPrefix) && !entry.startsWith(bakPrefix)) continue;
+            try {
+                ops.rmSync(path.join(targetDir, entry), { force: true });
+            } catch {
+                // Best-effort cleanup of crashed-process orphan files.
+            }
+        }
+    } catch {
+        // Best-effort directory scan; target files are already committed.
     }
 };
 
@@ -271,12 +299,18 @@ const sanitizeTargetName = (name: string): string => {
  * Write a complete set of extracted files into `targetDir` under an exclusive
  * directory lock (`.extract.lock`), serializing stale-lock recovery through
  * `.extract.lock.reclaim`. Preflights all destinations, stages payloads into
- * temp files, backs up replaced targets, and rolls back on any error so
- * overlapping or failed extractions never leave mixed-generation files behind.
+ * temp files, backs up replaced targets, and rolls back on any in-process error.
  *
- * Note: Individual POSIX renames still occur sequentially while the directory
- * lock is held; concurrent uncoordinated readers are not isolated as a single
- * filesystem snapshot during the brief swap window.
+ * Crash & fail-closed guarantees:
+ * - Hard termination (`SIGKILL` / power loss) mid-swap cannot run the in-process
+ *   rollback handler and leaves `.extract.lock` plus `.tmp-`/`.bak-` files until a
+ *   subsequent run reclaims the dead-PID lock and sweeps its orphaned `.tmp-`/`.bak-`
+ *   entries after committing the replacement files.
+ * - Leftover `.extract.lock.reclaim` files, empty/incomplete lockfiles, and live or
+ *   reused owner PIDs intentionally fail closed (requiring operator removal) so
+ *   mutual exclusion is never weakened without OS `flock`.
+ * - Individual POSIX renames still occur sequentially while `.extract.lock` is held;
+ *   concurrent uncoordinated readers do not observe a single atomic directory snapshot.
  */
 export const writeFilesAtomically = (
     targetDir: string,
@@ -391,6 +425,9 @@ export const writeFilesAtomically = (
             } catch {
                 // Backups are outside the target filenames once all files are committed
             }
+        }
+        if (lock.reclaimedPid !== null) {
+            sweepReclaimedOrphans(targetDir, lock.reclaimedPid, ops);
         }
 
         return staged.map((entry) => ({

@@ -3,6 +3,7 @@ import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
 import { islandTitle, paintedControl, type PaintedControlName } from '../island-art.ts';
+import { SOUND_SETTING_KEY } from '../settings.ts';
 import { PLAYBACK_RATES } from './tv-cabinet.ts';
 
 /** 'receded' tucks the shelf below the page edge so the cabinet can use its height. */
@@ -187,8 +188,8 @@ export function createPlaybackShelf({
     };
 
     const sound = button('jc-deck-sound', 'Sound', 'sound', () => {
-        const next = preferences.get('jc-sound') === 'off' ? 'on' : 'off';
-        preferences.set('jc-sound', next);
+        const next = preferences.get(SOUND_SETTING_KEY) === 'off' ? 'on' : 'off';
+        preferences.set(SOUND_SETTING_KEY, next);
         diagnostics.record('user-control', { control: 'setting', setting: 'sound', value: next });
         onSoundChange?.();
     });

@@ -482,6 +482,11 @@ export const extractTscompArchive = async (
     hooks: ExtractTscompHooks = {},
 ): Promise<Record<string, ArrayBuffer>> => {
     const { onProgress, onHashWarning, onOutputHashWarning } = hooks;
+    if (buffer && typeof buffer.byteLength === 'number' && buffer.byteLength > MAX_ARCHIVE_INPUT_BYTES) {
+        throw new RangeError(
+            `Archive input size ${buffer.byteLength} exceeds maximum allowed size (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+        );
+    }
     const inputBuffer = toArrayBuffer(buffer);
     if (inputBuffer.byteLength > MAX_ARCHIVE_INPUT_BYTES) {
         throw new RangeError(

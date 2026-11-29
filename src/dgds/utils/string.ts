@@ -1,3 +1,4 @@
+// Decode as single-byte latin1 (windows-1252) so string length equals raw byte count for `offset += name.length + 1` in ADS/TTM parsers.
 const LATIN1_DECODER = new TextDecoder('latin1');
 
 /**

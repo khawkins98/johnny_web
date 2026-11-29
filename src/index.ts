@@ -29,5 +29,6 @@ void runJohnnyCastaway({ uiState, urlSync, preferences }).catch((err) => {
     const filePicker = document.getElementById('file-picker');
     if (filePicker instanceof HTMLInputElement) filePicker.disabled = true;
     overlay?.classList.add('visible');
+    // Re-throw so fatal boot/runtime errors still surface to global unhandledrejection listeners.
     throw err;
 });

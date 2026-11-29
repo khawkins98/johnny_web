@@ -63,8 +63,6 @@ export const extractArchiveToIndexedDB = async ({
         onProgress: (stage) => {
             if (!signal?.aborted) onProgress?.(stage);
         },
-        signal,
-        getAbortError: abortReason,
     });
     if (signal?.aborted) throw abortReason(signal);
 

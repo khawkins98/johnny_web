@@ -5,6 +5,31 @@ import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } fro
 
 let activeDataError: { readonly win: Window; readonly teardown: () => void } | null = null;
 
+const defaultInstructionStates = new WeakMap<
+    HTMLElement,
+    { readonly nodes: readonly Node[]; readonly color: string; readonly hadPicker: boolean }
+>();
+
+const captureDefaultInstruction = (inst: HTMLElement, filePicker: HTMLInputElement | null): void => {
+    if (defaultInstructionStates.has(inst)) return;
+    const hadPicker = Boolean(filePicker && inst.contains(filePicker));
+    const nodes = Array.from(inst.childNodes)
+        .filter((node) => node !== filePicker)
+        .map((node) => node.cloneNode(true));
+    defaultInstructionStates.set(inst, { nodes, color: inst.style.color, hadPicker });
+};
+
+const restoreDefaultInstruction = (inst: HTMLElement, filePicker: HTMLInputElement | null): void => {
+    const state = defaultInstructionStates.get(inst);
+    if (!state) return;
+    const restored = state.nodes.map((node) => node.cloneNode(true));
+    if (state.hadPicker && filePicker) {
+        restored.push(filePicker);
+    }
+    inst.replaceChildren(...restored);
+    inst.style.color = state.color;
+};
+
 const assertArchiveByteSize = (byteLength: number): void => {
     if (Number.isFinite(byteLength) && byteLength > MAX_ARCHIVE_INPUT_BYTES) {
         throw new RangeError(
@@ -88,6 +113,9 @@ export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?:
     if (mountTargets?.dataErrorDetail) {
         mountTargets.dataErrorDetail.textContent = '';
     }
+    if (mountTargets?.dataErrorInstruction) {
+        restoreDefaultInstruction(mountTargets.dataErrorInstruction, mountTargets.filePicker ?? null);
+    }
     if (mountTargets?.uploadInstruction) {
         mountTargets.uploadInstruction.hidden = false;
     }
@@ -142,6 +170,12 @@ export const showDataError = ({
     const doc = card?.ownerDocument ?? overlay.ownerDocument ?? document;
     const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
     clearActiveDataErrorListeners();
+
+    if (mountTargets.dataErrorInstruction) {
+        const picker = mountTargets.filePicker ?? null;
+        captureDefaultInstruction(mountTargets.dataErrorInstruction, picker);
+        restoreDefaultInstruction(mountTargets.dataErrorInstruction, picker);
+    }
 
     if (mountTargets.uploadInstruction) {
         mountTargets.uploadInstruction.hidden = !allowImport;

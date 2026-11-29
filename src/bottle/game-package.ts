@@ -271,12 +271,4 @@ export const readTitleStoryDay = (titleState: unknown): number | undefined =>
  * Return the deduplicated list of top-level files required to boot and run a
  * Bottle game package (map, resource archive, and optional audio archive).
  */
-export const getRequiredPackageFiles = (game: GamePackageDefinition): readonly string[] => {
-    const files: string[] = [];
-    for (const candidate of [game.resources.map, game.resources.archive, game.audio?.archive]) {
-        if (candidate && !files.includes(candidate)) {
-            files.push(candidate);
-        }
-    }
-    return files;
-};
+export { getRequiredPackageFiles } from '../dgds/archive/validate-package.ts';

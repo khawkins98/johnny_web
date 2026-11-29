@@ -8,6 +8,7 @@ import { TIDE_BANDS, bandForPhase } from '../story-steps.ts';
 import { createIslandLogDrawer, type IslandLogSequenceTools } from './enhanced/island-log-drawer.ts';
 import { createPlaybackShelf, SHELF_SETTING_KEY } from './enhanced/playback-shelf.ts';
 import { createTvCabinet, PLAYBACK_RATES, TV_TAB_SETTING_KEY } from './enhanced/tv-cabinet.ts';
+import { SOUND_SETTING_KEY } from './settings.ts';
 
 export { SHELF_SETTING_KEY, TV_TAB_SETTING_KEY };
 export type { IslandLogSequenceTools };
@@ -133,7 +134,7 @@ export function setupEnhancedUI({
             (b) => b.id === (status?.band || bandForPhase(status?.tidePhase as number | null | undefined)?.id),
         );
         const current = status?.total ? Math.max(0, Math.min(status.total, status.current ?? 0)) : 0;
-        const muted = preferences.get('jc-sound') === 'off';
+        const muted = preferences.get(SOUND_SETTING_KEY) === 'off';
         const signature = JSON.stringify([
             muted,
             p.scene,
@@ -169,7 +170,7 @@ export function setupEnhancedUI({
         });
     }
 
-    const unsubscribeSoundPref = preferences.subscribe('jc-sound', () => {
+    const unsubscribeSoundPref = preferences.subscribe(SOUND_SETTING_KEY, () => {
         if (!destroyed) renderStatus();
     });
 

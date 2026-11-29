@@ -544,4 +544,38 @@ describe('writeFilesAtomically', () => {
         );
         expect(fs.readdirSync(outDir)).toEqual([]);
     });
+
+    it('sweeps orphaned .tmp and .bak files for a reclaimed dead PID only after committing a new write', () => {
+        const sandbox = createTempSandbox('atomic-write-orphan-sweep-');
+        const outDir = sandbox.path('out');
+        const blockingDir = path.join(outDir, 'A.BIN');
+        fs.mkdirSync(blockingDir, { recursive: true });
+
+        const lockPath = path.join(outDir, '.extract.lock');
+        const orphanTmp = path.join(outDir, '.tmp-999999-1-0-A.BIN');
+        const orphanBak = path.join(outDir, '.bak-999999-1-0-A.BIN');
+        const otherOrphanTmp = path.join(outDir, '.tmp-888888-1-0-OTHER.BIN');
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+        fs.writeFileSync(orphanTmp, 'dead-tmp');
+        fs.writeFileSync(orphanBak, 'dead-bak');
+        fs.writeFileSync(otherOrphanTmp, 'other-tmp');
+
+        // A failed follow-up extraction (e.g. non-file target preflight error) must keep prior backups intact.
+        expect(() =>
+            writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: () => false }),
+        ).toThrow(/Cannot overwrite non-file destination/i);
+        expect(fs.existsSync(orphanBak)).toBe(true);
+        expect(fs.existsSync(orphanTmp)).toBe(true);
+
+        // Once the destination is writable and the follow-up commits after reclaiming the dead PID, sweep orphans.
+        fs.rmSync(blockingDir, { recursive: true, force: true });
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+        writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-A');
+        expect(fs.existsSync(orphanTmp)).toBe(false);
+        expect(fs.existsSync(orphanBak)).toBe(false);
+        expect(fs.existsSync(otherOrphanTmp)).toBe(true);
+        expect(fs.readdirSync(outDir).sort()).toEqual(['.tmp-888888-1-0-OTHER.BIN', 'A.BIN']);
+    });
 });
