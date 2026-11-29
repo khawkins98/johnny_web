@@ -127,7 +127,6 @@ export const runJohnnyCastaway = async ({
                     preferences,
                     uiState,
                 });
-                uiState.setPlaying(true);
                 if (saver.armed) uiState.setFullView(true);
                 return ui;
             },

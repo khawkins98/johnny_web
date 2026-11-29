@@ -1222,10 +1222,10 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
     });
 
     it('does not show data-error overlay or install window drop listeners when synchronous onOverlayChange callback supersedes the mount', async () => {
-        vi.mocked(loadFiles).mockResolvedValue([]);
+        vi.mocked(loadFiles).mockResolvedValueOnce([]).mockResolvedValueOnce([]);
         let fetchCount = 0;
         const mountBFetchResolvers: Array<(res: Response) => void> = [];
-        vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
             fetchCount += 1;
             if (fetchCount <= 3) {
                 return Promise.resolve(new Response(null, { status: 404 }));
@@ -1235,42 +1235,99 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
             });
         });
 
-        const targetsA = createDataErrorTargets();
-        const targetsB = createDataErrorTargets();
-        const mountBController = new AbortController();
-        let mountB: Promise<void> | null = null;
+        try {
+            const targetsA = createDataErrorTargets();
+            const targetsB = createDataErrorTargets();
+            const mountBController = new AbortController();
+            let mountB: Promise<void> | null = null;
 
-        await runBrowserPresentation({
-            game: testGame,
-            mountTargets: targetsA,
-            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
-            onOverlayChange: (overlay) => {
-                if (overlay === 'data-error' && !mountB) {
-                    mountB = runBrowserPresentation({
-                        game: testGame,
-                        mountTargets: targetsB,
-                        signal: mountBController.signal,
-                        setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
-                    });
-                }
-            },
-        });
+            await runBrowserPresentation({
+                game: testGame,
+                mountTargets: targetsA,
+                setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                onOverlayChange: (overlay) => {
+                    if (overlay === 'data-error' && !mountB) {
+                        mountB = runBrowserPresentation({
+                            game: testGame,
+                            mountTargets: targetsB,
+                            signal: mountBController.signal,
+                            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                        });
+                    }
+                },
+            });
 
-        await vi.waitFor(() => expect(mountBFetchResolvers).toHaveLength(3));
-        expect(mountB).not.toBeNull();
-        expect(targetsA.dataErrorOverlay.classList.contains('visible')).toBe(false);
+            await vi.waitFor(() => expect(mountBFetchResolvers).toHaveLength(3));
+            expect(mountB).not.toBeNull();
+            expect(targetsA.dataErrorOverlay.classList.contains('visible')).toBe(false);
 
-        const { dragover, drop } = dispatchUnsupportedDrop();
-        await Promise.resolve();
-        expect(dragover.defaultPrevented).toBe(false);
-        expect(drop.defaultPrevented).toBe(false);
-        expect(targetsA.dataErrorCard.classList.contains('dragover')).toBe(false);
-        expect(targetsA.dataErrorInstruction.textContent).toBe('Drop game data here.');
+            const { dragover, drop } = dispatchUnsupportedDrop();
+            await Promise.resolve();
+            expect(dragover.defaultPrevented).toBe(false);
+            expect(drop.defaultPrevented).toBe(false);
+            expect(targetsA.dataErrorCard.classList.contains('dragover')).toBe(false);
+            expect(targetsA.dataErrorInstruction.textContent).toBe('Drop game data here.');
 
-        mountBController.abort(new DOMException('Cancelled', 'AbortError'));
-        for (const resolve of mountBFetchResolvers) {
-            resolve(new Response(null, { status: 404 }));
+            mountBController.abort(new DOMException('Cancelled', 'AbortError'));
+            for (const resolve of mountBFetchResolvers) {
+                resolve(new Response(null, { status: 404 }));
+            }
+            await expect(mountB!).resolves.toBeUndefined();
+        } finally {
+            fetchSpy.mockRestore();
         }
-        await expect(mountB!).resolves.toBeUndefined();
+    });
+
+    it('guards return-to-title enhancedUI teardown with runCleanup so throwing destroy still resets playback and returns to title', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const mountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+            };
+            const overlays: string[] = [];
+            const controller = new AbortController();
+            let startCalls = 0;
+
+            mocks.startProcess.mockImplementationOnce(
+                ({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+                    browserPlayback.setPaused(true);
+                    browserPlayback.setRate(4);
+                    onComplete({ reason: 'stopped' });
+                },
+            );
+
+            await expect(
+                runBrowserPresentation({
+                    game: testGame,
+                    mountTargets,
+                    signal: controller.signal,
+                    setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                    setupEnhancedUI: () => ({
+                        destroy: () => {
+                            throw new Error('return-to-title enhanced boom');
+                        },
+                    }),
+                    onOverlayChange: (overlay) => overlays.push(overlay),
+                    onStartReady: (start) => {
+                        startCalls += 1;
+                        if (startCalls === 1) {
+                            start();
+                        } else {
+                            controller.abort(new DOMException('Returned to title', 'AbortError'));
+                        }
+                    },
+                    autoStart: () => false,
+                }),
+            ).rejects.toThrow('Returned to title');
+
+            expect(startCalls).toBe(2);
+            expect(overlays).toEqual(['title', 'none', 'title']);
+            expect(browserPlayback.paused).toBe(false);
+            expect(browserPlayback.rate).toBe(1);
+            expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('enhanced UI destroy'), expect.any(Error));
+        } finally {
+            warnSpy.mockRestore();
+        }
     });
 });

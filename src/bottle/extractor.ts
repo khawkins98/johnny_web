@@ -1,7 +1,6 @@
 import { extractTscompArchive, type TscompArchiveSpec } from '../dgds/archive/tscomp.ts';
-import { validateRiffSampleArchive } from '../dgds/audio-samples.ts';
+import { validateExtractedPackageData } from '../dgds/archive/validate-package.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
-import { isSupportedResourceType, loadResourceEntry, loadResources } from '../dgds/resource.ts';
 import { abortReason, getRequiredPackageFiles, type GamePackageDefinition } from './game-package.ts';
 import { resolvePackageDbName, saveFiles } from './idb.ts';
 
@@ -33,85 +32,6 @@ export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec
     };
 };
 
-const validateExtractedArchive = (
-    outputs: Record<string, ArrayBuffer>,
-    game: GamePackageDefinition,
-    onProgress?: (stage: string) => void,
-    signal?: AbortSignal,
-): void => {
-    const missingFiles = getRequiredPackageFiles(game).filter((name) => !outputs[name]);
-    if (missingFiles.length > 0) {
-        throw new Error(`Invalid game data: missing required file(s): ${missingFiles.join(', ')}.`);
-    }
-
-    const mapBuf = outputs[game.resources.map]!;
-    const arcBuf = outputs[game.resources.archive]!;
-
-    onProgress?.('Validating game data...');
-    if (game.resources.map !== game.resources.archive) {
-        let resIndex;
-        try {
-            resIndex = loadResources(mapBuf, arcBuf);
-        } catch (err) {
-            throw new Error(`Could not validate game data: ${err instanceof Error ? err.message : String(err)}`, {
-                cause: err,
-            });
-        }
-
-        const archive = resIndex.getResource(game.resources.archive);
-        if (!archive) {
-            throw new Error(
-                `Invalid game data: missing archive entry ${game.resources.archive} in ${game.resources.map}.`,
-            );
-        }
-
-        // Decode every supported entry up front (~1.2 MB one-time import) so
-        // corrupt game resources never get committed into IndexedDB.
-        for (const entry of archive.entries) {
-            if (signal?.aborted) throw abortReason(signal);
-            if (!isSupportedResourceType(entry.type)) continue;
-            try {
-                loadResourceEntry(entry);
-            } catch (err) {
-                throw new Error(
-                    `Corrupted game resource ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
-                    { cause: err },
-                );
-            }
-        }
-
-        if (game.resources.intro) {
-            const intro = archive.loadEntry(game.resources.intro);
-            const firstImage = intro && 'images' in intro ? intro.images[0] : undefined;
-            if (!firstImage || firstImage.width <= 0 || firstImage.height <= 0) {
-                throw new Error(`Invalid game data: missing or empty ${game.resources.intro}.`);
-            }
-        }
-
-        if (game.resources.activity) {
-            const activityEntry = archive.getEntry(game.resources.activity);
-            if (!activityEntry) {
-                throw new Error(`Invalid game data: missing ${game.resources.activity}.`);
-            }
-            if (isSupportedResourceType(activityEntry.type) && !archive.loadEntry(game.resources.activity)) {
-                throw new Error(`Invalid game data: could not load ${game.resources.activity}.`);
-            }
-        }
-    }
-
-    if (game.audio?.archive) {
-        if (signal?.aborted) throw abortReason(signal);
-        try {
-            validateRiffSampleArchive(outputs[game.audio.archive]!, game.audio.sampleOffsets, game.audio.archive);
-        } catch (err) {
-            throw new Error(
-                `Corrupted audio archive ${game.audio.archive}: ${err instanceof Error ? err.message : String(err)}`,
-                { cause: err },
-            );
-        }
-    }
-};
-
 export const extractArchiveToIndexedDB = async ({
     buffer,
     filename,
@@ -139,14 +59,13 @@ export const extractArchiveToIndexedDB = async ({
     });
     if (signal?.aborted) throw abortReason(signal);
 
-    validateExtractedArchive(
-        outputs,
-        game,
-        (stage) => {
+    validateExtractedPackageData(outputs, game, {
+        onProgress: (stage) => {
             if (!signal?.aborted) onProgress?.(stage);
         },
         signal,
-    );
+        getAbortError: abortReason,
+    });
     if (signal?.aborted) throw abortReason(signal);
 
     const entries = Object.entries(outputs);

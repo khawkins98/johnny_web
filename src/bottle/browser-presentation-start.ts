@@ -1,10 +1,11 @@
 import { createAudioManager, type BrowserAudioManager } from '../dgds/hosts/browser-audio-manager.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
-import type {
-    BottleMountTargets,
-    BottleOverlayKind,
-    BottleStorageAdapter,
-    GamePackageDefinition,
+import {
+    abortReason,
+    type BottleMountTargets,
+    type BottleOverlayKind,
+    type BottleStorageAdapter,
+    type GamePackageDefinition,
 } from './game-package.ts';
 
 export interface BrowserPresentationSettingsHandle {
@@ -116,13 +117,12 @@ export function waitForStart({
     });
 
     return new Promise((resolve, reject) => {
-        const abortError = () => signal?.reason ?? new DOMException('Aborted', 'AbortError');
         let settled = false;
         const rejectIfAborted = (): boolean => {
             if (!signal?.aborted) return false;
             if (!settled) {
                 settled = true;
-                reject(abortError());
+                reject(abortReason(signal));
             }
             return true;
         };
@@ -238,7 +238,7 @@ export function waitForStart({
             abortStartOverlay();
             if (!settled) {
                 settled = true;
-                reject(abortError());
+                reject(abortReason(signal));
             }
         };
         signal?.addEventListener('abort', onAbort, { once: true });

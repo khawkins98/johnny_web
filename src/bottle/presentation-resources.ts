@@ -243,7 +243,7 @@ export async function loadBrowserPresentationResources({
             }
         }
 
-        // 2. Fallback to network fetch if not in IDB
+        // 2. Fallback to network fetch if not in IDB (all-or-nothing so a partial IDB cache never mixes generations)
         if (requiredFiles.some((name) => !fileBuffers.has(name))) {
             const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
             const fetchResults = await Promise.allSettled(

@@ -231,6 +231,17 @@ describe('F1: CLI extract & dump contracts', () => {
                 bundle.dgds.scranticScr,
             );
 
+            // With --force, a corrupt package (missing INTRO.SCR) still fails validation before writing
+            const invalidBundle = buildSyntheticArchiveBundle({ dgds: { omitIntro: true } });
+            const invalidImaPath = sandbox.writeFile('INVALID.IMA', invalidBundle.imaBytes);
+            const outInvalidDir = sandbox.path('out-invalid');
+            const invalidRes = await runNode(['src/extract.ts', '--force', invalidImaPath], {
+                env: { JOHNNY_DATA_DIR: outInvalidDir },
+            });
+            expect(invalidRes.exitCode).toBe(1);
+            expect(invalidRes.stderr).toMatch(/Invalid game data.*INTRO\.SCR/i);
+            expect(fs.existsSync(outInvalidDir)).toBe(false);
+
             expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
     });

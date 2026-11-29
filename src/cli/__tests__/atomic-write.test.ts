@@ -207,4 +207,38 @@ describe('writeFilesAtomically', () => {
         expect((thrown as Error).message).toMatch(/\.bak-.*-A\.BIN/);
         expect((thrown as Error).message).toMatch(/restore denied/i);
     });
+
+    it('reclaims a stale lockfile from a dead PID while refusing live-PID and malformed locks', () => {
+        const sandbox = createTempSandbox('atomic-write-stale-lock-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const lockPath = path.join(outDir, '.extract.lock');
+
+        // Dead PID lock is atomically reclaimed and removed after write completes.
+        fs.writeFileSync(lockPath, 'pid=999999\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+        const summary = writeFilesAtomically(
+            outDir,
+            { 'A.BIN': toBuf('fresh-payload') },
+            { isProcessAlive: () => false },
+        );
+        expect(summary).toHaveLength(1);
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-payload');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN']);
+
+        // Live PID lock is still refused and preserved on disk.
+        fs.writeFileSync(lockPath, `pid=${process.pid}\ncreatedAt=2026-01-01T00:00:00.000Z\n`);
+        expect(() => writeFilesAtomically(outDir, { 'A.BIN': toBuf('should-not-overwrite') })).toThrow(
+            /Another extraction is already writing/i,
+        );
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-payload');
+        expect(fs.existsSync(lockPath)).toBe(true);
+
+        // Empty or unparseable lockfile is treated cautiously and refused.
+        fs.writeFileSync(lockPath, '');
+        expect(() => writeFilesAtomically(outDir, { 'A.BIN': toBuf('should-not-overwrite') })).toThrow(
+            /Another extraction is already writing/i,
+        );
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-payload');
+        expect(fs.existsSync(lockPath)).toBe(true);
+    });
 });

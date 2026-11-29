@@ -20,6 +20,7 @@ import {
     MAX_ARCHIVE_INPUT_BYTES,
     ZipHashMismatchError,
 } from './dgds/archive/tscomp.ts';
+import { validateExtractedPackageData } from './dgds/archive/validate-package.ts';
 import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -93,7 +94,9 @@ try {
         path.basename(archivePath),
         { ...johnnyCastaway.resources.archiveSpec, strictHash: !allowUnverified },
         {
-            onProgress: (stage) => console.log(`→ ${stage}`),
+            onProgress: (stage) => {
+                if (stage !== 'Done!') console.log(`→ ${stage}`);
+            },
             onHashWarning: (expected, actual) => {
                 console.warn(
                     `⚠  Unverified ZIP SHA-256 (continuing due to --force): expected ${expected}, got ${actual}`,
@@ -106,6 +109,10 @@ try {
             },
         },
     );
+
+    validateExtractedPackageData(files, johnnyCastaway, {
+        onProgress: (stage) => console.log(`→ ${stage}`),
+    });
 
     const written = writeFilesAtomically(outDir, files);
     for (const entry of written) {

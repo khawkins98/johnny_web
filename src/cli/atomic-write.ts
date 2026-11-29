@@ -1,4 +1,14 @@
-import { closeSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import {
+    closeSync,
+    lstatSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    renameSync,
+    rmSync,
+    writeFileSync,
+    writeSync,
+} from 'node:fs';
 import type { PathLike, Stats } from 'node:fs';
 import path from 'node:path';
 
@@ -11,21 +21,39 @@ export interface AtomicWriteSummary {
 export interface AtomicWriteFsOps {
     readonly mkdirSync: (targetPath: string, options: { recursive: boolean }) => void;
     readonly openSync: (targetPath: PathLike, flags: string) => number;
+    readonly writeSync: (fd: number, data: string) => number;
+    readonly readFileSync: (targetPath: string, encoding: BufferEncoding) => string;
     readonly closeSync: (fd: number) => void;
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
     readonly writeFileSync: (targetPath: string, data: Uint8Array) => void;
     readonly renameSync: (oldPath: string, newPath: string) => void;
     readonly rmSync: (targetPath: string, options: { force: boolean }) => void;
+    readonly isProcessAlive: (pid: number) => boolean;
 }
+
+const isPidAlive = (pid: number): boolean => {
+    if (pid === process.pid) return true;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        const code = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
+        // ESRCH means the PID does not exist; EPERM or other errors indicate a live process in another context.
+        return code !== 'ESRCH';
+    }
+};
 
 const defaultFsOps: AtomicWriteFsOps = {
     mkdirSync,
     openSync,
+    writeSync,
+    readFileSync,
     closeSync,
     lstatSync,
     writeFileSync,
     renameSync,
     rmSync,
+    isProcessAlive: isPidAlive,
 };
 
 let nonceCounter = 0;
@@ -44,6 +72,80 @@ interface StagedEntry {
 
 const isMissingPathError = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+const parseLockPid = (content: string): number | null => {
+    const match = /^pid=(\d+)$/m.exec(content);
+    if (!match) return null;
+    const pid = Number.parseInt(match[1]!, 10);
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+};
+
+const tryReclaimStaleLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): boolean => {
+    let stat: Pick<Stats, 'isFile'>;
+    try {
+        stat = ops.lstatSync(lockPath);
+    } catch (error) {
+        return isMissingPathError(error);
+    }
+    if (!stat.isFile()) return false;
+
+    let pid: number | null;
+    try {
+        pid = parseLockPid(ops.readFileSync(lockPath, 'utf8'));
+    } catch (error) {
+        return isMissingPathError(error);
+    }
+    if (pid === null || ops.isProcessAlive(pid)) {
+        return false;
+    }
+
+    const stalePath = path.join(targetDir, `.stale-lock-${process.pid}-${Date.now()}-${nonceCounter++}`);
+    try {
+        ops.renameSync(lockPath, stalePath);
+    } catch (error) {
+        // Another writer cleared the stale lock concurrently; retry exclusive creation once.
+        return isMissingPathError(error);
+    }
+    try {
+        ops.rmSync(stalePath, { force: true });
+    } catch {
+        // Ownership has moved off `lockPath`; ignore best-effort cleanup errors.
+    }
+    return true;
+};
+
+const acquireDirectoryLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): void => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        let lockFd: number;
+        try {
+            lockFd = ops.openSync(lockPath, 'wx');
+        } catch (error) {
+            const code =
+                typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
+            if (code !== 'EEXIST') {
+                throw error;
+            }
+            if (attempt === 0 && tryReclaimStaleLock(targetDir, lockPath, ops)) {
+                continue;
+            }
+            throw new Error(
+                `Another extraction is already writing to ${targetDir} (${lockPath} exists). Retry after it finishes or remove the stale lockfile.`,
+                { cause: error },
+            );
+        }
+        try {
+            ops.writeSync(lockFd, `pid=${process.pid}\ncreatedAt=${new Date().toISOString()}\n`);
+        } catch {
+            // Best-effort lockfile metadata for stale-lock diagnostics and recovery.
+        }
+        try {
+            ops.closeSync(lockFd);
+        } catch {
+            // Best-effort close of lockfile descriptor
+        }
+        return;
+    }
+};
 
 const sanitizeTargetName = (name: string): string => {
     const safeName = path.basename(name.replace(/\\/g, '/'));
@@ -75,30 +177,7 @@ export const writeFilesAtomically = (
     ops.mkdirSync(targetDir, { recursive: true });
 
     const lockPath = path.join(targetDir, LOCK_FILENAME);
-    let lockFd: number;
-    try {
-        lockFd = ops.openSync(lockPath, 'wx');
-    } catch (error) {
-        if (typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'EEXIST') {
-            throw new Error(
-                `Another extraction is already writing to ${targetDir} (${lockPath} exists). Retry after it finishes or remove the stale lockfile.`,
-                { cause: error },
-            );
-        }
-        throw error;
-    }
-    if (ops.openSync === defaultFsOps.openSync) {
-        try {
-            writeSync(lockFd, `pid=${process.pid}\ncreatedAt=${new Date().toISOString()}\n`);
-        } catch {
-            // Best-effort lockfile metadata for stale-lock diagnostics
-        }
-    }
-    try {
-        ops.closeSync(lockFd);
-    } catch {
-        // Best-effort close of lockfile descriptor
-    }
+    acquireDirectoryLock(targetDir, lockPath, ops);
 
     try {
         const nonce = `${process.pid}-${Date.now()}-${nonceCounter++}`;

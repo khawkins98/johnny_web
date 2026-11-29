@@ -147,6 +147,7 @@ const dgdsTracePlugin = (): Plugin => {
                                       .slice(0, 100)
                                 : '';
                         const suffix = String(traceSequence++).padStart(4, '0');
+                        // Named diagnosticTraceId uploads overwrite intentionally so a multi-scene session writes one cumulative file.
                         const filename = safeTraceId
                             ? `${safeTraceId}.jsonl`
                             : `dgds-${new Date().toISOString().replaceAll(':', '-')}-${suffix}.jsonl`;
@@ -155,6 +156,7 @@ const dgdsTracePlugin = (): Plugin => {
                         response.end(JSON.stringify({ path: `traces/${filename}` }));
                     } catch (error) {
                         response.statusCode = 500;
+                        response.setHeader('content-type', 'application/json');
                         const message = error instanceof Error ? error.message : String(error);
                         response.end(JSON.stringify({ error: message }));
                     }

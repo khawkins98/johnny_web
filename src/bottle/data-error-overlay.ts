@@ -3,8 +3,7 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
 
-const wiredDropWindows = new WeakMap<Window, () => void>();
-let activeDataErrorTeardown: (() => void) | null = null;
+let activeDataError: { readonly win: Window; readonly teardown: () => void } | null = null;
 
 const assertArchiveByteSize = (byteLength: number): void => {
     if (Number.isFinite(byteLength) && byteLength > MAX_ARCHIVE_INPUT_BYTES) {
@@ -66,13 +65,13 @@ const readBoundedResponseBody = async (response: Response): Promise<ArrayBuffer>
 };
 
 export const clearDataErrorListeners = (win: Window = window): void => {
-    wiredDropWindows.get(win)?.();
-    wiredDropWindows.delete(win);
+    if (activeDataError?.win === win) {
+        activeDataError.teardown();
+    }
 };
 
 export const clearActiveDataErrorListeners = (): void => {
-    activeDataErrorTeardown?.();
-    activeDataErrorTeardown = null;
+    activeDataError?.teardown();
 };
 
 export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?: Window): void => {
@@ -142,9 +141,6 @@ export const showDataError = ({
     const card = mountTargets.dataErrorCard ?? null;
     const doc = card?.ownerDocument ?? overlay.ownerDocument ?? document;
     const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
-    if (win) {
-        clearDataErrorListeners(win);
-    }
     clearActiveDataErrorListeners();
 
     if (mountTargets.uploadInstruction) {
@@ -169,15 +165,11 @@ export const showDataError = ({
             dropController.abort();
         }
         card.classList.remove('dragover');
-        if (wiredDropWindows.get(win) === teardown) {
-            wiredDropWindows.delete(win);
-        }
-        if (activeDataErrorTeardown === teardown) {
-            activeDataErrorTeardown = null;
+        if (activeDataError?.teardown === teardown) {
+            activeDataError = null;
         }
     };
-    wiredDropWindows.set(win, teardown);
-    activeDataErrorTeardown = teardown;
+    activeDataError = { win, teardown };
     mountSignal?.addEventListener('abort', teardown, { once: true });
 
     let activeImport = false;
@@ -259,11 +251,11 @@ export const showDataError = ({
     };
 
     const hasZipMagicHeader = async (selectedFile: File): Promise<boolean> => {
-        const headBuffer =
-            typeof selectedFile.slice === 'function'
-                ? await selectedFile.slice(0, 4).arrayBuffer()
-                : await selectedFile.arrayBuffer();
-        return hasZipMagic(headBuffer);
+        if (typeof selectedFile.slice === 'function') {
+            return hasZipMagic(await selectedFile.slice(0, 4).arrayBuffer());
+        }
+        assertArchiveByteSize(selectedFile.size);
+        return hasZipMagic(await selectedFile.arrayBuffer());
     };
 
     const showUnsupportedDrop = () => {

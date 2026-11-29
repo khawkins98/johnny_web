@@ -14,6 +14,7 @@ import { faithfulRandomFromArchive, type FaithfulRng } from '../dgds/scripting/f
 import type { BackgroundDecorator, BackgroundDecoratorState } from '../dgds/hosts/browser-frame-presenter.ts';
 import type { DgdsTitleState } from '../dgds/scripting/runtime.ts';
 import {
+    abortReason,
     createBottleSessionController,
     readTitleStoryDay,
     type BottleMountTargets,
@@ -169,7 +170,7 @@ const linkSignals = (
     const linked = new AbortController();
     const abortFrom = (source: AbortSignal) => {
         if (!linked.signal.aborted) {
-            linked.abort(source.reason ?? new DOMException('Aborted', 'AbortError'));
+            linked.abort(abortReason(source));
         }
     };
     if (primary.aborted) {
@@ -550,14 +551,11 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         }
     };
 
-    const teardownPresentationUi = (): void => {
-        if (unsubscribePlayback || stopGestureResume) {
-            runCleanup('playback unsubscription', () => {
-                unsubscribePlayback?.();
-                unsubscribePlayback = null;
-                stopGestureResume?.();
-                stopGestureResume = null;
-            });
+    const teardownSessionHud = (): void => {
+        if (stopGestureResume) {
+            const stop = stopGestureResume;
+            stopGestureResume = null;
+            runCleanup('gesture resume stop', stop);
         }
         if (enhancedUI) {
             const handle = enhancedUI;
@@ -566,6 +564,15 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 handle.destroy();
             });
         }
+    };
+
+    const teardownPresentationUi = (): void => {
+        if (unsubscribePlayback) {
+            const unsubscribe = unsubscribePlayback;
+            unsubscribePlayback = null;
+            runCleanup('playback unsubscription', unsubscribe);
+        }
+        teardownSessionHud();
         if (settings) {
             const handle = settings;
             settings = null;
@@ -604,7 +611,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     try {
         if (mountSession.signal.aborted) {
             if (mountSession.signal.reason instanceof MountSupersededError) return;
-            throw mountSession.signal.reason ?? new DOMException('Aborted', 'AbortError');
+            throw abortReason(mountSession.signal);
         }
 
         // Establish fresh playback state at mount handoff because superseded mounts
@@ -802,16 +809,17 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 (outcome?.reason === 'completed' || outcome?.reason === 'script_override')
             );
 
-            enhancedUI?.destroy();
-            enhancedUI = null;
-            stopGestureResume?.();
-            stopGestureResume = null;
-            audioManager?.stopAll?.();
-            settlePlayback({ resetController: true, stopActiveNotification: true });
+            teardownSessionHud();
+            runCleanup('audio stop', () => {
+                audioManager?.stopAll?.();
+            });
+            runCleanup('playback stop notification', () => {
+                settlePlayback({ resetController: true, stopActiveNotification: true });
+            });
         }
         if (mountSession.signal.aborted) {
             if (mountSession.signal.reason instanceof MountSupersededError) return;
-            throw mountSession.signal.reason ?? new DOMException('Aborted', 'AbortError');
+            throw abortReason(mountSession.signal);
         }
     } catch (err) {
         if (err instanceof MountSupersededError || mountSession.signal.reason instanceof MountSupersededError) {
@@ -821,10 +829,6 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     } finally {
         mountSession.signal.removeEventListener('abort', onMountAbort);
         runCleanup('playback unsubscription', () => {
-            unsubscribePlayback?.();
-            unsubscribePlayback = null;
-            stopGestureResume?.();
-            stopGestureResume = null;
             settlePlayback({ resetController: true });
         });
         if (!mountSession.signal.aborted) {

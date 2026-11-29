@@ -34,7 +34,10 @@ const listPureDgdsFiles = (dir: string, prefix = ''): string[] => {
         if (entry.isDirectory()) {
             if (entry.name === 'hosts' || entry.name === '__tests__') continue;
             files.push(...listPureDgdsFiles(path.join(dir, entry.name), rel));
-        } else if (/\.(ts|mjs)$/.test(entry.name) && !/\.test\.(ts|mjs)$/.test(entry.name)) {
+        } else if (
+            /\.(?:ts|mts|cts|mjs|js|cjs)$/.test(entry.name) &&
+            !/\.test\.(?:ts|mts|cts|mjs|js|cjs)$/.test(entry.name)
+        ) {
             files.push(rel);
         }
     }
