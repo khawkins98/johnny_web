@@ -99,7 +99,12 @@ export const runJohnnyCastaway = async ({
     const resetStorage = urlSync.isResetRequested();
     const story = createJohnnyStoryController({ preferences });
     // A `?saver` link: no title screen, straight to Full view (docs/screensaver-mode.md).
-    const saver = setupSaverMode({ uiState, urlSync });
+    const saver = setupSaverMode({
+        doc,
+        ...(doc.defaultView ? { win: doc.defaultView } : {}),
+        uiState,
+        urlSync,
+    });
     try {
         const mountTargets = resolveMountTargets({
             doc,
@@ -117,6 +122,7 @@ export const runJohnnyCastaway = async ({
                 urlSync.consumeResetParam();
                 void deleteCardFaceCache();
             },
+            onMountTeardown: () => saver.destroy(),
             soundSettingKey: SOUND_SETTING_KEY,
             debugStoryDayKey: 'jc-debug-story-day',
             onDebugAdapterReady,

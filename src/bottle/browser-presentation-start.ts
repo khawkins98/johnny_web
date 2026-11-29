@@ -243,75 +243,75 @@ export function waitForStart({
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
-        overlay?.classList.add('visible');
-        notifyOverlay?.('title');
-        if (rejectIfAborted()) {
-            abortStartOverlay();
-            return;
-        }
-        settings.refreshLayout?.();
-        if (rejectIfAborted()) {
-            abortStartOverlay();
-            return;
-        }
-        help?.classList.remove('visible');
-        helpBtn?.setAttribute('aria-expanded', 'false');
-
-        const openSettings = () => settings.open();
-        const toggleHelp = () => {
-            if (!help) return;
-            const visible = help.classList.toggle('visible');
-            helpBtn?.setAttribute('aria-expanded', String(visible));
-        };
-        settingsBtn?.addEventListener('click', openSettings, { signal: startAbort.signal });
-        helpBtn?.addEventListener('click', toggleHelp, { signal: startAbort.signal });
-
-        const start = () => {
-            if (settled || startAbort.signal.aborted || signal?.aborted) return;
-            startAbort.abort();
-            let audioManager: BrowserAudioManager | null = null;
-            let playbackPublished = false;
-            try {
-                overlay?.classList.remove('visible');
-                notifyOverlay?.('none');
-                if (rejectIfAborted()) return;
-                settings.refreshLayout?.();
-                if (rejectIfAborted()) return;
-                audioManager = audioManagerForStart();
-                if (abortIfCancelled(audioManager, playbackPublished)) return;
-                playbackPublished = true;
-                notifyPlayback?.(true);
-                if (abortIfCancelled(audioManager, playbackPublished)) return;
-                settled = true;
-                signal?.removeEventListener('abort', onAbort);
-                resolve({ audioManager });
-            } catch (err) {
-                rollbackStart(audioManager, playbackPublished);
-                if (!settled) {
-                    settled = true;
-                    signal?.removeEventListener('abort', onAbort);
-                    reject(err);
-                }
-            }
-        };
-        playBtn?.addEventListener('click', start, { signal: startAbort.signal });
-        pictureBtn?.addEventListener('click', start, { signal: startAbort.signal });
-        if (startReady) {
-            try {
-                startReady(start);
-            } catch (err) {
-                abortStartOverlay();
-                signal?.removeEventListener('abort', onAbort);
-                if (!settled) {
-                    settled = true;
-                    reject(err);
-                }
-                return;
-            }
+        try {
+            overlay?.classList.add('visible');
+            notifyOverlay?.('title');
             if (rejectIfAborted()) {
                 abortStartOverlay();
                 return;
             }
+            settings.refreshLayout?.();
+            if (rejectIfAborted()) {
+                abortStartOverlay();
+                return;
+            }
+            help?.classList.remove('visible');
+            helpBtn?.setAttribute('aria-expanded', 'false');
+
+            const openSettings = () => settings.open();
+            const toggleHelp = () => {
+                if (!help) return;
+                const visible = help.classList.toggle('visible');
+                helpBtn?.setAttribute('aria-expanded', String(visible));
+            };
+            settingsBtn?.addEventListener('click', openSettings, { signal: startAbort.signal });
+            helpBtn?.addEventListener('click', toggleHelp, { signal: startAbort.signal });
+
+            const start = () => {
+                if (settled || startAbort.signal.aborted || signal?.aborted) return;
+                startAbort.abort();
+                let audioManager: BrowserAudioManager | null = null;
+                let playbackPublished = false;
+                try {
+                    overlay?.classList.remove('visible');
+                    notifyOverlay?.('none');
+                    if (rejectIfAborted()) return;
+                    settings.refreshLayout?.();
+                    if (rejectIfAborted()) return;
+                    audioManager = audioManagerForStart();
+                    if (abortIfCancelled(audioManager, playbackPublished)) return;
+                    playbackPublished = true;
+                    notifyPlayback?.(true);
+                    if (abortIfCancelled(audioManager, playbackPublished)) return;
+                    settled = true;
+                    signal?.removeEventListener('abort', onAbort);
+                    resolve({ audioManager });
+                } catch (err) {
+                    rollbackStart(audioManager, playbackPublished);
+                    if (!settled) {
+                        settled = true;
+                        signal?.removeEventListener('abort', onAbort);
+                        reject(err);
+                    }
+                }
+            };
+            playBtn?.addEventListener('click', start, { signal: startAbort.signal });
+            pictureBtn?.addEventListener('click', start, { signal: startAbort.signal });
+            if (startReady) {
+                startReady(start);
+                if (rejectIfAborted()) {
+                    abortStartOverlay();
+                    return;
+                }
+            }
+        } catch (err) {
+            abortStartOverlay();
+            signal?.removeEventListener('abort', onAbort);
+            if (!settled) {
+                settled = true;
+                reject(err);
+            }
+            return;
         }
     });
 }

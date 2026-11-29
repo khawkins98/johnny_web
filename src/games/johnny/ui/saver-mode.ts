@@ -27,6 +27,10 @@ interface SaverModeHandle {
     destroy: () => void;
 }
 
+// Multiple mounts in the same tab (e.g., during mount handoff) share `doc.body`.
+// Only the handle that most recently engaged on a Document owns its shared classes.
+const activeSaverByDocument = new WeakMap<Document, symbol>();
+
 /** `armed` is true from a saver link until Full view has been entered and left. */
 export function setupSaverMode({
     win = window,
@@ -42,10 +46,13 @@ export function setupSaverMode({
     urlSync: UrlSyncService;
 }): SaverModeHandle {
     const body = doc.body;
+    const ownerToken = Symbol('saver-mode');
     let armed = urlSync.isSaverRequested();
     let engaged = false;
+    let destroyed = false;
     let sentinel: WakeLockSentinel | null = null;
     let idleTimer: number | null = null;
+    const isDocOwner = (): boolean => activeSaverByDocument.get(doc) === ownerToken;
 
     const holdAwake = async (): Promise<void> => {
         const wakeLock = win.navigator?.wakeLock;
@@ -78,15 +85,20 @@ export function setupSaverMode({
     };
     const restPointer = (): void => {
         if (idleTimer !== null) win.clearTimeout(idleTimer);
-        idleTimer = win.setTimeout(() => body.classList.add('jc-saver-idle'), idleMs);
+        idleTimer = win.setTimeout(() => {
+            if (!engaged || !isDocOwner()) return;
+            body.classList.add('jc-saver-idle');
+        }, idleMs);
     };
     const onPointer = (): void => {
+        if (!engaged || !isDocOwner()) return;
         body.classList.remove('jc-saver-idle');
         restPointer();
     };
 
     const engage = (): void => {
         engaged = true;
+        activeSaverByDocument.set(doc, ownerToken);
         body.classList.add('jc-saver');
         win.addEventListener('pointermove', onPointer);
         win.addEventListener('pointerdown', onPointer);
@@ -101,10 +113,14 @@ export function setupSaverMode({
         win.removeEventListener('pointermove', onPointer);
         win.removeEventListener('pointerdown', onPointer);
         doc.removeEventListener('visibilitychange', onVisibility);
-        body.classList.remove('jc-saver', 'jc-saver-idle');
+        if (isDocOwner()) {
+            activeSaverByDocument.delete(doc);
+            body.classList.remove('jc-saver', 'jc-saver-idle');
+        }
         letSleep();
     };
     const follow = (fullView: boolean): void => {
+        if (destroyed) return;
         if (armed && !engaged && fullView) engage();
         else if (engaged && !fullView) {
             disengage();
@@ -120,6 +136,8 @@ export function setupSaverMode({
             return armed;
         },
         destroy() {
+            if (destroyed) return;
+            destroyed = true;
             unsubscribe();
             if (engaged) disengage();
         },

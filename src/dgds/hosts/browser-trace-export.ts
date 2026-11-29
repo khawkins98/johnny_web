@@ -9,6 +9,7 @@ interface DownloadTraceOptions {
 
 interface PersistTraceOptions {
     traceId?: string | null;
+    traceSeq?: number | null;
 }
 
 export const downloadJSONLines = (
@@ -29,17 +30,22 @@ export const downloadJSONLines = (
 };
 
 export const persistTrace = async (
-    trace: Pick<TraceRecorder, 'toJSONLines'>,
+    trace: Pick<TraceRecorder, 'toJSONLines'> | string,
     url = '/__dgds_trace',
-    { traceId = null }: PersistTraceOptions = {},
+    { traceId = null, traceSeq = null }: PersistTraceOptions = {},
 ): Promise<{ path: string }> => {
+    const body = typeof trace === 'string' ? trace : trace.toJSONLines();
+    const headers: Record<string, string> = {
+        'content-type': 'application/x-ndjson',
+        ...(traceId ? { 'x-dgds-trace-id': traceId } : {}),
+        ...(typeof traceSeq === 'number' && Number.isSafeInteger(traceSeq)
+            ? { 'x-dgds-trace-seq': String(traceSeq) }
+            : {}),
+    };
     const response = await fetch(url, {
         method: 'POST',
-        headers: {
-            'content-type': 'application/x-ndjson',
-            ...(traceId ? { 'x-dgds-trace-id': traceId } : {}),
-        },
-        body: trace.toJSONLines(),
+        headers,
+        body,
     });
     if (!response.ok) throw new Error(`Trace save failed: ${response.status}`);
     return response.json() as Promise<{ path: string }>;

@@ -37,6 +37,8 @@ let activeOwner: object | null = null;
 let diagnosticTrace: TraceRecorder | null = null;
 let diagnosticSession = 0;
 let diagnosticTraceId: string | null = null;
+let diagnosticTraceRevision = 0;
+const tracePersistQueues = new Map<string, Promise<void>>();
 
 const runtimeSessionInfo = () => ({
     ...createSessionInfo({
@@ -46,21 +48,39 @@ const runtimeSessionInfo = () => ({
     engine: activeRuntime?.describe() ?? null,
 });
 
-const persistDiagnosticTrace = async () => {
-    if (!diagnosticTrace || !import.meta.env?.DEV) return null;
-    try {
-        const result = await persistTrace(diagnosticTrace, '/__dgds_trace', { traceId: diagnosticTraceId });
-        if (diagnostics.console) browserLogger.log(`[DGDS] Flight recorder saved to ${result.path}`);
-        return result;
-    } catch (error) {
-        browserLogger.warn('[DGDS] Flight recorder could not be persisted', error);
-        return null;
-    }
+const persistDiagnosticTrace = (
+    trace: TraceRecorder | null = diagnosticTrace,
+    traceId: string | null = diagnosticTraceId,
+): Promise<{ path: string } | null> => {
+    if (!trace || !import.meta.env?.DEV) return Promise.resolve(null);
+    const snapshot = trace.toJSONLines();
+    const queueKey = traceId ?? '__anonymous__';
+    const traceSeq = ++diagnosticTraceRevision;
+    const previous = tracePersistQueues.get(queueKey) ?? Promise.resolve();
+    const upload = previous.then(async () => {
+        try {
+            const result = await persistTrace(snapshot, '/__dgds_trace', { traceId, traceSeq });
+            if (diagnostics.console) browserLogger.log(`[DGDS] Flight recorder saved to ${result.path}`);
+            return result;
+        } catch (error) {
+            browserLogger.warn('[DGDS] Flight recorder could not be persisted', error);
+            return null;
+        }
+    });
+    const settled = upload.then(() => undefined);
+    tracePersistQueues.set(queueKey, settled);
+    void settled.finally(() => {
+        if (tracePersistQueues.get(queueKey) === settled) {
+            tracePersistQueues.delete(queueKey);
+        }
+    });
+    return upload;
 };
 
 const beginDiagnosticTrace = (): TraceRecorder => {
     diagnosticSession++;
     diagnosticTraceId = `dgds-${new Date().toISOString().replaceAll(':', '-')}-${diagnosticSession}`;
+    diagnosticTraceRevision = 0;
     diagnosticTrace = createTraceRecorder({ pixelHashes: true });
     diagnosticTrace.startSession({
         ...runtimeSessionInfo(),

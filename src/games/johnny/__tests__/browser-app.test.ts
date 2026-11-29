@@ -81,6 +81,7 @@ import { createMemoryStorage, createPreferencesStore } from '../state/preference
 import { createJohnnyUIState } from '../state/ui-events.ts';
 import { createUrlSyncService } from '../state/url-sync.ts';
 import { runLoadingScreen } from '../ui/loading-screen.ts';
+import { POINTER_IDLE_MS } from '../ui/saver-mode.ts';
 
 const mountJohnnyDom = () => {
     document.body.innerHTML = `
@@ -136,6 +137,7 @@ describe('Johnny Castaway composition root', () => {
         diagnostics.setMode('off');
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+        document.body.className = '';
         document.body.innerHTML = '';
     });
 
@@ -500,5 +502,106 @@ describe('Johnny Castaway composition root', () => {
         });
         document.getElementById('start-play-btn')!.click();
         await expect(appPromise).rejects.toThrow('end test run');
+    });
+
+    it('releases the superseded saver handle at mount handoff and preserves replacement saver state when Mount 1 finishes late', async () => {
+        vi.useFakeTimers();
+        window.history.replaceState(null, '', '/?saver');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const sentinels: {
+            release: ReturnType<typeof vi.fn<() => Promise<void>>>;
+            addEventListener: ReturnType<typeof vi.fn>;
+        }[] = [];
+        const wakeLockRequest = vi.fn(async () => {
+            const sentinel = { release: vi.fn(async () => {}), addEventListener: vi.fn() };
+            sentinels.push(sentinel);
+            return sentinel;
+        });
+        const origNavigator = window.navigator;
+        Object.defineProperty(window, 'navigator', {
+            configurable: true,
+            value: { wakeLock: { request: wakeLockRequest } },
+        });
+
+        let processRuns = 0;
+        let onFirstProcess!: (complete: (res: { reason: string }) => void) => void;
+        let onSecondProcess!: (complete: (res: { reason: string }) => void) => void;
+        const firstProcessStarted = new Promise<(res: { reason: string }) => void>((resolve) => {
+            onFirstProcess = resolve;
+        });
+        const secondProcessStarted = new Promise<(res: { reason: string }) => void>((resolve) => {
+            onSecondProcess = resolve;
+        });
+
+        mocks.startProcess.mockImplementation(({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+            processRuns++;
+            if (processRuns === 1) onFirstProcess(onComplete);
+            else if (processRuns === 2) onSecondProcess(onComplete);
+            else throw new Error('end test run');
+        });
+
+        try {
+            const uiState1 = createJohnnyUIState();
+            const mount1Promise = runJohnnyCastaway({
+                uiState: uiState1,
+                urlSync: createUrlSyncService(),
+                preferences: createPreferencesStore({ storage: createMemoryStorage() }),
+            });
+            const completeMount1 = await firstProcessStarted;
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(wakeLockRequest).toHaveBeenCalledTimes(1);
+            expect(sentinels[0]!.release).not.toHaveBeenCalled();
+            expect(document.body.classList.contains('jc-saver')).toBe(true);
+
+            // Remount on the same document supersedes Mount 1 synchronously and releases saver #1 at handoff.
+            const uiState2 = createJohnnyUIState();
+            const mount2Promise = runJohnnyCastaway({
+                uiState: uiState2,
+                urlSync: createUrlSyncService(),
+                preferences: createPreferencesStore({ storage: createMemoryStorage() }),
+            });
+            expect(sentinels[0]!.release).toHaveBeenCalledOnce();
+
+            const completeMount2 = await secondProcessStarted;
+            await vi.advanceTimersByTimeAsync(0);
+            await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
+
+            expect(wakeLockRequest).toHaveBeenCalledTimes(2);
+            expect(sentinels[1]!.release).not.toHaveBeenCalled();
+            expect(document.body.classList.contains('jc-saver')).toBe(true);
+            expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+
+            // Late completion of superseded Mount 1 must not clobber Mount 2's saver classes or wake lock.
+            completeMount1({ reason: 'aborted' });
+            await mount1Promise;
+            expect(document.body.classList.contains('jc-saver')).toBe(true);
+            expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+            expect(sentinels[1]!.release).not.toHaveBeenCalled();
+
+            // Cleanly tear down Mount 2 through return-to-title -> throwing restart.
+            completeMount2({ reason: 'stopped' });
+            await vi.advanceTimersByTimeAsync(0);
+            document.getElementById('start-play-btn')!.click();
+            await expect(mount2Promise).rejects.toThrow('end test run');
+            expect(sentinels[1]!.release).toHaveBeenCalledOnce();
+            expect(document.body.classList.contains('jc-saver')).toBe(false);
+            expect(document.body.classList.contains('jc-saver-idle')).toBe(false);
+        } finally {
+            Object.defineProperty(window, 'navigator', { configurable: true, value: origNavigator });
+            window.history.replaceState(null, '', '/');
+            vi.useRealTimers();
+        }
     });
 });

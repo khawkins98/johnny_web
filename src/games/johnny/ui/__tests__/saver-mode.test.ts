@@ -203,4 +203,35 @@ describe('saver mode', () => {
         // destroy() is a teardown, not the user leaving: the link still means saver mode.
         expect(window.location.search).toBe('?saver');
     });
+
+    it('keeps a replacement handle body classes and idle timer intact when an older handle on the same document is destroyed', async () => {
+        visit('/?saver');
+        const lock = wakeLock();
+        const firstState = createJohnnyUIState();
+        const secondState = createJohnnyUIState();
+
+        const first = setupSaverMode({ uiState: firstState, urlSync: createUrlSyncService() });
+        firstState.setFullView(true);
+        await settle();
+        expect(document.body.classList.contains('jc-saver')).toBe(true);
+
+        const second = setupSaverMode({ uiState: secondState, urlSync: createUrlSyncService() });
+        secondState.setFullView(true);
+        await settle();
+        await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
+        expect(document.body.classList.contains('jc-saver')).toBe(true);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+
+        // Delayed teardown of the superseded handle releases its own wake lock without stripping body classes.
+        first.destroy();
+        expect(lock.sentinels[0]!.release).toHaveBeenCalledOnce();
+        expect(lock.sentinels[1]!.release).not.toHaveBeenCalled();
+        expect(document.body.classList.contains('jc-saver')).toBe(true);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+
+        second.destroy();
+        expect(lock.sentinels[1]!.release).toHaveBeenCalledOnce();
+        expect(document.body.classList.contains('jc-saver')).toBe(false);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(false);
+    });
 });

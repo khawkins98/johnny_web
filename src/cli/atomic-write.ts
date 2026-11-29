@@ -58,6 +58,7 @@ const defaultFsOps: AtomicWriteFsOps = {
 
 let nonceCounter = 0;
 const LOCK_FILENAME = '.extract.lock';
+const RECLAIM_LOCK_FILENAME = '.extract.lock.reclaim';
 
 interface StagedEntry {
     readonly name: string;
@@ -70,80 +71,187 @@ interface StagedEntry {
     published: boolean;
 }
 
+interface LockMetadata {
+    readonly pid: number;
+    readonly token: string | null;
+}
+
+interface AcquiredLock {
+    readonly token: string;
+    readonly metadataWritten: boolean;
+}
+
 const isMissingPathError = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-const parseLockPid = (content: string): number | null => {
-    const match = /^pid=(\d+)$/m.exec(content);
-    if (!match) return null;
-    const pid = Number.parseInt(match[1]!, 10);
-    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+const isAlreadyExistsError = (error: unknown): boolean =>
+    typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'EEXIST';
+
+const parseLockMetadata = (content: string): LockMetadata | null => {
+    const pidMatch = /^pid=(\d+)\r?\n/m.exec(content);
+    const createdAtMatch = /^createdAt=[^\r\n]+\r?\n/m.exec(content);
+    if (!pidMatch || !createdAtMatch) return null;
+    const pid = Number.parseInt(pidMatch[1]!, 10);
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null;
+    const tokenMatch = /^token=([^\r\n]+)\r?\n/m.exec(content);
+    return {
+        pid,
+        token: tokenMatch ? tokenMatch[1]! : null,
+    };
 };
 
-const tryReclaimStaleLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): boolean => {
-    let stat: Pick<Stats, 'isFile'>;
+const writeLockMetadata = (fd: number, token: string, ops: AtomicWriteFsOps): boolean => {
+    let written = false;
+    try {
+        ops.writeSync(fd, `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`);
+        written = true;
+    } catch {
+        // Best-effort lockfile metadata for stale-lock diagnostics and recovery.
+    } finally {
+        try {
+            ops.closeSync(fd);
+        } catch {
+            // Best-effort close of lockfile descriptor.
+        }
+    }
+    return written;
+};
+
+const lockContentionError = (targetDir: string, lockDetail: string, cause?: unknown): Error =>
+    new Error(
+        `Another extraction is already writing to ${targetDir} (${lockDetail} exists). Retry after it finishes or remove the stale lockfile.`,
+        cause !== undefined ? { cause } : undefined,
+    );
+
+const inspectAndClearStaleLock = (
+    targetDir: string,
+    lockPath: string,
+    ops: AtomicWriteFsOps,
+    originalError: unknown,
+): void => {
+    let lockExists = true;
+    let stat: Pick<Stats, 'isFile'> | null = null;
     try {
         stat = ops.lstatSync(lockPath);
     } catch (error) {
-        return isMissingPathError(error);
+        if (!isMissingPathError(error)) throw error;
+        lockExists = false;
     }
-    if (!stat.isFile()) return false;
+    if (lockExists && stat && !stat.isFile()) {
+        throw lockContentionError(targetDir, lockPath, originalError);
+    }
+    if (!lockExists) return;
 
-    let pid: number | null;
+    let content = '';
     try {
-        pid = parseLockPid(ops.readFileSync(lockPath, 'utf8'));
+        content = ops.readFileSync(lockPath, 'utf8');
     } catch (error) {
-        return isMissingPathError(error);
+        if (!isMissingPathError(error)) throw error;
+        lockExists = false;
     }
-    if (pid === null || ops.isProcessAlive(pid)) {
-        return false;
+    if (!lockExists) return;
+
+    const metadata = parseLockMetadata(content);
+    if (!metadata || ops.isProcessAlive(metadata.pid)) {
+        throw lockContentionError(targetDir, lockPath, originalError);
     }
 
     const stalePath = path.join(targetDir, `.stale-lock-${process.pid}-${Date.now()}-${nonceCounter++}`);
     try {
         ops.renameSync(lockPath, stalePath);
     } catch (error) {
-        // Another writer cleared the stale lock concurrently; retry exclusive creation once.
-        return isMissingPathError(error);
+        if (!isMissingPathError(error)) throw error;
+        return;
     }
     try {
         ops.rmSync(stalePath, { force: true });
     } catch {
         // Ownership has moved off `lockPath`; ignore best-effort cleanup errors.
     }
-    return true;
 };
 
-const acquireDirectoryLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): void => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+const reclaimAndAcquireLock = (
+    targetDir: string,
+    lockPath: string,
+    token: string,
+    ops: AtomicWriteFsOps,
+    originalError: unknown,
+): boolean => {
+    const reclaimPath = path.join(targetDir, RECLAIM_LOCK_FILENAME);
+    let reclaimFd: number;
+    try {
+        reclaimFd = ops.openSync(reclaimPath, 'wx');
+    } catch (error) {
+        if (isAlreadyExistsError(error)) {
+            throw lockContentionError(targetDir, `${lockPath} / ${reclaimPath}`, originalError);
+        }
+        throw error;
+    }
+    writeLockMetadata(reclaimFd, token, ops);
+
+    try {
+        inspectAndClearStaleLock(targetDir, lockPath, ops, originalError);
+
         let lockFd: number;
         try {
             lockFd = ops.openSync(lockPath, 'wx');
         } catch (error) {
-            const code =
-                typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
-            if (code !== 'EEXIST') {
-                throw error;
+            if (isAlreadyExistsError(error)) {
+                throw lockContentionError(targetDir, lockPath, error);
             }
-            if (attempt === 0 && tryReclaimStaleLock(targetDir, lockPath, ops)) {
-                continue;
+            throw error;
+        }
+        // Write PID/token/timestamp and close fd before releasing `.extract.lock.reclaim`
+        // so the next contender always sees complete owner metadata under the mutex.
+        return writeLockMetadata(lockFd, token, ops);
+    } finally {
+        try {
+            ops.rmSync(reclaimPath, { force: true });
+        } catch {
+            // Best-effort cleanup of stale-lock reclaim mutex.
+        }
+    }
+};
+
+const acquireDirectoryLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): AcquiredLock => {
+    const token = `${process.pid}-${Date.now()}-${nonceCounter++}`;
+    try {
+        const lockFd = ops.openSync(lockPath, 'wx');
+        return {
+            token,
+            metadataWritten: writeLockMetadata(lockFd, token, ops),
+        };
+    } catch (error) {
+        if (!isAlreadyExistsError(error)) {
+            throw error;
+        }
+        return {
+            token,
+            metadataWritten: reclaimAndAcquireLock(targetDir, lockPath, token, ops, error),
+        };
+    }
+};
+
+const releaseDirectoryLock = (
+    lockPath: string,
+    token: string,
+    metadataWritten: boolean,
+    ops: AtomicWriteFsOps,
+): void => {
+    if (metadataWritten) {
+        try {
+            const parsed = parseLockMetadata(ops.readFileSync(lockPath, 'utf8'));
+            if (parsed?.token && parsed.token !== token) {
+                return;
             }
-            throw new Error(
-                `Another extraction is already writing to ${targetDir} (${lockPath} exists). Retry after it finishes or remove the stale lockfile.`,
-                { cause: error },
-            );
+        } catch (error) {
+            if (isMissingPathError(error)) return;
         }
-        try {
-            ops.writeSync(lockFd, `pid=${process.pid}\ncreatedAt=${new Date().toISOString()}\n`);
-        } catch {
-            // Best-effort lockfile metadata for stale-lock diagnostics and recovery.
-        }
-        try {
-            ops.closeSync(lockFd);
-        } catch {
-            // Best-effort close of lockfile descriptor
-        }
-        return;
+    }
+    try {
+        ops.rmSync(lockPath, { force: true });
+    } catch {
+        // Best-effort removal of directory lockfile
     }
 };
 
@@ -152,7 +260,8 @@ const sanitizeTargetName = (name: string): string => {
     if (!safeName || safeName === '.' || safeName === '..') {
         throw new Error(`Invalid destination filename: ${name}`);
     }
-    if (safeName.toLowerCase() === LOCK_FILENAME) {
+    const lowerName = safeName.toLowerCase();
+    if (lowerName === LOCK_FILENAME || lowerName === RECLAIM_LOCK_FILENAME) {
         throw new Error(`Reserved destination filename: ${safeName}`);
     }
     return safeName;
@@ -160,8 +269,9 @@ const sanitizeTargetName = (name: string): string => {
 
 /**
  * Write a complete set of extracted files into `targetDir` under an exclusive
- * directory lock (`.extract.lock`). Preflights all destinations, stages payloads
- * into temp files, backs up replaced targets, and rolls back on any error so
+ * directory lock (`.extract.lock`), serializing stale-lock recovery through
+ * `.extract.lock.reclaim`. Preflights all destinations, stages payloads into
+ * temp files, backs up replaced targets, and rolls back on any error so
  * overlapping or failed extractions never leave mixed-generation files behind.
  *
  * Note: Individual POSIX renames still occur sequentially while the directory
@@ -177,7 +287,7 @@ export const writeFilesAtomically = (
     ops.mkdirSync(targetDir, { recursive: true });
 
     const lockPath = path.join(targetDir, LOCK_FILENAME);
-    acquireDirectoryLock(targetDir, lockPath, ops);
+    const lock = acquireDirectoryLock(targetDir, lockPath, ops);
 
     try {
         const nonce = `${process.pid}-${Date.now()}-${nonceCounter++}`;
@@ -289,10 +399,6 @@ export const writeFilesAtomically = (
             byteLength: entry.data.byteLength,
         }));
     } finally {
-        try {
-            ops.rmSync(lockPath, { force: true });
-        } catch {
-            // Best-effort removal of directory lockfile
-        }
+        releaseDirectoryLock(lockPath, lock.token, lock.metadataWritten, ops);
     }
 };

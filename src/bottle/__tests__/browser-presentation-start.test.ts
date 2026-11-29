@@ -1494,4 +1494,37 @@ describe('starting playback', () => {
         window.dispatchEvent(new Event('pointerdown'));
         expect(audioManager.context.resume).not.toHaveBeenCalled();
     });
+
+    it('cleans up start overlay visibility and listeners when initial setup throws', async () => {
+        for (const failurePoint of ['onOverlayChange', 'refreshLayout'] as const) {
+            const { overlay, playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const settings = { open: vi.fn(), refreshLayout: vi.fn() };
+            const boom = new Error(`boom at ${failurePoint}`);
+
+            if (failurePoint === 'refreshLayout') {
+                settings.refreshLayout.mockImplementation(() => {
+                    throw boom;
+                });
+            }
+
+            await expect(
+                waitForStart(
+                    options(audioManager, mountTargets, {
+                        settings,
+                        onOverlayChange: () => {
+                            if (failurePoint === 'onOverlayChange') throw boom;
+                        },
+                    }),
+                ),
+            ).rejects.toThrow(boom);
+
+            expect(overlay.classList.contains('visible')).toBe(false);
+            (mountTargets.startSettingsButton as HTMLElement).click();
+            (mountTargets.startHelpButton as HTMLElement).click();
+            playButton.click();
+            expect(settings.open).not.toHaveBeenCalled();
+            expect(mountTargets.startHelp?.classList.contains('visible')).toBe(false);
+        }
+    });
 });

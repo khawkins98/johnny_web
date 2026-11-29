@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { extractRiffSampleSlice, validateRiffSampleArchive } from '../audio-samples.ts';
 
 const buildRiffSampleArchive = (
@@ -53,5 +53,20 @@ describe('RIFF audio sample slicing and validation', () => {
         const oversizedChunk = new Uint8Array(archive.slice(0));
         new DataView(oversizedChunk.buffer).setInt32(4, 9999, true);
         expect(() => extractRiffSampleSlice(oversizedChunk.buffer, 0)).toThrow(RangeError);
+    });
+
+    it('validates sound archive offsets without copying sample slices', () => {
+        const archive = buildRiffSampleArchive([
+            { offset: 8, pcmLen: 4 },
+            { offset: 64, pcmLen: 8 },
+        ]);
+        const sliceSpy = vi.spyOn(archive, 'slice');
+
+        validateRiffSampleArchive(archive, [-1, 8, 64], 'SCRANTIC.SCR');
+        expect(sliceSpy).not.toHaveBeenCalled();
+
+        const extracted = extractRiffSampleSlice(archive, 8, { requireWaveHeader: true });
+        expect(sliceSpy).toHaveBeenCalledOnce();
+        expect(extracted.byteLength).toBe(48);
     });
 });

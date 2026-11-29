@@ -138,6 +138,27 @@ describe('structured DGDS tracing', () => {
         vi.unstubAllGlobals();
     });
 
+    it('accepts a pre-serialized JSONL snapshot and sends x-dgds-trace-seq when supplied', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ path: 'traces/session-7.jsonl' }) }));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await persistTrace('{"sequence":0,"type":"runtime-stop"}\n', '/__dgds_trace', {
+            traceId: 'session-7',
+            traceSeq: 3,
+        });
+
+        expect(fetchMock).toHaveBeenCalledWith('/__dgds_trace', {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/x-ndjson',
+                'x-dgds-trace-id': 'session-7',
+                'x-dgds-trace-seq': '3',
+            },
+            body: '{"sequence":0,"type":"runtime-stop"}\n',
+        });
+        vi.unstubAllGlobals();
+    });
+
     it('downloads JSONL with a timestamped filename', () => {
         const click = vi.fn();
         const remove = vi.fn();

@@ -89,6 +89,7 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
     resetStorage?: boolean;
     onResetStorageComplete?: () => void;
     onStartReady?: (start: () => void) => void;
+    onMountTeardown?: () => void;
     signal?: AbortSignal;
     storage?: BottleStorageAdapter | null;
     isSoundEnabled?: () => boolean;
@@ -459,6 +460,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     resetStorage = false,
     onResetStorageComplete,
     onStartReady,
+    onMountTeardown,
     signal,
     storage,
     isSoundEnabled,
@@ -528,6 +530,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     let settings: BrowserPresentationSettingsHandle | null = null;
     let session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>> | null = null;
     let debugRuns: ReturnType<typeof createDebugRunCoordinator> | null = null;
+    let mountTeardownDone = false;
     let playbackActive = false;
     const setPlaybackActive = (playing: boolean): void => {
         if (playbackActive === playing) return;
@@ -593,6 +596,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             runCleanup('scene flow destroy', () => {
                 handle.destroy?.();
             });
+        }
+        if (onMountTeardown && !mountTeardownDone) {
+            mountTeardownDone = true;
+            runCleanup('mount teardown', onMountTeardown);
         }
     };
 

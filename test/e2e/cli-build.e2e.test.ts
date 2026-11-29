@@ -750,5 +750,89 @@ describe('F2: Production build (vite build) & static output', () => {
                 await devServer.close();
             }
         });
+
+        it('[cli] F2-T2-08: dev /__dgds_trace ignores out-of-order stale revisions and serializes atomic writes', async () => {
+            const sandbox = createTempSandbox('vite-trace-order-');
+            const devServer = await createServer({
+                configFile: path.join(REPO_ROOT, 'vite.config.ts'),
+                root: sandbox.dir,
+                server: { port: 0, host: '127.0.0.1' },
+                logLevel: 'silent',
+            });
+            await devServer.listen();
+            try {
+                const addr = devServer.httpServer?.address();
+                if (!addr || typeof addr === 'string') {
+                    throw new Error('Expected ephemeral TCP port from Vite dev server');
+                }
+                const endpoint = `http://127.0.0.1:${addr.port}/__dgds_trace`;
+                const traceId = 'ordered-session-1';
+                const newerBody = '{"sequence":0,"type":"runtime-stop"}\n{"sequence":1,"type":"session-stop"}\n';
+                const staleBody = '{"sequence":0,"type":"runtime-stop"}\n';
+
+                const newerRes = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'content-type': 'application/x-ndjson',
+                        'x-dgds-trace-id': traceId,
+                        'x-dgds-trace-seq': '2',
+                    },
+                    body: newerBody,
+                });
+                expect(newerRes.status).toBe(200);
+                expect(await newerRes.json()).toEqual({ path: `traces/${traceId}.jsonl` });
+
+                const staleRes = await fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'content-type': 'application/x-ndjson',
+                        'x-dgds-trace-id': traceId,
+                        'x-dgds-trace-seq': '1',
+                    },
+                    body: staleBody,
+                });
+                expect(staleRes.status).toBe(200);
+                expect(await staleRes.json()).toEqual({ path: `traces/${traceId}.jsonl`, skipped: true });
+
+                const destPath = sandbox.path(`traces/${traceId}.jsonl`);
+                expect(fs.readFileSync(destPath, 'utf8')).toBe(newerBody);
+
+                // Concurrent unsequenced or sequenced writes for the same recording leave valid JSONL and zero .tmp files.
+                const concurrentId = 'concurrent-session-2';
+                const payloads = Array.from(
+                    { length: 8 },
+                    (_, idx) =>
+                        Array.from({ length: 250 }, (__, line) =>
+                            JSON.stringify({ sequence: line, batch: idx, padding: 'x'.repeat(64) }),
+                        ).join('\n') + '\n',
+                );
+                const responses = await Promise.all(
+                    payloads.map((body) =>
+                        fetch(endpoint, {
+                            method: 'POST',
+                            headers: {
+                                'content-type': 'application/x-ndjson',
+                                'x-dgds-trace-id': concurrentId,
+                            },
+                            body,
+                        }),
+                    ),
+                );
+                for (const res of responses) {
+                    expect(res.status).toBe(200);
+                }
+
+                const concurrentPath = sandbox.path(`traces/${concurrentId}.jsonl`);
+                const written = fs.readFileSync(concurrentPath, 'utf8');
+                expect(payloads).toContain(written);
+                for (const line of written.trimEnd().split('\n')) {
+                    expect(() => JSON.parse(line)).not.toThrow();
+                }
+                const traceEntries = fs.readdirSync(sandbox.path('traces'));
+                expect(traceEntries.some((entry) => entry.endsWith('.tmp'))).toBe(false);
+            } finally {
+                await devServer.close();
+            }
+        });
     });
 });

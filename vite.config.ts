@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -94,10 +94,70 @@ const rejectTraceRequest = (
     request.resume();
 };
 
+const parseTraceSeq = (header: string | string[] | undefined): number | null => {
+    if (typeof header !== 'string' || !/^\d+$/.test(header)) return null;
+    const seq = Number.parseInt(header, 10);
+    return Number.isSafeInteger(seq) ? seq : null;
+};
+
 const dgdsTracePlugin = (): Plugin => {
+    let traceRoot = process.cwd();
     let traceSequence = 0;
+    let tempWriteSequence = 0;
+    const pendingWrites = new Map<string, Promise<void>>();
+    const latestTraceSeq = new Map<string, number>();
+
+    const writeTraceAtomically = (
+        traceDir: string,
+        filename: string,
+        payload: Buffer,
+        seq: number | null,
+    ): Promise<{ skipped: boolean }> => {
+        const run = async (): Promise<{ skipped: boolean }> => {
+            const lastSeq = latestTraceSeq.get(filename);
+            if (seq !== null && lastSeq !== undefined && seq < lastSeq) {
+                return { skipped: true };
+            }
+            await mkdir(traceDir, { recursive: true });
+            const destPath = path.join(traceDir, filename);
+            const tmpPath = path.join(traceDir, `.${filename}.${process.pid}.${tempWriteSequence++}.tmp`);
+            try {
+                await writeFile(tmpPath, payload);
+                await rename(tmpPath, destPath);
+            } catch (error) {
+                await unlink(tmpPath).catch(() => {});
+                throw error;
+            }
+            if (seq !== null) {
+                latestTraceSeq.delete(filename);
+                latestTraceSeq.set(filename, seq);
+                if (latestTraceSeq.size > 500) {
+                    const oldest = latestTraceSeq.keys().next().value;
+                    if (oldest !== undefined) latestTraceSeq.delete(oldest);
+                }
+            }
+            return { skipped: false };
+        };
+        const previous = pendingWrites.get(filename) ?? Promise.resolve();
+        const resultPromise = previous.then(run, run);
+        const tail = resultPromise.then(
+            () => undefined,
+            () => undefined,
+        );
+        pendingWrites.set(filename, tail);
+        void tail.finally(() => {
+            if (pendingWrites.get(filename) === tail) {
+                pendingWrites.delete(filename);
+            }
+        });
+        return resultPromise;
+    };
+
     return {
         name: 'dgds-trace-writer',
+        configResolved(config) {
+            traceRoot = config.root;
+        },
         configureServer(server) {
             server.middlewares.use('/__dgds_trace', (request, response, next) => {
                 if (request.method !== 'POST') return next();
@@ -136,8 +196,7 @@ const dgdsTracePlugin = (): Plugin => {
                 request.on('end', async () => {
                     if (rejected) return;
                     try {
-                        const traceDir = path.resolve(process.cwd(), 'traces');
-                        await mkdir(traceDir, { recursive: true });
+                        const traceDir = path.resolve(traceRoot, 'traces');
                         const traceId = request.headers['x-dgds-trace-id'];
                         const safeTraceId =
                             typeof traceId === 'string'
@@ -151,14 +210,25 @@ const dgdsTracePlugin = (): Plugin => {
                         const filename = safeTraceId
                             ? `${safeTraceId}.jsonl`
                             : `dgds-${new Date().toISOString().replaceAll(':', '-')}-${suffix}.jsonl`;
-                        await writeFile(path.join(traceDir, filename), Buffer.concat(chunks));
-                        response.setHeader('content-type', 'application/json');
-                        response.end(JSON.stringify({ path: `traces/${filename}` }));
+                        const seq = parseTraceSeq(request.headers['x-dgds-trace-seq']);
+                        const { skipped } = await writeTraceAtomically(traceDir, filename, Buffer.concat(chunks), seq);
+                        if (!response.writableEnded && !response.destroyed) {
+                            response.setHeader('content-type', 'application/json');
+                            response.end(
+                                JSON.stringify(
+                                    skipped
+                                        ? { path: `traces/${filename}`, skipped: true }
+                                        : { path: `traces/${filename}` },
+                                ),
+                            );
+                        }
                     } catch (error) {
-                        response.statusCode = 500;
-                        response.setHeader('content-type', 'application/json');
-                        const message = error instanceof Error ? error.message : String(error);
-                        response.end(JSON.stringify({ error: message }));
+                        if (!response.writableEnded && !response.destroyed) {
+                            if (!response.headersSent) response.statusCode = 500;
+                            response.setHeader('content-type', 'application/json');
+                            const message = error instanceof Error ? error.message : String(error);
+                            response.end(JSON.stringify({ error: message }));
+                        }
                     }
                 });
             });

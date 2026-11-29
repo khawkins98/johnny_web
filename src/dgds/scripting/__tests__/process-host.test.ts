@@ -64,8 +64,113 @@ describe('browser process lifecycle', () => {
         const call = fetchMock.mock.calls[0] as unknown as [string, { headers: Record<string, string>; body: string }];
         expect(call[0]).toBe('/__dgds_trace');
         expect(call[1].headers['x-dgds-trace-id']).toMatch(/^dgds-/);
+        expect(call[1].headers['x-dgds-trace-seq']).toBe('1');
         expect(call[1].body).toContain('"type":"runtime-stop"');
         expect(call[1].body).toContain('"reason":"observed-glitch"');
+    });
+
+    it('serializes cumulative trace uploads per recording with strictly increasing sequence numbers even after failure', async () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            let resolveFirst!: (res: { ok: boolean; json: () => Promise<{ path: string }> }) => void;
+            let rejectFirst!: (err: Error) => void;
+            const firstFetchGate = new Promise<{ ok: boolean; json: () => Promise<{ path: string }> }>((resolve) => {
+                resolveFirst = resolve;
+            });
+            const fetchMock = vi
+                .fn()
+                .mockImplementationOnce(() => firstFetchGate)
+                .mockImplementationOnce(async () => ({
+                    ok: true,
+                    json: async () => ({ path: 'traces/flight.jsonl' }),
+                }))
+                .mockImplementationOnce(
+                    () =>
+                        new Promise((_, reject) => {
+                            rejectFirst = reject;
+                        }),
+                )
+                .mockImplementationOnce(async () => ({
+                    ok: true,
+                    json: async () => ({ path: 'traces/flight2.jsonl' }),
+                }));
+            vi.stubGlobal('fetch', fetchMock);
+
+            // Recording 1: stopProcess followed synchronously by diagnostics disable.
+            diagnostics.setMode('on');
+            startProcess({
+                type: 'ADS',
+                context: context(),
+                mainContext: context(),
+                data: { name: 'test', resources: [], scenes: [] } as never,
+                entries: [],
+                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                random: () => 0,
+            });
+
+            stopProcess('observed-glitch');
+            diagnostics.setMode('off');
+
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+            // Give queued microtasks a chance to flush: upload #2 must wait for upload #1 to settle.
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+
+            resolveFirst({ ok: true, json: async () => ({ path: 'traces/flight.jsonl' }) });
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+            const call1 = fetchMock.mock.calls[0] as unknown as [
+                string,
+                { headers: Record<string, string>; body: string },
+            ];
+            const call2 = fetchMock.mock.calls[1] as unknown as [
+                string,
+                { headers: Record<string, string>; body: string },
+            ];
+            expect(call1[1].headers['x-dgds-trace-id']).toMatch(/^dgds-/);
+            expect(call2[1].headers['x-dgds-trace-id']).toBe(call1[1].headers['x-dgds-trace-id']);
+            expect(call1[1].headers['x-dgds-trace-seq']).toBe('1');
+            expect(call2[1].headers['x-dgds-trace-seq']).toBe('2');
+            expect(call1[1].body).toContain('"type":"runtime-stop"');
+            expect(call1[1].body).not.toContain('"type":"session-stop"');
+            expect(call2[1].body).toContain('"type":"runtime-stop"');
+            expect(call2[1].body).toContain('"type":"session-stop"');
+
+            // Recording 2: a rejected earlier upload does not wedge the following upload in the same recording.
+            diagnostics.setMode('on');
+            startProcess({
+                type: 'ADS',
+                context: context(),
+                mainContext: context(),
+                data: { name: 'test2', resources: [], scenes: [] } as never,
+                entries: [],
+                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                random: () => 0,
+            });
+            stopProcess('observed-glitch-2');
+            diagnostics.setMode('off');
+
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+            rejectFirst(new Error('network blip'));
+            await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+
+            const call3 = fetchMock.mock.calls[2] as unknown as [
+                string,
+                { headers: Record<string, string>; body: string },
+            ];
+            const call4 = fetchMock.mock.calls[3] as unknown as [
+                string,
+                { headers: Record<string, string>; body: string },
+            ];
+            expect(call3[1].headers['x-dgds-trace-id']).not.toBe(call1[1].headers['x-dgds-trace-id']);
+            expect(call4[1].headers['x-dgds-trace-id']).toBe(call3[1].headers['x-dgds-trace-id']);
+            expect(call3[1].headers['x-dgds-trace-seq']).toBe('1');
+            expect(call4[1].headers['x-dgds-trace-seq']).toBe('2');
+            expect(call4[1].body).toContain('"type":"session-stop"');
+        } finally {
+            warnSpy.mockRestore();
+        }
     });
 
     it('stops only the runtime belonging to a matching owner token', () => {

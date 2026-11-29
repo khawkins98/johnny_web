@@ -1,5 +1,6 @@
-import fs, { lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanupAllSandboxes, createTempSandbox } from '../../../test/e2e/support/cli-sandbox.ts';
 import { writeFilesAtomically } from '../atomic-write.ts';
@@ -8,6 +9,32 @@ const toBuf = (text: string): ArrayBuffer => {
     const bytes = new TextEncoder().encode(text);
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 };
+
+interface AtomicWorkerOutcome {
+    readonly ok: boolean;
+    readonly error?: string;
+    readonly names?: string[];
+}
+
+const runAtomicWriteWorker = (
+    workerSource: string,
+    workerData: Record<string, unknown>,
+    onSignal?: (msg: unknown) => void,
+): Promise<AtomicWorkerOutcome> =>
+    new Promise((resolve, reject) => {
+        const worker = new Worker(workerSource, { eval: true, workerData });
+        worker.on('message', (msg: { kind?: string; result?: AtomicWorkerOutcome }) => {
+            if (msg?.kind === 'result' && msg.result) {
+                resolve(msg.result);
+            } else {
+                onSignal?.(msg);
+            }
+        });
+        worker.on('error', reject);
+        worker.on('exit', (code) => {
+            if (code !== 0) reject(new Error(`Worker exited with code ${code}`));
+        });
+    });
 
 describe('writeFilesAtomically', () => {
     afterEach(() => {
@@ -240,5 +267,281 @@ describe('writeFilesAtomically', () => {
         );
         expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-payload');
         expect(fs.existsSync(lockPath)).toBe(true);
+    });
+
+    it('serializes staggered stale-lock TOCTOU races so only one contender acquires the directory', async () => {
+        const sandbox = createTempSandbox('atomic-write-toctou-race-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+
+        const sync = new Int32Array(new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT));
+        const atomicWriteUrl = new URL('../atomic-write.ts', import.meta.url).href;
+
+        let resolvePaused!: () => void;
+        const contender2Paused = new Promise<void>((resolve) => {
+            resolvePaused = resolve;
+        });
+
+        const contender2Promise = runAtomicWriteWorker(
+            `
+            import { openSync } from 'node:fs';
+            import path from 'node:path';
+            import { parentPort, workerData } from 'node:worker_threads';
+            const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+            const sync = new Int32Array(workerData.sab);
+            const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+            let paused = false;
+            try {
+                const summary = writeFilesAtomically(
+                    workerData.outDir,
+                    { 'A.BIN': enc('gen2-A'), 'B.BIN': enc('gen2-B') },
+                    {
+                        isProcessAlive: (pid) => pid === process.pid,
+                        openSync: (targetPath, flags) => {
+                            if (!paused && path.basename(String(targetPath)) === '.extract.lock.reclaim') {
+                                paused = true;
+                                Atomics.store(sync, 0, 1);
+                                Atomics.notify(sync, 0);
+                                parentPort.postMessage({ kind: 'paused' });
+                                if (Atomics.wait(sync, 1, 0, 5000) === 'timed-out') {
+                                    throw new Error('Contender 2 timed out waiting for Contender 1');
+                                }
+                            }
+                            return openSync(targetPath, flags);
+                        },
+                    },
+                );
+                parentPort.postMessage({ kind: 'result', result: { ok: true, names: summary.map((s) => s.name) } });
+            } catch (error) {
+                parentPort.postMessage({ kind: 'result', result: { ok: false, error: error instanceof Error ? error.message : String(error) } });
+            } finally {
+                Atomics.store(sync, 2, 1);
+                Atomics.notify(sync, 2);
+            }
+            `,
+            { atomicWriteUrl, outDir, sab: sync.buffer },
+            (msg) => {
+                if ((msg as { kind?: string })?.kind === 'paused') resolvePaused();
+            },
+        );
+
+        await contender2Paused;
+        // Both contenders observe the same dead lockfile on disk before Contender 1 reclaims it.
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('pid=999999');
+
+        const contender1Promise = runAtomicWriteWorker(
+            `
+            import { renameSync } from 'node:fs';
+            import path from 'node:path';
+            import { parentPort, workerData } from 'node:worker_threads';
+            const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+            const sync = new Int32Array(workerData.sab);
+            const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+            let handedOff = false;
+            try {
+                const summary = writeFilesAtomically(
+                    workerData.outDir,
+                    { 'A.BIN': enc('gen1-A'), 'B.BIN': enc('gen1-B') },
+                    {
+                        isProcessAlive: (pid) => pid === process.pid,
+                        renameSync: (oldPath, newPath) => {
+                            renameSync(oldPath, newPath);
+                            if (!handedOff && path.basename(oldPath).startsWith('.tmp-') && path.basename(newPath) === 'A.BIN') {
+                                handedOff = true;
+                                Atomics.store(sync, 1, 1);
+                                Atomics.notify(sync, 1);
+                                if (Atomics.wait(sync, 2, 0, 5000) === 'timed-out') {
+                                    throw new Error('Contender 1 timed out waiting for Contender 2');
+                                }
+                            }
+                        },
+                    },
+                );
+                parentPort.postMessage({ kind: 'result', result: { ok: true, names: summary.map((s) => s.name) } });
+            } catch (error) {
+                Atomics.store(sync, 1, 1);
+                Atomics.notify(sync, 1);
+                parentPort.postMessage({ kind: 'result', result: { ok: false, error: error instanceof Error ? error.message : String(error) } });
+            }
+            `,
+            { atomicWriteUrl, outDir, sab: sync.buffer },
+        );
+
+        const [res1, res2] = await Promise.all([contender1Promise, contender2Promise]);
+        expect(res1).toEqual({ ok: true, names: ['A.BIN', 'B.BIN'] });
+        expect(res2.ok).toBe(false);
+        expect(res2.error).toMatch(/Another extraction is already writing/i);
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen1-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen1-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('rejects a second contender immediately when .extract.lock.reclaim is already held', () => {
+        const sandbox = createTempSandbox('atomic-write-reclaim-mutex-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+
+        let overlappingAttempted = false;
+        const summary = writeFilesAtomically(
+            outDir,
+            { 'A.BIN': toBuf('gen1-A'), 'B.BIN': toBuf('gen1-B') },
+            {
+                isProcessAlive: () => false,
+                readFileSync: (targetPath, encoding) => {
+                    const content = readFileSync(targetPath, encoding);
+                    if (path.basename(targetPath) === '.extract.lock' && !overlappingAttempted) {
+                        overlappingAttempted = true;
+                        expect(fs.existsSync(path.join(outDir, '.extract.lock.reclaim'))).toBe(true);
+                        expect(() =>
+                            writeFilesAtomically(
+                                outDir,
+                                { 'A.BIN': toBuf('gen2-A'), 'B.BIN': toBuf('gen2-B') },
+                                { isProcessAlive: () => false },
+                            ),
+                        ).toThrow(/Another extraction is already writing/i);
+                    }
+                    return content;
+                },
+            },
+        );
+
+        expect(overlappingAttempted).toBe(true);
+        expect(summary.map((entry) => entry.name)).toEqual(['A.BIN', 'B.BIN']);
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen1-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen1-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('aborts stale-lock recovery without retrying or deleting when a fast-path newcomer acquires .extract.lock', async () => {
+        const sandbox = createTempSandbox('atomic-write-fastpath-race-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+
+        const sync = new Int32Array(new SharedArrayBuffer(4 * Int32Array.BYTES_PER_ELEMENT));
+        const atomicWriteUrl = new URL('../atomic-write.ts', import.meta.url).href;
+
+        let resolveRenamed!: () => void;
+        const staleRenamed = new Promise<void>((resolve) => {
+            resolveRenamed = resolve;
+        });
+
+        const contender1Promise = runAtomicWriteWorker(
+            `
+            import { renameSync } from 'node:fs';
+            import path from 'node:path';
+            import { parentPort, workerData } from 'node:worker_threads';
+            const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+            const sync = new Int32Array(workerData.sab);
+            const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+            let pausedAfterStaleRename = false;
+            try {
+                const summary = writeFilesAtomically(
+                    workerData.outDir,
+                    { 'A.BIN': enc('gen1-A'), 'B.BIN': enc('gen1-B') },
+                    {
+                        isProcessAlive: () => false,
+                        renameSync: (oldPath, newPath) => {
+                            renameSync(oldPath, newPath);
+                            if (!pausedAfterStaleRename && path.basename(oldPath) === '.extract.lock') {
+                                pausedAfterStaleRename = true;
+                                parentPort.postMessage({ kind: 'stale_renamed' });
+                                if (Atomics.wait(sync, 0, 0, 5000) === 'timed-out') {
+                                    throw new Error('Contender 1 timed out waiting for fast-path Contender 3');
+                                }
+                            }
+                        },
+                    },
+                );
+                parentPort.postMessage({ kind: 'result', result: { ok: true, names: summary.map((s) => s.name) } });
+            } catch (error) {
+                parentPort.postMessage({ kind: 'result', result: { ok: false, error: error instanceof Error ? error.message : String(error) } });
+            } finally {
+                Atomics.store(sync, 1, 1);
+                Atomics.notify(sync, 1);
+            }
+            `,
+            { atomicWriteUrl, outDir, sab: sync.buffer },
+            (msg) => {
+                if ((msg as { kind?: string })?.kind === 'stale_renamed') resolveRenamed();
+            },
+        );
+
+        await staleRenamed;
+        expect(fs.existsSync(lockPath)).toBe(false);
+
+        const contender3Promise = runAtomicWriteWorker(
+            `
+            import { renameSync } from 'node:fs';
+            import path from 'node:path';
+            import { parentPort, workerData } from 'node:worker_threads';
+            const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+            const sync = new Int32Array(workerData.sab);
+            const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+            let pausedMidPublish = false;
+            try {
+                const summary = writeFilesAtomically(
+                    workerData.outDir,
+                    { 'A.BIN': enc('gen3-A'), 'B.BIN': enc('gen3-B') },
+                    {
+                        renameSync: (oldPath, newPath) => {
+                            renameSync(oldPath, newPath);
+                            if (!pausedMidPublish && path.basename(oldPath).startsWith('.tmp-') && path.basename(newPath) === 'A.BIN') {
+                                pausedMidPublish = true;
+                                Atomics.store(sync, 0, 1);
+                                Atomics.notify(sync, 0);
+                                if (Atomics.wait(sync, 1, 0, 5000) === 'timed-out') {
+                                    throw new Error('Contender 3 timed out waiting for Contender 1 to reject');
+                                }
+                            }
+                        },
+                    },
+                );
+                parentPort.postMessage({ kind: 'result', result: { ok: true, names: summary.map((s) => s.name) } });
+            } catch (error) {
+                Atomics.store(sync, 0, 1);
+                Atomics.notify(sync, 0);
+                parentPort.postMessage({ kind: 'result', result: { ok: false, error: error instanceof Error ? error.message : String(error) } });
+            }
+            `,
+            { atomicWriteUrl, outDir, sab: sync.buffer },
+        );
+
+        const [res1, res3] = await Promise.all([contender1Promise, contender3Promise]);
+        expect(res1.ok).toBe(false);
+        expect(res1.error).toMatch(/Another extraction is already writing/i);
+        expect(res3).toEqual({ ok: true, names: ['A.BIN', 'B.BIN'] });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen3-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen3-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('fails closed when leftover .extract.lock.reclaim exists and rejects it as a target filename', () => {
+        const sandbox = createTempSandbox('atomic-write-leftover-reclaim-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const lockPath = path.join(outDir, '.extract.lock');
+        const reclaimPath = path.join(outDir, '.extract.lock.reclaim');
+        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+        fs.writeFileSync(reclaimPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+
+        expect(() =>
+            writeFilesAtomically(outDir, { 'A.BIN': toBuf('blocked') }, { isProcessAlive: () => false }),
+        ).toThrow(/Another extraction is already writing/i);
+        expect(fs.existsSync(lockPath)).toBe(true);
+        expect(fs.existsSync(reclaimPath)).toBe(true);
+
+        fs.rmSync(lockPath, { force: true });
+        fs.rmSync(reclaimPath, { force: true });
+
+        expect(() => writeFilesAtomically(outDir, { '.extract.lock.reclaim': toBuf('reserved') })).toThrow(
+            /Reserved destination filename/i,
+        );
+        expect(fs.readdirSync(outDir)).toEqual([]);
     });
 });
