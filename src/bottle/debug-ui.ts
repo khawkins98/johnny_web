@@ -17,7 +17,7 @@ import type {
     StorySequenceStatus,
 } from './game-package.ts';
 
-export interface DebugThemeOption {
+interface DebugThemeOption {
     value: string;
     label: string;
 }

@@ -8,7 +8,7 @@ interface BrowserSchedulerOptions {
     isPaused?: () => boolean;
 }
 
-export interface BrowserScheduler {
+interface BrowserScheduler {
     start: (onTicks: (ticks: number) => void) => () => void;
     stop: () => void;
     readonly running: boolean;

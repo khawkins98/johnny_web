@@ -4,7 +4,7 @@ import { formatLogArg } from '../dgds/scripting/log.ts';
 
 const MAX_RENDERED_LOGS = 500;
 
-export interface DebugConsoleHandle {
+interface DebugConsoleHandle {
     readonly element: HTMLDivElement;
     syncBufferedLogs: () => void;
     destroy: () => void;

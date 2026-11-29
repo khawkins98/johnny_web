@@ -101,6 +101,15 @@ describe('Johnny Castaway composition root', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.callOrder.length = 0;
+        mocks.loadFile.mockReset();
+        mocks.loadFile.mockImplementation(async (name: string) => {
+            mocks.callOrder.push(`loadFile:${name}`);
+            return undefined;
+        });
+        mocks.loadResources.mockReset();
+        mocks.startProcess.mockReset();
+        mocks.stopProcess.mockReset();
+        mocks.stopProcess.mockReturnValue(true);
         mountJohnnyDom();
     });
 

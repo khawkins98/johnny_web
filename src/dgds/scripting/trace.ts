@@ -29,7 +29,7 @@ export const createTraceRecorder = ({
     pixelHashes = false,
     maxEvents = 50000,
 }: TraceRecorderOptions = {}): TraceRecorder => {
-    const capacity = Math.max(0, Math.floor(maxEvents));
+    const capacity = Number.isFinite(maxEvents) ? Math.max(0, Math.floor(maxEvents)) : 50000;
     const ring: (TraceEventEntry | undefined)[] = [];
     let head = 0;
     let count = 0;

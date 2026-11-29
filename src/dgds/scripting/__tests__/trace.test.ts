@@ -98,6 +98,13 @@ describe('structured DGDS tracing', () => {
         expect(zeroCap.dropped).toBe(1);
         expect(zeroCap.snapshot()).toEqual([]);
         expect(zeroCap.toJSONLines()).toBe('\n');
+
+        for (const nonFinite of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+            const fallbackTrace = createTraceRecorder({ maxEvents: nonFinite });
+            fallbackTrace.record('kept', { tick: 1 });
+            expect(fallbackTrace.dropped).toBe(0);
+            expect(fallbackTrace.snapshot()).toEqual([{ sequence: 0, type: 'kept', tick: 1 }]);
+        }
     });
 
     it('persists JSONL to the localhost trace endpoint', async () => {

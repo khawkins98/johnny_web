@@ -2,7 +2,7 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
 
-const wiredDropCards = new WeakMap<HTMLElement, AbortController>();
+const wiredDropWindows = new WeakMap<Window, AbortController>();
 
 export const showDataError = ({
     game,
@@ -33,13 +33,15 @@ export const showDataError = ({
     const card = mountTargets.dataErrorCard ?? null;
     if (!card) return;
 
-    wiredDropCards.get(card)?.abort();
+    const doc = card.ownerDocument ?? document;
+    const win = doc.defaultView ?? window;
+    wiredDropWindows.get(win)?.abort();
     const dropController = new AbortController();
-    wiredDropCards.set(card, dropController);
+    wiredDropWindows.set(win, dropController);
     const { signal } = dropController;
 
-    window.addEventListener('dragenter', (e) => e.preventDefault(), { signal });
-    window.addEventListener(
+    win.addEventListener('dragenter', (e) => e.preventDefault(), { signal });
+    win.addEventListener(
         'dragover',
         (e) => {
             e.preventDefault();
@@ -47,11 +49,11 @@ export const showDataError = ({
         },
         { signal },
     );
-    window.addEventListener(
+    win.addEventListener(
         'dragleave',
         (e) => {
             e.preventDefault();
-            if (e.target === overlay || e.target === document.body) {
+            if (e.target === overlay || e.target === doc.body) {
                 card.classList.remove('dragover');
             }
         },
@@ -138,7 +140,7 @@ export const showDataError = ({
         }
     };
 
-    window.addEventListener(
+    win.addEventListener(
         'drop',
         async (e) => {
             e.preventDefault();

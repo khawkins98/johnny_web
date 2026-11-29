@@ -1,5 +1,5 @@
 /** Shared WebGL1 host for the spatial VGA, Creative, and public-domain CRT-Lottes renderers. */
-export type ShaderUniformValue = number | readonly [number, number] | readonly [number, number, number, number];
+type ShaderUniformValue = number | readonly [number, number] | readonly [number, number, number, number];
 
 export interface ShaderRenderer<TSettings = Record<string, unknown>> {
     readonly maxOutputSize: number;

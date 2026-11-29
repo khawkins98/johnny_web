@@ -1,4 +1,4 @@
-export interface DebugPanelDragHandle {
+interface DebugPanelDragHandle {
     anchorToLeft: () => void;
     cancel: () => void;
     destroy: () => void;

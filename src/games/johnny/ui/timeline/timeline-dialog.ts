@@ -21,7 +21,7 @@ import { createCardFaceQueue, type CardFaceQueue } from '../story-card-faces.ts'
 import { createClockNotice, describeClockConditions } from './clock-notice.ts';
 import { createSceneOutline, describeGagName, renderSourceLinks } from './scene-outline.ts';
 
-export interface SceneFlowPanelHandle {
+interface SceneFlowPanelHandle {
     open: () => void;
     close: () => void;
     destroy: () => void;

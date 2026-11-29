@@ -7,6 +7,7 @@ import {
     extractFaithfulSeed,
     faithfulRandomFromArchive,
     FAITHFUL_RNG_SEED_OFFSET,
+    selectWeightedBucket,
 } from '../faithful-rng.ts';
 import type { FaithfulRngDraw } from '../faithful-rng.ts';
 import { TTMDispatch } from '../script-dispatch.ts';
@@ -151,6 +152,20 @@ describe.skipIf(!hasData)('faithful RNG stream (validated against the binary)', 
         expect(createFaithfulRng(tableForFirst(656)).weightedBucket([1])).toBe(0);
         expect(createFaithfulRng(tableForFirst(19650)).weightedBucket([10, 20])).toBe(2);
         expect(createFaithfulRng(tableForFirst(65535)).weightedBucket([10, 20, 30, 20, 10, 10])).toBe(0);
+    });
+});
+
+describe('selectWeightedBucket', () => {
+    it('applies 655-per-weight inclusive thresholds and skips undefined weights', () => {
+        expect(selectWeightedBucket(655, [1])).toBe(1);
+        expect(selectWeightedBucket(656, [1])).toBe(0);
+        expect(selectWeightedBucket(19650, [10, 20])).toBe(2);
+        expect(selectWeightedBucket(65535, [10, 20, 30, 20, 10, 10])).toBe(0);
+        expect(selectWeightedBucket(0, [undefined as unknown as number, 1])).toBe(2);
+
+        const table = new Uint16Array(56);
+        table[0] = 655;
+        expect(createFaithfulRng({ i: 0, j: 1, table }).weightedBucket([1])).toBe(1);
     });
 });
 

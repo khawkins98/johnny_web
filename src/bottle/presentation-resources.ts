@@ -12,7 +12,7 @@ import {
 } from './game-package.ts';
 import { getDB, loadFile } from './idb.ts';
 
-export type ValidatedBrowserPackage = GamePackageDefinition & {
+type ValidatedBrowserPackage = GamePackageDefinition & {
     readonly resources: GamePackageDefinition['resources'] & {
         readonly intro: string;
         readonly activity: string;
@@ -21,7 +21,7 @@ export type ValidatedBrowserPackage = GamePackageDefinition & {
     readonly background: NonNullable<GamePackageDefinition['background']>;
 };
 
-export interface LoadedBrowserPresentationResources {
+interface LoadedBrowserPresentationResources {
     readonly arcBuf: ArrayBuffer;
     readonly sndBuf: ArrayBuffer;
     readonly resourceProvider: ResourceProvider;

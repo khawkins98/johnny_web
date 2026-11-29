@@ -17,9 +17,10 @@ describe('createMemoryStorage', () => {
     });
 
     it('seeds initial entries without mutating the initial record and coerces values to strings', () => {
-        const initial: Record<string, string> = { day: '3' };
+        const initial: Record<string, string> = { day: '3', count: 5 as unknown as string };
         const storage = createMemoryStorage(initial);
         expect(storage.getItem('day')).toBe('3');
+        expect(storage.getItem('count')).toBe('5');
 
         storage.setItem('day', '7');
         expect(initial.day).toBe('3');

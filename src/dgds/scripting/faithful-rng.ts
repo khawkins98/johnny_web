@@ -44,6 +44,18 @@ export function extractFaithfulSeed(
     return { i, j, table };
 }
 
+export const selectWeightedBucket = (rawWord: number, weights: readonly number[]): number => {
+    let remaining = rawWord;
+    for (let index = 0; index < weights.length; index++) {
+        const weight = weights[index];
+        if (weight === undefined) continue;
+        const threshold = weight * 655;
+        if (remaining <= threshold) return index + 1;
+        remaining -= threshold;
+    }
+    return 0;
+};
+
 export function createFaithfulRng(seed: FaithfulSeed, { onDraw = null }: FaithfulRngOptions = {}): FaithfulRng {
     if (!seed || typeof seed.i !== 'number' || typeof seed.j !== 'number' || !seed.table) {
         throw new Error('createFaithfulRng: seed must be { i, j, table }');
@@ -76,15 +88,8 @@ export function createFaithfulRng(seed: FaithfulSeed, { onDraw = null }: Faithfu
             return nextWord(site) % divisor;
         },
         bit: (mask: number, site = 'bit-test'): number => nextWord(site) & mask,
-        weightedBucket: (weights: readonly number[], site = 'weighted-bucket'): number => {
-            let remaining = nextWord(site);
-            for (let index = 0; index < weights.length; index++) {
-                const threshold = (weights[index] ?? 0) * 655;
-                if (remaining <= threshold) return index + 1;
-                remaining -= threshold;
-            }
-            return 0;
-        },
+        weightedBucket: (weights: readonly number[], site = 'weighted-bucket'): number =>
+            selectWeightedBucket(nextWord(site), weights),
         pick: (total: number, site = 'ads-random'): number => {
             const raw = nextWord(site);
             if (!(total > 0)) return 1;

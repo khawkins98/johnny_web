@@ -1,11 +1,11 @@
-export const labelIconShortcut = (button: HTMLElement, label: string, shortcut: string): void => {
+const labelIconShortcut = (button: HTMLElement, label: string, shortcut: string): void => {
     button.dataset.tooltip = label;
     button.dataset.shortcut = shortcut;
     button.setAttribute('aria-label', `Open ${label} (shortcut ${shortcut})`);
     button.setAttribute('aria-keyshortcuts', shortcut);
 };
 
-export interface FloatingCogHandle {
+interface FloatingCogHandle {
     readonly element: HTMLButtonElement;
     hide: () => void;
     destroy: () => void;

@@ -12,7 +12,7 @@ import type {
     StorySequenceStatus,
 } from './game-package.ts';
 
-export interface DebugRunControlsHandle {
+interface DebugRunControlsHandle {
     populate: () => void;
     destroy: () => void;
 }

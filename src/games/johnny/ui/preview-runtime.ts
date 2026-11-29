@@ -88,13 +88,13 @@ export const createJohnnyPreviewRuntime = ({
     const island = createJohnnyIslandPresentationState({
         game: johnnyCastaway,
         resourceProvider,
-    }) as { titleState: DgdsTitleState | Record<string, unknown> | null };
-    island.titleState = titleState;
+    });
+    island.titleState = (titleState ?? null) as DgdsTitleState | null;
 
     const paintHost = createPreviewHostPainter({
         island,
         presentationPolicy: policy,
-    }) as (context: CanvasRenderingContext2D) => unknown;
+    });
     paintHost(backgroundContext);
 
     const presenter = createBrowserFramePresenter({

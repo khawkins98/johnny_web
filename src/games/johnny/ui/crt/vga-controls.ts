@@ -14,17 +14,17 @@ const definitions: ReadonlyArray<readonly [VgaNumericKey, string, number, string
     ['triads', 'Triads across picture', 10, 'Independent tube-space pitch hypothesis; no effect with mask off.'],
 ];
 
-export interface VgaControlsHandle {
+interface VgaControlsHandle {
     getSettings: () => VgaSettings;
     setBypass: (bypass: boolean) => void;
 }
 
-export interface LottesControlsHandle {
+interface LottesControlsHandle {
     getSettings: () => Required<LottesSettings>;
     setBypass: (bypass: boolean) => void;
 }
 
-export type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
+type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
 
 export function setupVgaControls(
     container: HTMLElement,

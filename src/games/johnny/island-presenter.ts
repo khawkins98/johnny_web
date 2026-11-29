@@ -1,9 +1,10 @@
 import { drawBackground } from '../../dgds/hosts/background-renderer.ts';
+import type { BackgroundRendererState } from '../../dgds/hosts/background-renderer.ts';
 import type { BrowserPresentationPolicy } from '../../dgds/hosts/browser-presentation-policy.ts';
 import type { ResourceProvider } from '../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../dgds/resources/bmp.ts';
 import type { LoadedScrResource } from '../../dgds/resources/scr.ts';
-import type { DgdsGameConfig, DgdsRuntimeState, DgdsTitleState } from '../../dgds/scripting/runtime.ts';
+import type { DgdsGameConfig, DgdsTitleState } from '../../dgds/scripting/runtime.ts';
 import type { GamePackageDefinition } from '../../bottle/game-package.ts';
 
 interface SelectionWithTitleState {
@@ -24,7 +25,7 @@ interface JohnnyIslandPresentationState {
     cloudElapsed: number;
     waveElapsed: number;
     waveFrame: number;
-    titleState: (DgdsTitleState & { oceanIndex?: number }) | Record<string, unknown> | null;
+    titleState: DgdsTitleState | null;
 }
 
 export const createJohnnyIslandPresentationState = ({
@@ -71,11 +72,11 @@ export const createJohnnySelectionPresenter = ({
 ) => JohnnyIslandPresentationState | null) => {
     const state = createJohnnyIslandPresentationState({ game, resourceProvider });
     return (selection, mainContext) => {
-        const titleState = selection.titleState as (DgdsTitleState & { oceanIndex?: number }) | null | undefined;
+        const titleState = selection.titleState as DgdsTitleState | null | undefined;
         if (!titleState?.island) return null;
         state.titleState = titleState;
         state.dayOceanIndex = titleState.oceanIndex ?? 0;
-        drawBackground(state as unknown as DgdsRuntimeState, mainContext, presentationPolicy);
+        drawBackground(state, mainContext, presentationPolicy);
         return state;
     };
 };
@@ -88,21 +89,19 @@ export const createJohnnySelectionPresenter = ({
  * the island state when it painted the island, else null.
  */
 export const createPreviewHostPainter =
-    ({
+    <TIsland extends BackgroundRendererState>({
         island,
         presentationPolicy,
     }: {
-        island: JohnnyIslandPresentationState | { titleState?: { island?: boolean } | null };
+        island: TIsland;
         presentationPolicy: BrowserPresentationPolicy;
     }) =>
-    (
-        context: CanvasRenderingContext2D,
-    ): JohnnyIslandPresentationState | { titleState?: { island?: boolean } | null } | null => {
+    (context: CanvasRenderingContext2D): TIsland | null => {
         if (island.titleState?.island === false) {
             context.fillStyle = '#000';
             context.fillRect(0, 0, 640, 480);
             return null;
         }
-        drawBackground(island as unknown as DgdsRuntimeState, context, presentationPolicy);
+        drawBackground(island, context, presentationPolicy);
         return island;
     };

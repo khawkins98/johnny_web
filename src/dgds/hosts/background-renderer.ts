@@ -5,7 +5,9 @@ import { buildSpriteCanvas } from './canvas-graphics.ts';
 import type { SpriteImageLike } from './canvas-graphics.ts';
 import { WM_TIMER_MS } from '../scripting/timing.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
-import type { DgdsRuntimeState, TtmRuntimeState } from '../scripting/runtime.ts';
+import type { LoadedBmpResource } from '../resources/bmp.ts';
+import type { LoadedScrResource } from '../resources/scr.ts';
+import type { DgdsGameConfig, DgdsTitleState } from '../scripting/runtime.ts';
 
 const WAVE_REGION_COUNTERS = Object.freeze([0, 1, 2, 0] as const);
 
@@ -22,6 +24,18 @@ const GAME_TICK_MS = 16;
 const waveClockAt = (elapsedMs: number): number =>
     Math.floor((Math.floor(elapsedMs / WM_TIMER_MS) * WM_TIMER_MS) / GAME_TICK_MS);
 
+export interface BackgroundRendererState {
+    readonly game?: DgdsGameConfig | null;
+    readonly backgroundId?: number;
+    readonly titleState?: DgdsTitleState | null;
+    readonly bkgScreen?: LoadedScrResource | LoadedBmpResource | null;
+    readonly bkgOcean?: readonly LoadedScrResource[];
+    readonly bkgRes?: LoadedBmpResource | null;
+    readonly bkgRaft?: LoadedBmpResource | null;
+    readonly dayOceanIndex?: number;
+    readonly cloudIdx?: number | null;
+}
+
 export interface BackgroundPresentationReport {
     layoutId: number | null;
     cloudsOn: boolean;
@@ -31,7 +45,7 @@ export interface BackgroundPresentationReport {
 }
 
 export const drawBackground = (
-    state: DgdsRuntimeState | TtmRuntimeState,
+    state: BackgroundRendererState,
     context: CanvasRenderingContext2D,
     policy: BrowserPresentationPolicy,
 ): BackgroundPresentationReport => {
@@ -47,22 +61,23 @@ export const drawBackground = (
     };
 
     let backgroundScreen = state.bkgScreen;
+    const bkgOcean = state.bkgOcean ?? [];
     if (
         !state.titleState?.band &&
         !state.titleState?.forceNight &&
         profile?.settings?.time &&
         policy.setting(profile.settings.time, 'original') === 'local' &&
-        state.bkgOcean.length > 0
+        bkgOcean.length > 0
     ) {
         const hour = policy.currentHour();
         backgroundScreen =
             hour < 6 || hour >= 18
-                ? (state.bkgOcean[state.bkgOcean.length - 1] ?? null)
-                : (state.bkgOcean[state.dayOceanIndex ?? 0] ?? null);
-    } else if (state.titleState?.night != null && state.bkgOcean.length > 0) {
+                ? (bkgOcean[bkgOcean.length - 1] ?? null)
+                : (bkgOcean[state.dayOceanIndex ?? 0] ?? null);
+    } else if (state.titleState?.night != null && bkgOcean.length > 0) {
         backgroundScreen = state.titleState.night
-            ? (state.bkgOcean[state.bkgOcean.length - 1] ?? null)
-            : (state.bkgOcean[state.titleState.oceanIndex ?? state.dayOceanIndex ?? 0] ?? null);
+            ? (bkgOcean[bkgOcean.length - 1] ?? null)
+            : (bkgOcean[state.titleState.oceanIndex ?? state.dayOceanIndex ?? 0] ?? null);
     }
     if (backgroundScreen) {
         context.clearRect(0, 0, 640, 480);
@@ -128,7 +143,9 @@ export const drawBackground = (
         } else if (profile?.cloud) {
             presentation.cloudCount = state.cloudIdx == null ? 0 : 1;
             presentation.cloudX = animation.cloudX;
-            blit(profile.cloud.source, state.cloudIdx, animation.cloudX, animation.cloudY);
+            if (state.cloudIdx != null) {
+                blit(profile.cloud.source, state.cloudIdx, animation.cloudX, animation.cloudY);
+            }
         }
 
         const tideName = state.titleState?.lowTide ? 'low' : 'high';

@@ -1,4 +1,5 @@
 import { createMemoryStorage } from '../../../dgds/utils/memory-storage.ts';
+import type { TvTabVisibility } from './ui-events.ts';
 import {
     DEFAULT_START_TIME,
     LEGACY_START_TIME_KEY,
@@ -20,7 +21,6 @@ export type ScaleMode = 'auto' | 'native' | 'integer' | 'freeform' | 'stretch';
 export type TogglePreference = 'on' | 'off';
 export type TimeModePreference = 'original' | 'local';
 type ShelfVisibility = 'shown' | 'receded';
-export type TvTabVisibility = 'shown' | 'hidden';
 type HolidayThemePreference = 'calendar' | 'none' | 'st-patricks-day' | 'halloween' | 'christmas' | 'new-year';
 
 type CrtModelPreference = 'creative' | 'vga' | 'lottes';
