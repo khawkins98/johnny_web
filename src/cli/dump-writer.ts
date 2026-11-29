@@ -4,13 +4,28 @@ import os from 'node:os';
 
 import { extractRiffSampleSlice } from '../dgds/audio-samples.ts';
 import { loadResourceEntry } from '../dgds/resource.ts';
-import type { ResourceIndex } from '../dgds/resource.ts';
+import type { ResourceEntry, ResourceIndex } from '../dgds/resource.ts';
 import { TTMCommandByOpcode, ADSCommandByOpcode } from '../dgds/data/scripting.ts';
 
 const sanitizeEntryName = (name: string): string | null => {
     const safeName = path.basename(name.replace(/\\/g, '/'));
     if (!safeName || safeName === '.' || safeName === '..') return null;
     return safeName;
+};
+
+const forEachPrimaryArchiveEntry = (
+    resindex: ResourceIndex,
+    callback: (entry: ResourceEntry) => void,
+    entryType?: string,
+): void => {
+    const res = resindex.resources[0];
+    if (!res) return;
+    for (let i = 0; i < res.numEntries; i += 1) {
+        const entry = res.entries[i];
+        if (!entry) continue;
+        if (entryType !== undefined && entry.type !== entryType) continue;
+        callback(entry);
+    }
 };
 
 export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffsets: readonly number[]): void => {
@@ -23,6 +38,7 @@ export const dumpSamples = (filepath: string, scrbuffer: ArrayBuffer, sampleOffs
         try {
             buffer = extractRiffSampleSlice(scrbuffer, offset, { sampleIndex: index });
         } catch (error) {
+            // Preserve historical dump parity by skipping out-of-range or truncated RIFF offsets while failing on I/O errors.
             if (error instanceof RangeError) continue;
             throw error;
         }
@@ -39,27 +55,21 @@ export const dumpResourceIndex = (filepath: string, resindex: ResourceIndex): vo
 export const dumpResourceEntriesCompressed = (filepath: string, resindex: ResourceIndex): void => {
     const dumppath = path.join(filepath, 'dump', 'compressed');
     fs.mkdirSync(dumppath, { recursive: true });
-    const res = resindex.resources[0];
-    if (!res) return;
-    for (let e = 0; e < res.numEntries; e += 1) {
-        const entry = res.entries[e];
-        if (!entry) continue;
+    forEachPrimaryArchiveEntry(resindex, (entry) => {
         const safeName = sanitizeEntryName(entry.name);
-        if (!safeName) continue;
+        if (!safeName) return;
         fs.writeFileSync(path.join(dumppath, safeName), Buffer.from(entry.buffer));
-    }
+    });
 };
 
 export const dumpAvailableTypes = (filepath: string, resindex: ResourceIndex): void => {
+    if (!resindex.resources[0]) return;
     const types: string[] = [];
-    const res = resindex.resources[0];
-    if (!res) return;
-    for (let e = 0; e < res.numEntries; e += 1) {
-        const entry = res.entries[e];
-        if (entry && !types.includes(entry.type)) {
+    forEachPrimaryArchiveEntry(resindex, (entry) => {
+        if (!types.includes(entry.type)) {
             types.push(entry.type);
         }
-    }
+    });
     const dumppath = path.join(filepath, 'dump');
     fs.mkdirSync(dumppath, { recursive: true });
     fs.writeFileSync(path.join(dumppath, 'restypes.json'), JSON.stringify({ types }, null, 2), 'utf-8');
@@ -68,15 +78,13 @@ export const dumpAvailableTypes = (filepath: string, resindex: ResourceIndex): v
 export const dumpImages = (filepath: string, resindex: ResourceIndex): void => {
     const dumppath = path.join(filepath, 'dump', 'images');
     fs.mkdirSync(dumppath, { recursive: true });
-    const res = resindex.resources[0];
-    if (!res) return;
-    for (let j = 0; j < res.numEntries; j += 1) {
-        const entry = res.entries[j];
-        if (entry?.type === 'BMP') {
+    forEachPrimaryArchiveEntry(
+        resindex,
+        (entry) => {
             const loaded = loadResourceEntry(entry);
-            if (!loaded || !('images' in loaded)) continue;
+            if (!loaded || !('images' in loaded)) return;
             const safeName = sanitizeEntryName(loaded.name);
-            if (!safeName) continue;
+            if (!safeName) return;
             for (let i = 0; i < loaded.numImages; i += 1) {
                 const img = loaded.images[i];
                 if (!img) continue;
@@ -89,22 +97,21 @@ export const dumpImages = (filepath: string, resindex: ResourceIndex): void => {
                     fs.writeFileSync(path.join(dumppath, `${safeName}_img_${i}.raw`), Buffer.from(img.buffer));
                 }
             }
-        }
-    }
+        },
+        'BMP',
+    );
 };
 
 export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): void => {
     const dumppath = path.join(filepath, 'dump', 'scripts');
     fs.mkdirSync(dumppath, { recursive: true });
-    const res = resindex.resources[0];
-    if (!res) return;
-    for (let j = 0; j < res.numEntries; j += 1) {
-        const entry = res.entries[j];
-        if (entry?.type === 'TTM') {
+    forEachPrimaryArchiveEntry(
+        resindex,
+        (entry) => {
             const loaded = loadResourceEntry(entry);
-            if (!loaded || !('scripts' in loaded) || !('tags' in loaded)) continue;
+            if (!loaded || !('scripts' in loaded) || !('tags' in loaded)) return;
             const safeName = sanitizeEntryName(loaded.name);
-            if (!safeName) continue;
+            if (!safeName) return;
             fs.writeFileSync(path.join(dumppath, `${safeName}_script.raw`), Buffer.from(entry.buffer));
 
             const chunks: string[] = [`[TAGS]:${os.EOL}`];
@@ -134,23 +141,22 @@ export const dumpMovieScripts = (filepath: string, resindex: ResourceIndex): voi
                 chunks.push(command);
             }
             fs.writeFileSync(path.join(dumppath, `${safeName}_script.txt`), chunks.join(''), 'utf-8');
-        }
-    }
+        },
+        'TTM',
+    );
 };
 
 export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void => {
     const dumppath = path.join(filepath, 'dump', 'scripts');
     fs.mkdirSync(dumppath, { recursive: true });
 
-    const res = resindex.resources[0];
-    if (!res) return;
-    for (let idx = 0; idx < res.numEntries; idx += 1) {
-        const entry = res.entries[idx];
-        if (entry?.type === 'ADS') {
+    forEachPrimaryArchiveEntry(
+        resindex,
+        (entry) => {
             const loaded = loadResourceEntry(entry);
-            if (!loaded || !('resources' in loaded) || !('scripts' in loaded)) continue;
+            if (!loaded || !('resources' in loaded) || !('scripts' in loaded)) return;
             const safeName = sanitizeEntryName(loaded.name);
-            if (!safeName) continue;
+            if (!safeName) return;
             fs.writeFileSync(path.join(dumppath, `${safeName}_script.raw`), Buffer.from(entry.buffer));
 
             const chunks: string[] = [`[RESOURCES]: ${os.EOL}`];
@@ -186,6 +192,7 @@ export const dumpADSScripts = (filepath: string, resindex: ResourceIndex): void 
                 chunks.push(command);
             }
             fs.writeFileSync(path.join(dumppath, `${safeName}_script.txt`), chunks.join(''), 'utf-8');
-        }
-    }
+        },
+        'ADS',
+    );
 };

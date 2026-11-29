@@ -167,4 +167,44 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('keep-A');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN']);
     });
+
+    it('surfaces rollback failure details with leftover backup path while preserving the original error as cause', () => {
+        const sandbox = createTempSandbox('atomic-write-rollback-err-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'orig-A');
+        fs.writeFileSync(path.join(outDir, 'B.BIN'), 'orig-B');
+
+        const publishError = Object.assign(new Error('simulated publish crash'), { code: 'EIO' });
+        let thrown: unknown;
+        try {
+            writeFilesAtomically(
+                outDir,
+                {
+                    'A.BIN': toBuf('new-A'),
+                    'B.BIN': toBuf('new-B'),
+                },
+                {
+                    renameSync: (oldPath, newPath) => {
+                        if (path.basename(oldPath).startsWith('.tmp-') && path.basename(newPath) === 'B.BIN') {
+                            throw publishError;
+                        }
+                        if (path.basename(oldPath).startsWith('.bak-') && path.basename(newPath) === 'A.BIN') {
+                            throw Object.assign(new Error('restore denied'), { code: 'EACCES' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).cause).toBe(publishError);
+        expect((thrown as Error).message).toMatch(/simulated publish crash/i);
+        expect((thrown as Error).message).toMatch(/rollback incomplete/i);
+        expect((thrown as Error).message).toMatch(/\.bak-.*-A\.BIN/);
+        expect((thrown as Error).message).toMatch(/restore denied/i);
+    });
 });

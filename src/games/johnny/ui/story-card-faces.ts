@@ -12,6 +12,7 @@ import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
 import type { DgdsRuntime } from '../../../dgds/scripting/runtime.ts';
 import type { BrowserFramePresenter } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import { createJohnnyPreviewRuntime, createPreviewCanvas, type PreviewTitleStateProvider } from './preview-runtime.ts';
+import type { PreferencesStore } from '../state/preferences-store.ts';
 import type { GagRef } from '../story-steps.ts';
 
 export const CARD_WIDTH = 320;
@@ -165,6 +166,7 @@ const litFraction = (
 function captureGagFrame({
     resolveEntry,
     sequenceTools,
+    preferences,
     script,
     tagId,
     storyDay,
@@ -172,6 +174,7 @@ function captureGagFrame({
 }: {
     resolveEntry: (name: string) => unknown;
     sequenceTools?: PreviewTitleStateProvider | null;
+    preferences: PreferencesStore;
     script: string;
     tagId: number;
     storyDay?: number;
@@ -197,6 +200,7 @@ function captureGagFrame({
                 titleState,
                 backgroundContext: background.context,
                 foregroundContext: foreground.context,
+                preferences,
             }));
         } catch {
             resolve(null);
@@ -411,10 +415,12 @@ const closeCardFaceImage = (image: CardFaceImage | null | undefined): void => {
 export function createCardFaceQueue({
     resolveEntry,
     sequenceTools,
+    preferences,
     store = createFaceStore(),
 }: {
     resolveEntry: (name: string) => unknown;
     sequenceTools?: PreviewTitleStateProvider | null;
+    preferences: PreferencesStore;
     store?: FaceStore;
 }): CardFaceQueue {
     const memory = new Map<string, CardFaceImage | null>();
@@ -453,6 +459,7 @@ export function createCardFaceQueue({
                 const captured = await captureGagFrame({
                     resolveEntry,
                     sequenceTools,
+                    preferences,
                     ...job.gag,
                     isCancelled: () => destroyed,
                 });

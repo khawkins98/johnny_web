@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
+import { getSharedPreferencesStore, resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
 import { setupSettingsUI } from '../settings.ts';
 
@@ -38,7 +38,8 @@ const start = ({
     vi.stubGlobal('innerHeight', height);
     vi.stubGlobal('devicePixelRatio', dpr);
     const uiState = createJohnnyUIState();
-    const settings = setupSettingsUI({ uiState });
+    const preferences = getSharedPreferencesStore();
+    const settings = setupSettingsUI({ uiState, preferences });
     return { settings, uiState, root: document.getElementById('root')! };
 };
 const resampling = () => crt.setResample.mock.calls.at(-1)![0];

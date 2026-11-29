@@ -259,6 +259,14 @@ export const defineGamePackage = <T extends GamePackageDefinition>(definition: T
 export const abortReason = (signal?: AbortSignal): unknown =>
     signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
+export const readTitleStoryDay = (titleState: unknown): number | undefined =>
+    titleState &&
+    typeof titleState === 'object' &&
+    'storyDay' in titleState &&
+    typeof (titleState as { storyDay?: unknown }).storyDay === 'number'
+        ? (titleState as { storyDay: number }).storyDay
+        : undefined;
+
 /**
  * Return the deduplicated list of top-level files required to boot and run a
  * Bottle game package (map, resource archive, and optional audio archive).

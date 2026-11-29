@@ -10,11 +10,22 @@ vi.mock('../../../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
-import { createPreferencesStore, resetSharedPreferencesStore } from '../../state/preferences-store.ts';
+import {
+    createPreferencesStore,
+    getSharedPreferencesStore,
+    resetSharedPreferencesStore,
+} from '../../state/preferences-store.ts';
 import { setupEnhancedUI, SHELF_SETTING_KEY, TV_TAB_SETTING_KEY } from '../enhanced.ts';
 import { setupSettingsUI } from '../settings.ts';
 import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
+
+const setupTestEnhancedUI = (options: Partial<Parameters<typeof setupEnhancedUI>[0]> = {}) =>
+    setupEnhancedUI({
+        ...options,
+        preferences: options.preferences ?? getSharedPreferencesStore(),
+        uiState: options.uiState ?? createJohnnyUIState(),
+    });
 
 beforeEach(() => {
     document.body.className = '';
@@ -37,7 +48,7 @@ describe('enhanced playback HUD', () => {
     });
 
     it('can be dismissed and restored with H', () => {
-        const enhanced = setupEnhancedUI();
+        const enhanced = setupTestEnhancedUI();
         const hud = document.getElementById('enhanced-hud')!;
 
         document.getElementById('enhanced-hud-dismiss')!.click();
@@ -84,7 +95,7 @@ describe('playback toolbar and captain’s log', () => {
     };
     it('toggles the nonmodal log and hides/restores the whole deck without leaving hidden controls focusable', () => {
         const settings = { refreshLayout: vi.fn() },
-            ui = setupEnhancedUI({ settings: settings as never });
+            ui = setupTestEnhancedUI({ settings: settings as never });
         click('jc-deck-log');
         expect(document.getElementById('jc-log')!.hidden).toBe(false);
         expect(document.getElementById('jc-deck-log')!.getAttribute('aria-expanded')).toBe('true');
@@ -110,7 +121,7 @@ describe('playback toolbar and captain’s log', () => {
     });
     it('routes day, gag and return-live actions through the existing run coordinator and preserves a pending gag choice', () => {
         const c = controller(),
-            ui = setupEnhancedUI({ sequenceTools: c.tools as never });
+            ui = setupTestEnhancedUI({ sequenceTools: c.tools as never });
         change('jc-jump-day', 3);
         change('jc-jump-band', 'night');
         // Nothing to go back to until a visit starts.
@@ -141,7 +152,7 @@ describe('playback toolbar and captain’s log', () => {
     });
     it('counts unique catalogue gags rather than filler poses and labels previews separately from visits', () => {
         const c = controller(),
-            ui = setupEnhancedUI({ sequenceTools: c.tools as never });
+            ui = setupTestEnhancedUI({ sequenceTools: c.tools as never });
         const state = { storyDay: 2, band: 'early', active: { script: 'FISHING.ADS', tagId: 1 }, current: 2, total: 5 };
         c.notify(state);
         c.notify({ ...state, current: 3 });
@@ -155,7 +166,7 @@ describe('playback toolbar and captain’s log', () => {
     });
     it('closes the log with Escape from a form control, but leaves it alone while a modal is open', () => {
         const uiState = createJohnnyUIState();
-        const ui = setupEnhancedUI({ uiState });
+        const ui = setupTestEnhancedUI({ uiState });
         click('jc-deck-log');
         document
             .getElementById('jc-jump-day')!
@@ -174,7 +185,7 @@ describe('playback toolbar and captain’s log', () => {
         vi.useFakeTimers();
         localStorage.setItem(SHELF_SETTING_KEY, 'receded');
         const uiState = createJohnnyUIState();
-        const ui = setupEnhancedUI({ uiState });
+        const ui = setupTestEnhancedUI({ uiState });
         try {
             // Pointer down clears keyboardInput; keydown while modal open must NOT re-arm it.
             document.dispatchEvent(new Event('pointerdown'));
@@ -206,7 +217,7 @@ it('excludes hidden-tab intervals from the session watch clock', () => {
     );
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-    const ui = setupEnhancedUI();
+    const ui = setupTestEnhancedUI();
     try {
         frame(1000);
         frame(2000);
@@ -230,7 +241,7 @@ it('Full view fills the page without requesting browser fullscreen, and restores
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     const request = vi.fn();
     document.documentElement.requestFullscreen = request;
-    const ui = setupEnhancedUI();
+    const ui = setupTestEnhancedUI();
     ui.setRailOpen(true);
     document.getElementById('jc-deck-fullscreen')!.click();
     expect(request).not.toHaveBeenCalled();
@@ -247,7 +258,7 @@ it('wires TV preset, speed and pause hardware with a resumable screen overlay', 
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     browserPlayback.reset();
     const cyclePicturePreset = vi.fn(() => 'Subtle CRT');
-    const ui = setupEnhancedUI({ settings: { cyclePicturePreset } as never });
+    const ui = setupTestEnhancedUI({ settings: { cyclePicturePreset } as never });
     document.getElementById('jc-tv-picture')!.click();
     expect(cyclePicturePreset).toHaveBeenCalledOnce();
     document.getElementById('jc-tv-pause')!.click();
@@ -271,7 +282,7 @@ it('turns painted dial faces for picture changes and speed changes, including wr
         name: 'Test',
         playbackRate: browserPlayback.rate,
     }));
-    const ui = setupEnhancedUI({ settings: { cyclePicturePreset: () => 'Balanced CRT' } as never });
+    const ui = setupTestEnhancedUI({ settings: { cyclePicturePreset: () => 'Balanced CRT' } as never });
     try {
         const picture = document.getElementById('jc-tv-picture-paint')!;
         const speed = document.getElementById('jc-tv-speed-paint')!;
@@ -298,7 +309,7 @@ it('leaves Space on the TV restore button to native button activation', () => {
     vi.stubGlobal('requestAnimationFrame', vi.fn());
     vi.stubGlobal('cancelAnimationFrame', vi.fn());
     browserPlayback.reset();
-    const ui = setupEnhancedUI();
+    const ui = setupTestEnhancedUI();
     try {
         document.getElementById('enhanced-hud-dismiss')!.focus();
         document.getElementById('enhanced-hud-dismiss')!.click();
@@ -327,7 +338,7 @@ describe('receding shelf', () => {
     };
     const start = (uiState?: JohnnyUIState) => {
         settings = { refreshLayout: vi.fn() };
-        ui = setupEnhancedUI({ settings: settings as never, uiState });
+        ui = setupTestEnhancedUI({ settings: settings as never, uiState });
     };
     beforeEach(() => {
         document.body.replaceChildren();
@@ -574,7 +585,7 @@ describe('receding shelf', () => {
         );
         const layouts: boolean[] = [];
         settings = { refreshLayout: vi.fn(() => layouts.push(document.body.classList.contains('jc-shelf-receded'))) };
-        ui = setupEnhancedUI({ settings: settings as never });
+        ui = setupTestEnhancedUI({ settings: settings as never });
         // Every layout, including the first, already sees the hidden mode.
         expect(layouts.length).toBeGreaterThan(0);
         expect(layouts.every(Boolean)).toBe(true);
@@ -695,7 +706,7 @@ describe('receding shelf', () => {
         const uiState = createJohnnyUIState();
         const preferences = createPreferencesStore();
         setupSettingsUI({ uiState, preferences });
-        ui = setupEnhancedUI({ uiState, preferences });
+        ui = setupTestEnhancedUI({ uiState, preferences });
         const control = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;
         expect(control.value).toBe('shown');
         key('h');

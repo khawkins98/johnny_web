@@ -3,7 +3,7 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { loadResources } from '../dgds/resource.ts';
 import { createEntryResourceProvider, type ResourceProvider } from '../dgds/resource-provider.ts';
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
-import { dismissDataError, showDataError } from './data-error-overlay.ts';
+import { clearActiveDataErrorListeners, dismissDataError, showDataError } from './data-error-overlay.ts';
 import {
     abortReason,
     getRequiredPackageFiles,
@@ -65,6 +65,7 @@ export function acquireMountSession(externalSignal?: AbortSignal): MountSession 
     }
 
     activeMountController = controller;
+    clearActiveDataErrorListeners();
     if (previous && !previous.signal.aborted) {
         previous.abort(new MountSupersededError('Superseded by newer mount attempt'));
     }
@@ -157,6 +158,7 @@ export async function loadBrowserPresentationResources({
     onResetStorageComplete,
     signal,
     mountSession,
+    overlaySignal,
 }: {
     game: ValidatedBrowserPackage;
     mountTargets: BottleMountTargets;
@@ -166,9 +168,15 @@ export async function loadBrowserPresentationResources({
     onResetStorageComplete?: () => void;
     signal?: AbortSignal;
     mountSession?: MountSession;
+    overlaySignal?: AbortSignal | null;
 }): Promise<LoadedBrowserPresentationResources | null> {
     const ownedSession = mountSession ? null : acquireMountSession(signal);
     const session = mountSession ?? ownedSession!;
+    // Callers owning `mountSession` (`runBrowserPresentation`) pass `signal ?? null` so
+    // an early data-error return keeps drop-to-import listeners alive until the host
+    // aborts or a replacement mount calls `clearActiveDataErrorListeners()`.
+    const dataErrorSignal =
+        overlaySignal !== undefined ? (overlaySignal ?? undefined) : (mountSession?.signal ?? signal);
     const isActive = (): boolean => session.isOwner();
     const reportDataError = ({
         missing,
@@ -180,7 +188,7 @@ export async function loadBrowserPresentationResources({
         allowImport?: boolean;
     }): null => {
         if (!isActive()) return null;
-        showDataError({ game, mountTargets, missing, detail, onOverlayChange, allowImport });
+        showDataError({ game, mountTargets, missing, detail, onOverlayChange, allowImport, signal: dataErrorSignal });
         return null;
     };
 

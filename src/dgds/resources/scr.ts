@@ -1,5 +1,17 @@
 /**
  * SCR (background screen) resource parser.
+ *
+ * SCR files contain a single full-screen indexed-color image, packed identically to BMP:
+ * 4-bit nibbles, 2 pixels per byte, decompressed before unpacking.
+ *
+ * PERF: Each pixel is stored as a plain JS object `{index, a, r, g, b}` for parity with
+ * existing consumers and goldens.
+ *
+ * NOTE: The DIM block reports the image dimensions. The top-level SCR header's `totalSize` and `flags`
+ * fields appear to be unused / unreliable ("weird values" per BMP comment in sibling file).
+ *
+ * NOTE: `PALETTE` is hardcoded in `palette.ts` rather than loaded from the PAL resource; see
+ * `src/dgds/palette.ts` for palette semantics.
  */
 import { getString } from '../utils/string.ts';
 import { decompress } from '../compression.ts';
@@ -25,6 +37,7 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     if (type !== 'SCR') {
         throw new Error(`Invalid Type ${type}: expecting header type SCR`);
     }
+    // info does not seem to be used - also has weird values
     const totalSize = entry.data.getUint16(offset + 4, true);
     const flags = entry.data.getUint16(offset + 6, true);
     offset += 8;
@@ -33,7 +46,6 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     if (block !== 'DIM') {
         throw new Error(`Invalid Type ${block}: expecting block type DIM`);
     }
-    let blockSize = entry.data.getUint32(offset + 4, true);
     const width = entry.data.getUint16(offset + 8, true);
     const height = entry.data.getUint16(offset + 10, true);
     if (width <= 0 || height <= 0) {
@@ -45,7 +57,7 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     if (block !== 'BIN') {
         throw new Error(`Invalid Type ${block}: expecting block type BIN`);
     }
-    blockSize = entry.data.getUint32(offset + 4, true);
+    let blockSize = entry.data.getUint32(offset + 4, true);
     const compressionType = entry.data.getUint8(offset + 8);
     const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;

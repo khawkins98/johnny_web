@@ -17,7 +17,7 @@ import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import { withHostBackground } from '../../../bottle/host-background.ts';
 import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.ts';
 import { johnnyCastaway } from '../manifest.ts';
-import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
+import type { PreferencesStore } from '../state/preferences-store.ts';
 
 export interface PreviewTitleStateProvider {
     preview?: (
@@ -66,7 +66,7 @@ interface CreateJohnnyPreviewRuntimeOptions {
     backgroundContext: CanvasRenderingContext2D;
     foregroundContext: CanvasRenderingContext2D;
     previewRoute?: ChildScenePreviewRoute | null;
-    preferences?: PreferencesStore;
+    preferences: PreferencesStore;
 }
 
 interface JohnnyPreviewRuntimeHandle {
@@ -84,7 +84,7 @@ export const createJohnnyPreviewRuntime = ({
     backgroundContext,
     foregroundContext,
     previewRoute = null,
-    preferences = getSharedPreferencesStore(),
+    preferences,
 }: CreateJohnnyPreviewRuntimeOptions): JohnnyPreviewRuntimeHandle => {
     const data = resolveEntry(script);
     if (!data) throw new Error(`Missing ADS resource ${script}`);

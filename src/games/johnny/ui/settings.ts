@@ -4,8 +4,8 @@ import { createSettingsDialog } from './settings/settings-dialog.ts';
 import { buildSettingsSections, type SettingsStoryController } from './settings/settings-sections.ts';
 import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
 import type { BrowserAudioManager } from '../../../dgds/hosts/browser-audio-manager.ts';
-import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
-import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
+import type { PreferencesStore } from '../state/preferences-store.ts';
+import type { JohnnyUIState } from '../state/ui-events.ts';
 
 export const SOUND_SETTING_KEY = 'jc-sound';
 export type { SettingsStoryController };
@@ -25,8 +25,8 @@ interface SetupSettingsUIOptions {
     onRestart?: () => void;
     storyController?: SettingsStoryController | null;
     onOpenDebugPanel?: () => void;
-    preferences?: PreferencesStore;
-    uiState?: JohnnyUIState;
+    preferences: PreferencesStore;
+    uiState: JohnnyUIState;
 }
 
 export function setupSettingsUI({
@@ -34,9 +34,9 @@ export function setupSettingsUI({
     onRestart = () => {},
     storyController = null,
     onOpenDebugPanel,
-    preferences = getSharedPreferencesStore(),
-    uiState = createJohnnyUIState(),
-}: SetupSettingsUIOptions = {}): SettingsUIHandle {
+    preferences,
+    uiState,
+}: SetupSettingsUIOptions): SettingsUIHandle {
     preferences.migrateRetired();
     preferences.seedDefaults();
 

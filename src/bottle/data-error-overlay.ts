@@ -3,7 +3,8 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
 
-const wiredDropWindows = new WeakMap<Window, AbortController>();
+const wiredDropWindows = new WeakMap<Window, () => void>();
+let activeDataErrorTeardown: (() => void) | null = null;
 
 const assertArchiveByteSize = (byteLength: number): void => {
     if (Number.isFinite(byteLength) && byteLength > MAX_ARCHIVE_INPUT_BYTES) {
@@ -55,8 +56,13 @@ const readBoundedResponseBody = async (response: Response): Promise<ArrayBuffer>
 };
 
 export const clearDataErrorListeners = (win: Window = window): void => {
-    wiredDropWindows.get(win)?.abort();
+    wiredDropWindows.get(win)?.();
     wiredDropWindows.delete(win);
+};
+
+export const clearActiveDataErrorListeners = (): void => {
+    activeDataErrorTeardown?.();
+    activeDataErrorTeardown = null;
 };
 
 export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?: Window): void => {
@@ -98,6 +104,7 @@ export const showDataError = ({
     detail,
     onOverlayChange,
     allowImport = true,
+    signal: mountSignal,
 }: {
     game: GamePackageDefinition;
     mountTargets: BottleMountTargets;
@@ -105,10 +112,11 @@ export const showDataError = ({
     detail?: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
     allowImport?: boolean;
-}): void => {
+    signal?: AbortSignal;
+}): (() => void) => {
     onOverlayChange?.('data-error');
     const overlay = mountTargets.dataErrorOverlay ?? null;
-    if (!overlay) return;
+    if (!overlay) return () => {};
 
     const detailEl = mountTargets.dataErrorDetail ?? null;
     if (detailEl) detailEl.textContent = detail ?? '';
@@ -122,6 +130,7 @@ export const showDataError = ({
     if (win) {
         clearDataErrorListeners(win);
     }
+    clearActiveDataErrorListeners();
 
     if (mountTargets.uploadInstruction) {
         mountTargets.uploadInstruction.hidden = !allowImport;
@@ -130,12 +139,31 @@ export const showDataError = ({
         mountTargets.filePicker.disabled = !allowImport;
     }
 
-    if (!allowImport || !card || !win) return;
+    if (!allowImport || !card || !win || mountSignal?.aborted) return () => {};
 
     // Setup drag and drop on the entire window to prevent accidental navigation
     const dropController = new AbortController();
-    wiredDropWindows.set(win, dropController);
     const { signal } = dropController;
+
+    let tornDown = false;
+    const teardown = (): void => {
+        if (tornDown) return;
+        tornDown = true;
+        mountSignal?.removeEventListener('abort', teardown);
+        if (!dropController.signal.aborted) {
+            dropController.abort();
+        }
+        card.classList.remove('dragover');
+        if (wiredDropWindows.get(win) === teardown) {
+            wiredDropWindows.delete(win);
+        }
+        if (activeDataErrorTeardown === teardown) {
+            activeDataErrorTeardown = null;
+        }
+    };
+    wiredDropWindows.set(win, teardown);
+    activeDataErrorTeardown = teardown;
+    mountSignal?.addEventListener('abort', teardown, { once: true });
 
     let activeImport = false;
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
@@ -357,4 +385,6 @@ export const showDataError = ({
             { signal },
         );
     }
+
+    return teardown;
 };

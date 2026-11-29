@@ -1,5 +1,16 @@
 /**
  * TTM (Tiny Templated Movie) resource parser.
+ *
+ * TTM files contain the actual per-frame animation scripts — sequences of opcodes that draw
+ * sprites, play audio, apply palette changes, and control timing via UPDATE delays.
+ *
+ * Key encoding detail: the lower 4 bits of each raw opcode encode the number of 16-bit parameters
+ * that follow (`size = rawOpcode & 0x000f`). The canonical opcode is the upper 12 bits
+ * (`opcode = rawOpcode & 0xfff0`). Exception: `size === 15` means a null-terminated string follows.
+ * Exception: opcode `0x1110` (`SET_SCENE`) reads a 16-bit tag ID that locates a named scene boundary.
+ *
+ * Parsed output includes `scripts` (all commands) and `scenes` (commands grouped by tag boundary).
+ * The first scene in `scenes[]` has tagId 0 and holds the global init/prologue commands.
  */
 import { getString } from '../utils/string.ts';
 import { decompress, DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
@@ -54,6 +65,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     if (block !== 'PAG') {
         throw new Error(`Invalid Type ${block}: expecting block type PAG`);
     }
+    // Skip unknown fields
     offset += 4;
     const numPages = entry.data.getUint32(offset, true);
     const pagUnknown02 = entry.data.getUint16(offset + 4, true);
@@ -98,6 +110,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     if (block !== 'TTI') {
         throw new Error(`Invalid Type ${block}: expecting block type TTI`);
     }
+    // Skip unknown fields
     offset += 4;
     const ttiUnknown01 = entry.data.getUint16(offset, true);
     const ttiUnknown02 = entry.data.getUint16(offset + 2, true);
@@ -205,6 +218,8 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
         sceneScripts.push(command);
     }
 
+    // NOTE: The trailing scene after the last SET_SCENE is correctly pushed here.
+    // Contrast with older ADS loaders before ads.ts gained its trailing scene push.
     scenes.push({
         tagId: prevTagId,
         script: sceneScripts,

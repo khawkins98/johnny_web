@@ -1,3 +1,12 @@
+/**
+ * ttm-opcodes.ts — TTM opcode callbacks.
+ *
+ * All opcode callbacks are plain functions of the form (state, ...params).
+ * They are kept as plain functions (not class methods) so tests can call them directly.
+ *
+ * Split out of script-runner.ts; see script-dispatch.ts for the TTMDispatch
+ * table that wires these into opcode numbers.
+ */
 import { PALETTE } from '../palette.ts';
 import type { PaletteColor } from '../palette.ts';
 import { sceneLabel, verboseLog } from './scripting-log.ts';
@@ -67,12 +76,23 @@ export interface TtmOpcodeState extends FrameOperationStateLike {
     tick?: number;
 }
 
+// ---------------------------------------------------------------------------
+// TTM opcode callbacks
+// ---------------------------------------------------------------------------
+
 export const FREE_SHAPE = (state: TtmOpcodeState): void => {
     if (state.res && state.slot !== undefined) {
         state.res[state.slot] = undefined;
     }
 };
 
+// PURGE (0x0110) marks the end of the sequence. The original binary does not
+// stop at the next op: it finishes the current frame, and once that frame's hold
+// has elapsed the thread ends. It does not run any ops that come after the PURGE
+// frame. In FUN_1048_1acb, an end-flagged run-once thread goes to runstate 4 when
+// FUN_1048_196e reports the delay elapsed. With a zero delay that happens in the
+// same tick. runScript acts on the flag on the next resume (see there), and the
+// runtime acts on it at once for a zero-delay frame.
 export const PURGE = (state: TtmOpcodeState): void => {
     state.endOfSequence = true;
 };
@@ -84,6 +104,8 @@ export const UPDATE = (state: TtmOpcodeState): void => {
         return;
     }
 
+    // UPDATE is a faithful DGDS frame boundary. The host scheduler decides how
+    // the authored delay maps to browser time and later resumes this opcode.
     state.frameBoundary = createFrameBoundary(state.delay ?? 0);
     state.continue = false;
 };
@@ -113,7 +135,7 @@ export const GOTO = (state: TtmOpcodeState, tagId: number): void => {
         }
     }
     state.gotoRestart = true;
-    state.continue = false;
+    state.continue = false; // pause execution until next frame (like UPDATE)
 };
 
 export const SET_COLORS = (state: TtmOpcodeState, fc: number, bc: number): void => {
@@ -136,6 +158,10 @@ export const SET_TIMER = (state: TtmOpcodeState, minimum: number, maximum: numbe
         return;
     }
     if (state.storyRandom) {
+        // Active handler 1058:0e08 draws once and stages min + raw%(max-min), with
+        // the upper bound excluded. The binary's 46da measurement-pass gate skips
+        // the handler entirely; this interpreter invokes callbacks only on its active
+        // execution path, which is the equivalent modeled boundary.
         state.delay = low + state.storyRandom.modulo(range, 'ttm-random-delay');
         return;
     }
@@ -178,17 +204,26 @@ export const SAVE_IMAGE_REGION = (state: TtmOpcodeState, x: number, y: number, w
     });
 };
 
+// GET (0xa054): save a rect of the world raster into the environment's slot 0.
+// Only GJGULIVR.TTM uses it (BUILDING:4/6), to save the ship-less sea before the
+// anchored ship is baked onto the plate.
 export const GET_REGION = (state: TtmOpcodeState, x: number, y: number, width: number, height: number): void => {
     const rect = { x, y, width, height };
     emitFrameOperation(state, { type: FrameOperationType.GET_REGION, slot: 0, rect });
     traceEvent(state, 'get-region', { slot: 0, rect });
 };
 
+// PUT (0xa064): write slot 0's saved pixels back into the world raster at the
+// saved rect. GJGULIVR PUTs the sea back, then re-bakes it, so the ship sails off.
 export const PUT_REGION = (state: TtmOpcodeState, x: number, y: number, width: number, height: number): void => {
     state.layerRevision = (state.layerRevision || 0) + 1;
     emitFrameOperation(state, { type: FrameOperationType.PUT_REGION, slot: 0, rect: { x, y, width, height } });
 };
 
+// Primitive draws bump the frame serial too, so a frame whose only change is a
+// primitive (no sprite / BEGIN_SCENE_FRAME) still triggers a recomposite under the
+// immediate-mode content signature. (No shipped scene has a primitive-only frame,
+// but this keeps the invariant free of that assumption.)
 export const DRAW_LINE = (state: TtmOpcodeState, x1: number, y1: number, x2: number, y2: number): void => {
     state.layerRevision = (state.layerRevision || 0) + 1;
     emitFrameOperation(state, {
@@ -296,11 +331,25 @@ export const PLAY_SAMPLE = (state: TtmOpcodeState, index: number): void => {
 export const LOAD_SCREEN = (state: TtmOpcodeState, name: string): void => {
     if (!state.resourceProvider || !state.random) return;
     loadScreen(state as Parameters<typeof loadScreen>[0], name);
+    // A TTM scene runs on its own cloned state, but the frame presenter draws the
+    // background from the runtime ROOT (falling back to it whenever no active scene
+    // still carries a bkgScreen of its own). A full-screen LOAD_SCREEN performed in
+    // ONE child scene -- e.g. SUZY's SUZBEACH.SCR, which is only loaded in the
+    // "tanning oil" scene -- must therefore be mirrored onto the root, so the loaded
+    // screen stays visible for the sibling scenes that follow it. Without this the
+    // background reverts to black/stale the moment that one scene ends (the city
+    // beach vanishes for the rest of the Suzy sequence).
     const root = state.root && state.root !== state ? state.root : state;
     if (root !== state) {
         root.bkgScreen = state.bkgScreen;
         root.backgroundId = state.backgroundId;
     }
+    // On the original engine LOAD_SCREEN repaints the whole framebuffer, wiping any
+    // save-under plate a PREVIOUS scene left standing. The retained-surface
+    // compositor instead keeps those plates alive in ttmEnvironments and would
+    // redraw them opaque over the freshly loaded screen (the lingering MEANWHILE
+    // clock plate drawn over Suzy's beach). Prune them so the new full-screen
+    // background comes up clean.
     for (const sceneIdx of root.ttmEnvironments?.keys?.() || []) {
         pruneEnvironmentBackground(root, sceneIdx);
     }

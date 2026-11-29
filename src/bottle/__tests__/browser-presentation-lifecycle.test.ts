@@ -5,7 +5,9 @@ import { createMemoryStorage } from '../../dgds/utils/memory-storage.ts';
 import { createPreferencesStore } from '../../games/johnny/state/preferences-store.ts';
 import { createJohnnyUIState } from '../../games/johnny/state/ui-events.ts';
 import { setupEnhancedUI } from '../../games/johnny/ui/enhanced.ts';
+import { clearActiveDataErrorListeners } from '../data-error-overlay.ts';
 import { defineGamePackage } from '../game-package.ts';
+import { loadFiles } from '../idb.ts';
 import type * as IdbModule from '../idb.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -64,7 +66,7 @@ vi.mock('../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { runBrowserPresentation } from '../browser-presentation.ts';
-import { acquireMountSession } from '../presentation-resources.ts';
+import { acquireMountSession, loadBrowserPresentationResources } from '../presentation-resources.ts';
 
 const testGame = defineGamePackage({
     id: 'lifecycle-test',
@@ -120,6 +122,7 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
     });
 
     afterEach(() => {
+        clearActiveDataErrorListeners();
         browserPlayback.reset();
         vi.restoreAllMocks();
         document.body.innerHTML = '';
@@ -978,5 +981,134 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
             sessionA.release();
             sessionB.release();
         }
+    });
+
+    const createDataErrorTargets = () => {
+        const dataErrorOverlay = document.createElement('div');
+        dataErrorOverlay.id = 'data-error';
+        const dataErrorCard = document.createElement('div');
+        dataErrorCard.id = 'data-error-card';
+        const dataErrorDetail = document.createElement('p');
+        const uploadInstruction = document.createElement('div');
+        const dataErrorInstruction = document.createElement('p');
+        dataErrorInstruction.textContent = 'Drop game data here.';
+        const filePicker = document.createElement('input');
+        filePicker.type = 'file';
+        dataErrorInstruction.append(filePicker);
+        uploadInstruction.append(dataErrorInstruction);
+        dataErrorCard.append(dataErrorDetail, uploadInstruction);
+        dataErrorOverlay.append(dataErrorCard);
+        document.body.append(dataErrorOverlay);
+        return {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+            dataErrorOverlay,
+            dataErrorCard,
+            dataErrorDetail,
+            uploadInstruction,
+            dataErrorInstruction,
+            filePicker,
+        };
+    };
+
+    const dispatchUnsupportedDrop = (): { dragover: Event; drop: Event } => {
+        const dragover = new Event('dragover', { cancelable: true });
+        window.dispatchEvent(dragover);
+        const drop = new Event('drop', { cancelable: true });
+        Object.defineProperty(drop, 'dataTransfer', {
+            value: {
+                files: [new File(['hello'], 'notes.txt', { type: 'text/plain' })],
+                getData: () => '',
+            },
+        });
+        window.dispatchEvent(drop);
+        return { dragover, drop };
+    };
+
+    it('tears down data-error window listeners when a direct loadBrowserPresentationResources session aborts', async () => {
+        vi.mocked(loadFiles).mockResolvedValueOnce([]);
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+
+        const targets = createDataErrorTargets();
+        const session = acquireMountSession();
+        const loaded = await loadBrowserPresentationResources({
+            game: testGame,
+            mountTargets: targets,
+            resetStorage: false,
+            baseUrl: '/',
+            mountSession: session,
+        });
+        expect(loaded).toBeNull();
+        expect(targets.dataErrorOverlay.classList.contains('visible')).toBe(true);
+
+        session.controller.abort(new DOMException('Unmounted', 'AbortError'));
+        session.release();
+
+        const { dragover, drop } = dispatchUnsupportedDrop();
+        await Promise.resolve();
+        expect(dragover.defaultPrevented).toBe(false);
+        expect(drop.defaultPrevented).toBe(false);
+        expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
+        expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
+    });
+
+    it('keeps data-error drop listeners alive while active and removes them when the host aborts', async () => {
+        vi.mocked(loadFiles).mockResolvedValueOnce([]);
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+
+        const targets = createDataErrorTargets();
+        const hostController = new AbortController();
+        await runBrowserPresentation({
+            game: testGame,
+            mountTargets: targets,
+            signal: hostController.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+        });
+
+        expect(targets.dataErrorOverlay.classList.contains('visible')).toBe(true);
+        const activeDragover = new Event('dragover', { cancelable: true });
+        window.dispatchEvent(activeDragover);
+        expect(activeDragover.defaultPrevented).toBe(true);
+        expect(targets.dataErrorCard.classList.contains('dragover')).toBe(true);
+
+        hostController.abort(new DOMException('Host unmounted', 'AbortError'));
+        targets.dataErrorCard.classList.remove('dragover');
+
+        const { dragover, drop } = dispatchUnsupportedDrop();
+        await Promise.resolve();
+        expect(dragover.defaultPrevented).toBe(false);
+        expect(drop.defaultPrevented).toBe(false);
+        expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
+        expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
+    });
+
+    it('clears lingering data-error window listeners when a replacement mount starts', async () => {
+        vi.mocked(loadFiles).mockResolvedValueOnce([]);
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+
+        const targets = createDataErrorTargets();
+        await runBrowserPresentation({
+            game: testGame,
+            mountTargets: targets,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+        });
+        expect(targets.dataErrorOverlay.classList.contains('visible')).toBe(true);
+
+        await expect(
+            runBrowserPresentation({
+                game: testGame,
+                mountTargets: targets,
+                setupSettingsUI: () => {
+                    throw new Error('replacement mounted');
+                },
+            }),
+        ).rejects.toThrow('replacement mounted');
+
+        const { dragover, drop } = dispatchUnsupportedDrop();
+        await Promise.resolve();
+        expect(dragover.defaultPrevented).toBe(false);
+        expect(drop.defaultPrevented).toBe(false);
+        expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
+        expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
     });
 });

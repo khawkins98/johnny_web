@@ -1,8 +1,37 @@
 /**
  * OVERRIDES index — the single, greppable record of the canonical / override boundary
  * for the DGDS scripting layer, plus WHY each override exists.
+ *
+ * Two sets of modules live under `scripting/`:
+ *
+ *  - The CANONICAL execution path (`CANONICAL_FILES`): the pure, deterministic engine
+ *    that runs the original 1991 bytecode. Given the same script and the same authored
+ *    values it produces the same ops in the same order — no wall clock, no host, no
+ *    diagnostics. These modules import ONLY each other.
+ *
+ *  - The OVERRIDE layer (`OVERRIDES`): everything that adapts that pure engine to a
+ *    real machine and a real browser — machine-timing correction, observability,
+ *    presentation enhancement, and the host session loop. The canonical core never
+ *    imports these; they reach it by injection or wrap it from the host side.
+ *
+ * This file is documentation-as-code: `overrides-index.test.ts` asserts every entry
+ * names a real module with a real reason, that canonical and override never overlap,
+ * and `canonical-boundary.test.ts` builds its import guard from `OVERRIDE_MODULES`
+ * here — so the boundary and its rationale are one source of truth that cannot drift.
+ * It is pure data and imports nothing; the engine does not load it at runtime.
  */
 
+/**
+ * `kind` — what an override adapts:
+ *   timing-correction  recovers the original cadence on machine time
+ *   diagnostics        observability; off in a normal run
+ *   enhancement        host presentation beyond the faithful raster
+ *   host-loop          the session loop that wires the core to a host
+ *
+ * `binding` — how it reaches the core WITHOUT the core importing it:
+ *   injected  handed to the runtime as a constructor dependency
+ *   host      imported by the host/session layer, which wraps the core
+ */
 export const OVERRIDE_KINDS = ['timing-correction', 'diagnostics', 'enhancement', 'host-loop'] as const;
 export const OVERRIDE_BINDINGS = ['injected', 'host'] as const;
 

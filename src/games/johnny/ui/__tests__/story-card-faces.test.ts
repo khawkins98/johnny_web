@@ -56,6 +56,7 @@ vi.mock('../preview-runtime.ts', async (importOriginal) => {
     };
 });
 
+import { createMemoryStorage, createPreferencesStore } from '../../state/preferences-store.ts';
 import {
     IMAGE_HEIGHT,
     IMAGE_WIDTH,
@@ -66,6 +67,8 @@ import {
     paintCardFace,
     type CardFaceImage,
 } from '../story-card-faces.ts';
+
+const testPreferences = () => createPreferencesStore({ storage: createMemoryStorage() });
 
 beforeEach(() => {
     resetPreviewRuntimeMocks();
@@ -97,7 +100,7 @@ describe('card face queue', () => {
         const picture = { width: 268, height: 220 };
         const resolveEntry = vi.fn();
         const store = fakeStore({ 'FISHING.ADS:1': picture });
-        const queue = createCardFaceQueue({ resolveEntry, store });
+        const queue = createCardFaceQueue({ resolveEntry, preferences: testPreferences(), store });
         const onReady = vi.fn();
         queue.request({ script: 'FISHING.ADS', tagId: 1 }, onReady);
         await vi.waitFor(() => expect(onReady).toHaveBeenCalledWith(picture));
@@ -113,7 +116,7 @@ describe('card face queue', () => {
     it('renders an uncached gag once and stores the result, even when asked twice', async () => {
         // jsdom has no 2D canvas, so the offscreen run yields "no usable frame" (null).
         const store = fakeStore();
-        const queue = createCardFaceQueue({ resolveEntry: () => null, store });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences(), store });
         const first = vi.fn();
         const second = vi.fn();
         queue.request({ script: 'BUILDING.ADS', tagId: 2 }, first);
@@ -126,7 +129,7 @@ describe('card face queue', () => {
 
     it('drops requests for cards that are no longer on screen', async () => {
         const store = fakeStore();
-        const queue = createCardFaceQueue({ resolveEntry: () => null, store });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences(), store });
         // Occupy the queue so the next request waits its turn.
         queue.request({ script: 'BUILDING.ADS', tagId: 1 }, () => {});
         const gone = vi.fn();
@@ -141,7 +144,11 @@ describe('card face queue', () => {
     });
 
     it('gives pauses no picture', () => {
-        const queue = createCardFaceQueue({ resolveEntry: () => null, store: fakeStore() });
+        const queue = createCardFaceQueue({
+            resolveEntry: () => null,
+            preferences: testPreferences(),
+            store: fakeStore(),
+        });
         const onReady = vi.fn();
         queue.request({ script: 'POSE', tagId: 1 }, onReady);
         expect(onReady).toHaveBeenCalledWith(null);
@@ -226,7 +233,7 @@ describe('card face queue prioritization, destruction, and default store', () =>
             }),
             put: vi.fn(async () => {}),
         };
-        const queue = createCardFaceQueue({ resolveEntry: () => null, store });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences(), store });
 
         queue.request({ script: 'A.ADS', tagId: 1 }, vi.fn());
         queue.request({ script: 'B.ADS', tagId: 2 }, vi.fn());
@@ -248,7 +255,7 @@ describe('card face queue prioritization, destruction, and default store', () =>
             get: vi.fn(async () => firstGate.promise),
             put: vi.fn(async () => {}),
         };
-        const queue = createCardFaceQueue({ resolveEntry: () => null, store });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences(), store });
         const onA = vi.fn();
         const onB = vi.fn();
 
@@ -266,7 +273,7 @@ describe('card face queue prioritization, destruction, and default store', () =>
     });
 
     it('degrades gracefully when default indexedDB is unavailable', async () => {
-        const queue = createCardFaceQueue({ resolveEntry: () => null });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences() });
         const onReady = vi.fn();
         queue.request({ script: 'FISHING.ADS', tagId: 9 }, onReady);
         await vi.waitFor(() => expect(onReady).toHaveBeenCalledWith(null));
@@ -334,7 +341,7 @@ describe('card face queue prioritization, destruction, and default store', () =>
         );
 
         // 1) Cache miss -> capture returns null -> stores 'none' sentinel.
-        const queue1 = createCardFaceQueue({ resolveEntry: () => null });
+        const queue1 = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences() });
         const missReady = vi.fn();
         queue1.request({ script: 'BUILDING.ADS', tagId: 4 }, missReady);
         await vi.waitFor(() => expect(missReady).toHaveBeenCalledWith(null));
@@ -344,7 +351,7 @@ describe('card face queue prioritization, destruction, and default store', () =>
 
         // 2) New queue reads 'none' sentinel -> resolves null without running resolveEntry.
         const resolveNone = vi.fn(() => null);
-        const queue2 = createCardFaceQueue({ resolveEntry: resolveNone });
+        const queue2 = createCardFaceQueue({ resolveEntry: resolveNone, preferences: testPreferences() });
         const noneReady = vi.fn();
         queue2.request({ script: 'BUILDING.ADS', tagId: 4 }, noneReady);
         await vi.waitFor(() => expect(noneReady).toHaveBeenCalledWith(null));
@@ -481,7 +488,7 @@ describe('captureGagFrame via createCardFaceQueue', () => {
         });
 
         const store = fakeStore();
-        const queue = createCardFaceQueue({ resolveEntry: () => ({}), store });
+        const queue = createCardFaceQueue({ resolveEntry: () => ({}), preferences: testPreferences(), store });
         const onReady = vi.fn();
         queue.request({ script: 'FISHING.ADS', tagId: 11 }, onReady);
 
@@ -518,7 +525,7 @@ describe('captureGagFrame via createCardFaceQueue', () => {
         });
 
         const store = fakeStore();
-        const queue = createCardFaceQueue({ resolveEntry: () => ({}), store });
+        const queue = createCardFaceQueue({ resolveEntry: () => ({}), preferences: testPreferences(), store });
         const onReady = vi.fn();
         queue.request({ script: 'FISHING.ADS', tagId: 12 }, onReady);
 
@@ -601,7 +608,7 @@ describe('captureGagFrame via createCardFaceQueue', () => {
             vi.fn(async () => ({ width: IMAGE_WIDTH, height: IMAGE_HEIGHT, close: closeBitmap })),
         );
 
-        const queue = createCardFaceQueue({ resolveEntry: () => null });
+        const queue = createCardFaceQueue({ resolveEntry: () => null, preferences: testPreferences() });
         const onReady = vi.fn();
         queue.request({ script: 'FISHING.ADS', tagId: 1 }, onReady);
         await vi.waitFor(() => expect(onReady).toHaveBeenCalledOnce());

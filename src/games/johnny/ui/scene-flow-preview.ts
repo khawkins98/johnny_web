@@ -2,6 +2,7 @@ import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
 import { __DEBUG__ } from '../../../dgds/hosts/browser-process.ts';
 import type { DgdsRuntimeState, DgdsTitleState, PreviewRouteStep } from '../../../dgds/scripting/runtime.ts';
 import { createJohnnyPreviewRuntime, createPreviewCanvas, type PreviewTitleStateProvider } from './preview-runtime.ts';
+import type { PreferencesStore } from '../state/preferences-store.ts';
 import { bandForPhase } from '../story-steps.ts';
 
 // Reuse the live island only when the preview represents the same day and band.
@@ -41,6 +42,7 @@ export function mountSceneFlowPreview({
     host,
     resolveEntry,
     sequenceTools,
+    preferences,
     script,
     gagTag,
     slot,
@@ -53,6 +55,7 @@ export function mountSceneFlowPreview({
     host: HTMLElement;
     resolveEntry: (name: string) => unknown;
     sequenceTools?: PreviewTitleStateProvider | null;
+    preferences: PreferencesStore;
     script: string;
     gagTag: number;
     slot: number;
@@ -83,6 +86,7 @@ export function mountSceneFlowPreview({
             backgroundContext: mainContext!,
             foregroundContext: foregroundContext!,
             previewRoute: { slot, tag, route },
+            preferences,
         }));
     } catch (error) {
         background.remove();

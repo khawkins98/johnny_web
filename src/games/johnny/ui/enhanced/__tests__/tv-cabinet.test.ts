@@ -243,7 +243,8 @@ describe('tv-cabinet', () => {
 
     it('handles playback keyboard shortcuts (Space, Arrows) with isTyping and activeDialog guards', () => {
         const uiState = createJohnnyUIState();
-        const ui = setupEnhancedUI({ uiState });
+        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+        const ui = setupEnhancedUI({ uiState, preferences });
         const stepScene = vi.mocked(__DEBUG__.stepScene);
         const setPlaybackRate = vi.mocked(__DEBUG__.setPlaybackRate);
         stepScene.mockClear();

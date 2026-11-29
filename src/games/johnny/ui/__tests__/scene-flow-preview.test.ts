@@ -19,6 +19,9 @@ vi.mock('../preview-runtime.ts', () => ({
 }));
 
 import { mountSceneFlowPreview, sceneFlowPreviewTitleState } from '../scene-flow-preview.ts';
+import { createMemoryStorage, createPreferencesStore } from '../../state/preferences-store.ts';
+
+const testPreferences = () => createPreferencesStore({ storage: createMemoryStorage() });
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -149,6 +152,7 @@ describe('mountSceneFlowPreview', () => {
             host: dom.host,
             resolveEntry: () => ({}),
             sequenceTools: { preview: () => ({ titleState }) },
+            preferences: testPreferences(),
             script: 'FISHING.ADS',
             gagTag: 2,
             slot: 1,
@@ -201,6 +205,7 @@ describe('mountSceneFlowPreview', () => {
         const handle = mountSceneFlowPreview({
             host: dom.host,
             resolveEntry: () => ({}),
+            preferences: testPreferences(),
             script: 'BUILDING.ADS',
             gagTag: 5,
             slot: 2,
@@ -248,6 +253,7 @@ describe('mountSceneFlowPreview', () => {
         mountSceneFlowPreview({
             host: dom.host,
             resolveEntry: () => ({}),
+            preferences: testPreferences(),
             script: 'MARY.ADS',
             gagTag: 3,
             slot: 1,
@@ -286,6 +292,7 @@ describe('mountSceneFlowPreview', () => {
         mountSceneFlowPreview({
             host: dom.host,
             resolveEntry: () => ({}),
+            preferences: testPreferences(),
             script: 'SUZY.ADS',
             gagTag: 1,
             slot: 1,

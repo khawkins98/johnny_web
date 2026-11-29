@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import type { PathLike, Stats } from 'node:fs';
 import path from 'node:path';
 
@@ -87,6 +87,13 @@ export const writeFilesAtomically = (
         }
         throw error;
     }
+    if (ops.openSync === defaultFsOps.openSync) {
+        try {
+            writeSync(lockFd, `pid=${process.pid}\ncreatedAt=${new Date().toISOString()}\n`);
+        } catch {
+            // Best-effort lockfile metadata for stale-lock diagnostics
+        }
+    }
     try {
         ops.closeSync(lockFd);
     } catch {
@@ -152,19 +159,22 @@ export const writeFilesAtomically = (
                 entry.published = true;
             }
         } catch (error) {
+            const rollbackErrors: string[] = [];
             for (let i = staged.length - 1; i >= 0; i -= 1) {
                 const entry = staged[i]!;
                 if (entry.backedUp) {
                     try {
                         ops.renameSync(entry.backupPath, entry.targetPath);
-                    } catch {
-                        // Best-effort rollback of prior targets
+                    } catch (rollbackError) {
+                        const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+                        rollbackErrors.push(`restore ${entry.targetPath} from ${entry.backupPath}: ${detail}`);
                     }
                 } else if (entry.published) {
                     try {
                         ops.rmSync(entry.targetPath, { force: true });
-                    } catch {
-                        // Best-effort removal of newly published files
+                    } catch (rollbackError) {
+                        const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+                        rollbackErrors.push(`remove newly published ${entry.targetPath}: ${detail}`);
                     }
                 }
             }
@@ -175,6 +185,12 @@ export const writeFilesAtomically = (
                 } catch {
                     // Best-effort cleanup of temp staging files
                 }
+            }
+            if (rollbackErrors.length > 0) {
+                const primaryMessage = error instanceof Error ? error.message : String(error);
+                throw new Error(`${primaryMessage}; rollback incomplete (${rollbackErrors.join('; ')})`, {
+                    cause: error,
+                });
             }
             throw error;
         }

@@ -177,7 +177,7 @@ src/
 ├── vite-env.d.ts                             # Vite client types + __BOTTLE_VERSION__ / __BOTTLE_BUILD__
 ├── dgds/
 │   ├── archive/
-│   │   └── tscomp.ts                         # Pure shared ZIP (fflate), FAT12 cluster-chain, TSComp (node-pkware/simple), SHA-256
+│   │   └── tscomp.ts                         # Pure shared ZIP (streaming fflate), FAT12 cluster-chain, TSComp (`compression/pkware.ts`), SHA-256
 │   ├── compression/                          # lzw.ts, rle.ts, compression.ts (pure)
 │   ├── resources/                            # ads.ts, bmp.ts, pal.ts, scr.ts, ttm.ts (pure)
 │   ├── data/                                 # scripting.ts (pure opcode metadata)
@@ -327,10 +327,10 @@ Enforced statically via ESLint `import-x/no-restricted-paths` + `no-restricted-g
    - Replace the 55-field untyped `runtime.state` bag with strict interfaces (`DgdsRuntimeState`, `DgdsSceneNode`, `TtmEnvironment`), removing unused `save`/`saveIndex`, and extracting `childScenePreview` behind an explicit `PreviewRouteStepper` hook rather than branching inside `#runAdsController`.
    - `canvas-graphics.ts` caches rendered sprite canvases in a `WeakMap<SpriteImage, HTMLCanvasElement | null>` rather than mutating `image._canvas`, while continuing to use only `document.createElement('canvas')` / `createImageData` / `putImageData` so `tools/faithfulness-oracle/pixel-oracle/soft-canvas.mjs` remains 100% compatible.
 6. **Shared Archive Unpacker (`src/dgds/archive/tscomp.ts`):**
-   - Pure JS/WebCrypto unpacker using `fflate.unzipSync`, full FAT12 cluster-chain traversal (upgrading `bottle/extractor.mjs`'s contiguous-cluster assumption), `node-pkware/simple` `explode` (verified pure ESM on Node 24), and `crypto.subtle.digest('SHA-256', ...)`.
+   - Pure JS/WebCrypto unpacker using streaming `fflate.Unzip` (with `fflate.unzipSync` header pre-check), bounded FAT12 cluster-chain traversal (upgrading `bottle/extractor.mjs`'s contiguous-cluster assumption), pure TypeScript PKWARE DCL `explodePkware` (`src/dgds/compression/pkware.ts`), and `crypto.subtle.digest('SHA-256', ...)`.
    - Defines and accepts its own plain structural archive spec interface (`TscompArchiveSpec`: expected ZIP SHA-256, required entry names, `strictHash: boolean`) — **never** importing `GamePackage` from `bottle/game-package.ts` (preserving `dgds` Core → `bottle: NO`).
    - Supports both hash policies: `strictHash: true` throws/hard-exits on ZIP SHA-256 mismatch in `src/extract.ts` (CLI), whereas `strictHash: false` warns and continues in `src/bottle/extractor.ts` (browser import).
-   - Slices pooled Node `Buffer`s safely (`buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)`) before passing slices to WebCrypto / `fflate` / `node-pkware/simple`.
+   - Copies/slices pooled Node `Buffer`s safely (`toArrayBuffer`) before passing buffers to WebCrypto / `fflate` / `explodePkware`.
 
 ### 4.5 Preserved External & Tool Contracts Checklist
 

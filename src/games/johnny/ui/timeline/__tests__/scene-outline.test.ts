@@ -12,6 +12,7 @@ vi.mock('../../scene-flow-preview.ts', () => ({
 }));
 
 import { extractSceneFlow } from '../../../../../dgds/scripting/scene-flow.ts';
+import { createMemoryStorage, createPreferencesStore } from '../../../state/preferences-store.ts';
 import {
     appendNames,
     createSceneOutline,
@@ -149,9 +150,12 @@ describe('scene-outline', () => {
         expect(merged[0]!.adds.map((a) => a.name)).toEqual(['reels in a boot', 'reels in a fish']);
     });
 
+    const testPreferences = () => createPreferencesStore({ storage: createMemoryStorage() });
+
     it('renders POSE, missing resource, missing scene, and empty-steps fallback notes', () => {
         const outline = createSceneOutline({
             resolveEntry,
+            preferences: testPreferences(),
             isPanelOpen: () => true,
         });
         const detail = document.createElement('section');
@@ -194,6 +198,7 @@ describe('scene-outline', () => {
                 status: () => ({ storyDay: 4 }),
                 preview: vi.fn(),
             },
+            preferences: testPreferences(),
             isPanelOpen: () => true,
             onAfterPlayChild,
         });
@@ -287,6 +292,7 @@ describe('scene-outline', () => {
         let open = true;
         const outline = createSceneOutline({
             resolveEntry,
+            preferences: testPreferences(),
             isPanelOpen: () => open,
         });
         const detail = document.createElement('section');
@@ -367,6 +373,7 @@ describe('scene-outline', () => {
                 startRun: vi.fn(),
                 status: () => ({ storyDay: 4 }),
             },
+            preferences: testPreferences(),
             isPanelOpen: () => true,
         });
         const detail = document.createElement('section');
@@ -406,6 +413,7 @@ describe('scene-outline', () => {
     it('returns missing without mutating detail or linksHost when renderDetail() is called after destroy()', () => {
         const outline = createSceneOutline({
             resolveEntry,
+            preferences: testPreferences(),
             isPanelOpen: () => true,
         });
         const detail = document.createElement('section');

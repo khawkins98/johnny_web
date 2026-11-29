@@ -1,8 +1,9 @@
-import type {
-    StorySequenceApi,
-    StorySequenceRunRequest,
-    StorySequenceSelection,
-    StorySequenceStatus,
+import {
+    readTitleStoryDay,
+    type StorySequenceApi,
+    type StorySequenceRunRequest,
+    type StorySequenceSelection,
+    type StorySequenceStatus,
 } from './game-package.ts';
 
 export interface DebugRunAttempt {
@@ -58,13 +59,7 @@ export const createDebugRunCoordinator = ({
         const tagId = activeSelection.tagId ?? 0;
         const titleState = activeSelection.titleState;
         const hasBand = Boolean(titleState && typeof titleState === 'object' && 'band' in titleState);
-        const titleStoryDay =
-            titleState &&
-            typeof titleState === 'object' &&
-            'storyDay' in titleState &&
-            typeof titleState.storyDay === 'number'
-                ? titleState.storyDay
-                : undefined;
+        const titleStoryDay = readTitleStoryDay(titleState);
 
         return Object.freeze({
             ...(titleState && typeof titleState === 'object' ? titleState : {}),

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
+import { createUrlSyncService } from '../../state/url-sync.ts';
 import { saverLinkFor, setupSaverMode, POINTER_IDLE_MS } from '../saver-mode.ts';
 
 const visit = (address: string) => window.history.replaceState(null, '', address);
@@ -52,7 +53,7 @@ describe('saver mode', () => {
     it('does nothing on an ordinary visit, even in Full view', async () => {
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         expect(saver.armed).toBe(false);
         uiState.setFullView(true);
         await settle();
@@ -65,7 +66,7 @@ describe('saver mode', () => {
         visit('/?saver');
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         expect(saver.armed).toBe(true);
         await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS * 2);
         expect(document.body.classList.contains('jc-saver')).toBe(false);
@@ -78,7 +79,7 @@ describe('saver mode', () => {
         visit('/?saver');
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         uiState.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
@@ -97,7 +98,7 @@ describe('saver mode', () => {
         visit('/?saver');
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         uiState.setFullView(true);
         await settle();
         expect(lock.request).toHaveBeenCalledTimes(1);
@@ -112,7 +113,7 @@ describe('saver mode', () => {
         visit('/?faithfulRng=on&saver#stage=FISHING.ADS:3');
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         uiState.setFullView(true);
         await settle();
         await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
@@ -138,7 +139,7 @@ describe('saver mode', () => {
     it('runs without a wake lock where the browser has none or refuses it', async () => {
         visit('/?saver');
         const uiState1 = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState: uiState1 });
+        const saver = setupSaverMode({ uiState: uiState1, urlSync: createUrlSyncService() });
         uiState1.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
@@ -155,7 +156,7 @@ describe('saver mode', () => {
         });
         visit('/?saver');
         const uiState2 = createJohnnyUIState();
-        const refused = setupSaverMode({ uiState: uiState2 });
+        const refused = setupSaverMode({ uiState: uiState2, urlSync: createUrlSyncService() });
         uiState2.setFullView(true);
         await settle();
         expect(document.body.classList.contains('jc-saver')).toBe(true);
@@ -178,7 +179,7 @@ describe('saver mode', () => {
             },
         });
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         uiState.setFullView(true);
         await settle();
         uiState.setFullView(false);
@@ -193,7 +194,7 @@ describe('saver mode', () => {
         visit('/?saver');
         const lock = wakeLock();
         const uiState = createJohnnyUIState();
-        const saver = setupSaverMode({ uiState });
+        const saver = setupSaverMode({ uiState, urlSync: createUrlSyncService() });
         uiState.setFullView(true);
         await settle();
         saver.destroy();

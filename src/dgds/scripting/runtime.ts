@@ -268,6 +268,10 @@ const createStoredSurface = (surfaceFactory: SurfaceFactory): SavedBackgroundSlo
 });
 
 export class DgdsRuntime {
+    // The ADS tag table (ads-walker.ts): one record per tag with the binary's
+    // flag word and WHILE resume point. `#adsProgramScene` is the currentScene
+    // index the table was last (re)armed for; a change (a jump, or a free-run
+    // advance to the next tag) re-arms it with that tag fresh.
     #adsProgram: AdsProgram | null = null;
     #adsProgramScene = -1;
     state: DgdsRuntimeState;
@@ -294,6 +298,8 @@ export class DgdsRuntime {
             currentScene: 0,
             scenesRes: [],
             scenes: [],
+            // The binary's per-node "ever ADDed" counter (+0x2d), as the set of
+            // (slot:tag) keys ADDed since the gag started; IF_NOT_PLAYED reads it.
             adsAdded: new Set(),
             adsTagEnded: false,
             bkgScreen: null,
@@ -318,6 +324,8 @@ export class DgdsRuntime {
             holdDelay: 0,
             holdRedraw: false,
             frameReady: false,
+            // Present count and the original 16 ms game clock as read at the
+            // latest present (see timingCompatibility.gameClockAtPresent).
             presentIndex: 0,
             gameClockTicks: 0,
             frameBoundary: null,
@@ -331,6 +339,9 @@ export class DgdsRuntime {
             played: false,
             runs: 0,
             lastCommand: false,
+            // Diagnostic record of every (slot:tag) a gag ran (filled when the
+            // display list is cleared or a node is stopped). No ADS condition
+            // reads it: the binary has no latched "played" state.
             playedHistory: new Set(),
             frameDelta: 0,
             trace: initialState.trace ?? null,
@@ -452,6 +463,12 @@ export class DgdsRuntime {
         );
         this.state.presentAccumulatorMs = cadence.accumulatorMs;
         this.state.isPresentTick = cadence.isPresent;
+        // Two-clock timing (faithful to the original): the fine tick above counts
+        // down delays/time-limits every call, but animation frames only ADVANCE on
+        // the effective ~55 ms WM_TIMER present (the #runTtmController gate). The
+        // HOST clock recovery of that cadence lives in the injected timing hook; the
+        // canonical runtime only consumes the result. state.wmTimerMs overrides the
+        // period (logical unit tests run per fine tick).
         if (cadence.isPresent) {
             this.state.presentIndex++;
             this.state.gameClockTicks = this.state.timingCompatibility.gameClockAtPresent(
@@ -470,6 +487,11 @@ export class DgdsRuntime {
 
     #runAdsController(): boolean {
         const state = this.state;
+        // Explorer preview: replay the chosen route's earlier TTM children to
+        // populate their shared image/palette environment, then play the chosen
+        // child. Later children often draw from resources loaded by the first
+        // child (for example, MJJOG's left-foot press uses the load-jog image).
+        // This remains separate from the faithful normal-playback path.
         if (state.previewRouteStepper) {
             return state.previewRouteStepper({
                 state,
@@ -477,6 +499,9 @@ export class DgdsRuntime {
                     Boolean(addSceneNode(state, slot, tag, runCount, proportion)),
                 runTtmController: () => this.#runTtmController(),
                 isSceneFinished: (slot, tag) => isTtmFinished(findSceneNode(state, slot, tag)),
+                // The selected child has just emitted its one-tick completion
+                // pulse. Let the normal ADS walker consume that pulse on the
+                // next tick, so its authored successor branch runs from here.
                 clearStepper: () => {
                     state.previewRouteStepper = null;
                 },
@@ -486,6 +511,8 @@ export class DgdsRuntime {
         const scene = data.scenes[state.currentScene];
 
         if (scene === undefined) {
+            // currentScene walked off the end (a free-run advance past the last
+            // tag, or an empty program). Complete once its final children drain.
             if (state.scenes.length === 0) {
                 debugLog('ADS cycle complete');
                 return true;
@@ -494,21 +521,37 @@ export class DgdsRuntime {
             return false;
         }
 
+        // Arm the tag table the first tick we enter a tag: every tag idle, the
+        // selected one fresh (FUN_1048_0805 with state 3). Its flag becomes 1 as
+        // the walk loop reaches it.
         if (this.#adsProgramScene !== state.currentScene && this.#adsProgram) {
             this.#adsProgramScene = state.currentScene;
             resetAdsProgram(this.#adsProgram, state.currentScene);
         }
 
+        // FUN_1048_1acb: walk every active tag from its top (or its armed WHILE)
+        // every tick, BEFORE the node pass below. ADD/STOP take effect at once, so
+        // a thread added here runs its first frame in this same tick.
         if (this.#adsProgram) {
             stepAdsProgram(state, this.#adsProgram);
         }
 
+        // The binary checks completion after the node pass. A zero-delay ADD in
+        // the exit body can therefore finish before this tick's decision.
         this.#runTtmController();
 
+        // Non-Johnny hosts: the cosmetic alpha fade an F010 starts advances while
+        // the live threads drain (the browser presenter draws it).
         if (!state.hostManagedTransitions && state.fadingOut && state.fadeOpacity < 1) {
             state.fadeOpacity = Math.min(1, state.fadeOpacity + state.frameDelta / 400);
         }
 
+        // Completion (FUN_1048_0766, called by the story driver after each tick):
+        // the gag's tag must have ENDED (its F010 ran: flag neither 1 nor 4) AND
+        // no live TTM thread may remain. A live thread (incl. a self-rearming
+        // ambient) blocks completion inherently by staying in the list -- no
+        // KEEP_GOING/unbounded-loop exclusion. An active tag with idle nodes is
+        // NOT complete: it keeps being walked until its F010.
         const tagEnded = isAdsTagEnded(this.#adsProgram?.tags[state.currentScene]);
         state.adsTagEnded = tagEnded;
         const blockers = state.scenes.filter((s) => !isTtmFinished(s));
@@ -517,6 +560,9 @@ export class DgdsRuntime {
             blockers.length === 0 &&
             Boolean(state.singleAdsScene || state.hostManagedTransitions || state.fadeOpacity >= 1);
 
+        // INERT observability hook (no behavior change): emit the completion
+        // decision -- the live-thread set + the verdict -- for the differential
+        // faithfulness oracle. No-op unless a trace sink is attached.
         traceEvent(state, 'ads-completion-decision', {
             currentScene: state.currentScene,
             adsSceneEnd: state.adsSceneEnd,
@@ -540,12 +586,18 @@ export class DgdsRuntime {
 
         if (willComplete) {
             if (state.singleAdsScene) {
+                // Host-selected single gag: report completion; the host picks the
+                // next gag. Advance currentScene to adsSceneEnd (one past the
+                // selected tag) so describe()/getPresentation report the same
+                // position the old linear driver left on completion.
                 clearAdsSceneBatch(state);
                 if (state.adsSceneEnd != null) state.currentScene = state.adsSceneEnd;
                 state.continue = true;
                 debugLog(`ADS selected scene complete in "${data?.name ?? '?'}"`);
                 return true;
             }
+            // Free-run: this gag drained -> advance to the next tag with fresh
+            // slots (the debug/preview cycle the browser scene-stepper drives).
             clearAdsSceneBatch(state);
             state.currentScene++;
             state.adsTagEnded = false;
@@ -572,15 +624,23 @@ export class DgdsRuntime {
             return false;
         }
 
+        // Children still live: hold interpretation this tick so the TTM
+        // controller advances/composes them (compose = !state.continue).
         state.continue = false;
         return false;
     }
 
     #runTtmController() {
         const rootState = this.state;
+        // Draw order == z-order. Tick scenes in the MUTABLE TTM paint order so
+        // MOVE_SEQUENCE_TO_BACK re-layers correctly: later-painted scenes draw
+        // over earlier ones on the shared raster.
         const ordered = [...rootState.scenes].sort(
             (a, b) => sequencePaintIndex(rootState, a) - sequencePaintIndex(rootState, b),
         );
+        // The node pass (FUN_1048_1acb dc:14988): a node left in state 4 by the
+        // previous pass goes back to 0 here, AFTER this tick's ADS walk has read it.
+        // So IF_PLAYED sees each completion for exactly one tick.
         for (const scene of ordered) scene.playedPulse = false;
         ordered.forEach((scene) => {
             if (!isTtmFinished(scene) && scene.timeLimitTicks !== null && Number.isFinite(scene.timeLimitTicks)) {
@@ -589,13 +649,19 @@ export class DgdsRuntime {
                     scene.state.played = true;
                     scene.state.frameDeadline = null;
                     scene.runState = TtmRunState.FINISHED;
-                    scene.playedPulse = true;
+                    scene.playedPulse = true; // timer expiry -> state 4 (dc:15062)
                     sceneLog(scene.state, 'TIME_LIMIT', sceneLabel(rootState.scenesRes, scene.sceneIdx, scene.tagId));
                     return;
                 }
             }
             const isEnvironmentOwner = scene.environment?.owner === scene;
             if (!canRunTtmScene(scene)) return;
+            // A held frame (FUN_1048_196e): its deadline is on the original 16 ms game
+            // clock, which is only read at a present, so the hold elapses at the first
+            // present whose clock has reached the deadline. A frame that changed the
+            // thread's delay is drawn once more at that present (holdRedraw) because
+            // the binary anchors its deadline at the frame's own present and only
+            // advances the thread AFTER drawing the frame whose hold elapsed.
             if (scene.state.frameDeadline !== null) {
                 const elapsed =
                     Boolean(rootState.isPresentTick) && rootState.gameClockTicks >= scene.state.frameDeadline;
@@ -609,12 +675,29 @@ export class DgdsRuntime {
                 scene.state.frameReady = true;
             }
 
+            // Frame advancement is gated to the effective ~55 ms WM_TIMER present: we
+            // only ADVANCE (run the script to emit the next frame) on a present tick;
+            // otherwise hold the current frame untouched -- its recorded execution
+            // state, runState, and frameOps carry over, so ADS sequencing reads a
+            // stable scene and composeTtmFrame keeps drawing the held frame.
+            //
+            // EXCEPTION: a just-added scene draws its FIRST frame on the tick it is
+            // armed, matching the original's arm->draw order within one tick. Without
+            // this, a scene added on a non-present fine tick would stay blank until the
+            // next present tick, so a hand-off shows a background-only frame while the
+            // successor waits to draw (the 2-tick blip). The first frame is a one-time
+            // bootstrap; every later advance is present-gated as normal.
             if (!rootState.isPresentTick && scene.needsFirstFrame !== true) return;
 
             if (!isTtmFinished(scene)) {
                 scene.needsFirstFrame = false;
                 scene.runState = TtmRunState.RUNNING;
                 scene.execution = runScript(scene.state, scene.state.script || scene.script);
+                // A PURGE frame with zero delay has no hold, so the sequence ends in the
+                // same tick (FUN_1048_196e passes at once with delay 0, and FUN_1048_1acb
+                // sets runstate 4 before the next tick). This is why the original
+                // never shows zero-delay loaders such as JOHNNY:6's 3:9 or ACTIVITY:11's
+                // 5:20/5:42 as live threads.
                 if (scene.execution.frameBoundary?.delayTicks === 0 && scene.state.endOfSequence) {
                     scene.execution = runScript(scene.state, scene.state.script || scene.script);
                 }
@@ -623,6 +706,13 @@ export class DgdsRuntime {
                         sceneIdx: scene.sceneIdx,
                         tagId: scene.tagId,
                     });
+                    // The deadline is `now + delay` on the game clock as read at this
+                    // present (a first frame drawn between presents uses the latest
+                    // present's reading). A SET_DELAY that changed the thread's delay
+                    // (FUN_1048_1acb compares it with the stored +0x29) anchors the
+                    // deadline here, so the frame is also drawn at the present its hold
+                    // elapses; an unchanged delay was anchored at the previous frame's
+                    // passing present, which is this one. Delay 0 passes at once.
                     const delayChanged = mapped.holdTicks !== scene.state.holdDelay;
                     scene.state.holdDelay = mapped.holdTicks;
                     scene.state.frameDeadline = rootState.gameClockTicks + mapped.holdTicks;
@@ -647,6 +737,8 @@ export class DgdsRuntime {
                     if (scene.retries > 0 || repeatsUntilTimeLimit || repeatsUntilStopped) {
                         if (scene.retries > 0) scene.retries--;
                         scene.state.played = false;
+                        // The thread keeps its stored delay (+0x29) across a retry, so
+                        // the restarted body's SET_DELAY is not a change.
                         scene.state.reentry = scene.targetStart || 0;
                         scene.state.delay = 0;
                         scene.state.frameDeadline = null;
@@ -663,12 +755,19 @@ export class DgdsRuntime {
                         scene.runState = TtmRunState.RUNNING;
                     } else {
                         scene.runState = TtmRunState.FINISHED;
-                        scene.playedPulse = true;
+                        scene.playedPulse = true; // TTM end -> state 4 (dc:15009)
                     }
                 }
             }
         });
 
+        // Age finished scenes for composeTtmFrame. `agedOut` is a three-state flag:
+        // `undefined` while running; `false` on the FIRST tick a scene is finished
+        // (composeTtmFrame draws its final frame once more, so it stays visible while
+        // its successor first paints); `true` on every later tick (dropped). Runs
+        // every compose tick, so a finished scene that is never explicitly stopped
+        // still ages out after one tick and can never freeze on the raster. A revived
+        // (retried) scene is reset to `undefined`.
         for (const scene of rootState.scenes) {
             if (!isTtmFinished(scene)) {
                 scene.agedOut = undefined;
@@ -683,6 +782,8 @@ export class DgdsRuntime {
     #runScripts() {
         const state = this.state;
         if (state.type === 'ADS') {
+            // Draw -> present -> restore: last tick's draws are erased back to the
+            // plate before this tick's ADS walk and node pass draw anything.
             restoreWorldRaster(state);
             const completed = this.#runAdsController();
             const data = state.data as LoadedAdsResource;
@@ -694,6 +795,9 @@ export class DgdsRuntime {
             return {
                 completed,
                 presentation: Object.freeze({
+                    // ADS controller-only ticks do not replace the retained
+                    // framebuffer. Clearing here exposes the background until
+                    // the next TTM frame and causes visible actor flashes.
                     clearForeground: false,
                     backgroundOnly: false,
                     compose,
@@ -721,10 +825,22 @@ export class DgdsRuntime {
 
         traceEvent(state, 'runtime-control', { action: 'jump-to-scene', tagId });
         state.currentScene = sceneIndex;
+        // Re-arm the tag table for the jumped-to tag (flags + WHILE resume reset),
+        // even when re-jumping to the same tag index.
         this.#adsProgramScene = -1;
+        // Default to the browser's single-gag completion path (adsSceneEnd set, so
+        // completion runs through the concluding-children hold + `blockers` check),
+        // NOT the legacy free-run where the linear PC drives to script END. Tests and
+        // probes MUST see the same completion model the browser uses -- the divergence
+        // between the two was the source of a long mis-diagnosis. Interactive debug
+        // scene-stepping opts out (`single: false`) to keep its free-run preview.
         state.singleAdsScene = single;
         state.adsSceneEnd = single ? sceneIndex + 1 : null;
         state.playedHistory.clear();
+        // Prune stored backgrounds on the OLD environment map before discarding it,
+        // so a persistent background does not survive the jump onto the raster.
+        // (resetAdsDisplayList also drops the scene list and the ADDed-node
+        // record -- shared with clearAdsSceneBatch.)
         resetAdsDisplayList(state);
         state.ttmEnvironments = new Map();
         state.continue = true;
@@ -752,6 +868,8 @@ export class DgdsRuntime {
         const nextIndex = Math.max(0, Math.min(scenes.length - 1, currentIndex + Math.sign(direction)));
         const nextTag = scenes[nextIndex]?.tagId.id;
         if (nextTag !== undefined) {
+            // Debug preview keeps the legacy free-run flow (no single-gag hold), so
+            // stepping repeatedly through scenes behaves as before.
             this.jumpToScene(nextTag, { single: false });
         }
     }
@@ -760,6 +878,9 @@ export class DgdsRuntime {
         const state = this.state;
         if (state.type !== 'ADS') return;
         state.isNightMode = isNight;
+        // A Johnny host selection owns day/night in titleState. Keep that
+        // presentation contract in sync with the legacy runtime control so
+        // drawBackground does not immediately override the selected ocean.
         if (state.titleState) state.titleState = Object.freeze({ ...state.titleState, night: isNight });
         const oceanIdx = selectOceanIndex(state, isNight);
         if (oceanIdx < 0) return;

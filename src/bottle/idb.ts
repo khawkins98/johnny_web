@@ -107,15 +107,31 @@ const deleteDatabase = (dbName: string): Promise<void> =>
 const openDatabase = (dbName: string): Promise<IDBDatabase> =>
     new Promise<IDBDatabase>((resolve, reject) => {
         const req = indexedDB.open(dbName, 1);
+        let settled = false;
         req.onupgradeneeded = (e) => {
             const db = (e.target as IDBOpenDBRequest).result;
             if (!db.objectStoreNames.contains('files')) {
                 db.createObjectStore('files');
             }
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-        req.onblocked = () => reject(new Error('IndexedDB open blocked by another connection'));
+        req.onsuccess = () => {
+            if (settled) {
+                req.result?.close?.();
+                return;
+            }
+            settled = true;
+            resolve(req.result);
+        };
+        req.onerror = () => {
+            if (settled) return;
+            settled = true;
+            reject(req.error);
+        };
+        req.onblocked = () => {
+            if (settled) return;
+            settled = true;
+            reject(new Error('IndexedDB open blocked by another connection'));
+        };
     });
 
 const trackDatabaseLifecycle = (dbName: string, entry: Promise<IDBDatabase>): Promise<IDBDatabase> => {

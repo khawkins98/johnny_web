@@ -4,6 +4,12 @@
  * BMP files contain one or more indexed-color images packed as 4-bit nibbles (2 pixels per byte).
  * The INF block lists per-image widths then heights. The BIN block contains the compressed pixel
  * data for all images concatenated.
+ *
+ * PERF: Each pixel is stored as a plain JS object `{index, a, r, g, b}` for parity with
+ * existing consumers and goldens.
+ *
+ * NOTE: 4-bit pixel unpacking lives in `pixel-unpack.ts`: even pixelIndex reads the high
+ * nibble (`>> 4`); odd reads the low nibble (`& 0x0f`).
  */
 import { getString } from '../utils/string.ts';
 import { decompress } from '../compression.ts';
@@ -34,6 +40,7 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
     if (type !== 'BMP') {
         throw new Error(`Invalid Type ${type}: expecting header type BMP`);
     }
+    // info does not seem to be used - also has weird values
     const width = entry.data.getUint16(offset + 4, true);
     const height = entry.data.getUint16(offset + 6, true);
     offset += 8;
@@ -45,12 +52,14 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
     const numImages = entry.data.getUint16(offset + 8, true);
     offset += 10;
 
+    // get width value for all images
     const images: SpriteImage[] = [];
     for (let i = 0; i < numImages; i += 1) {
         const w = entry.data.getUint16(offset, true);
         offset += 2;
         images.push({ width: w, height: 0, pixels: [], buffer: [] });
     }
+    // get height value for all images
     let totalPixels = 0;
     for (let i = 0; i < numImages; i += 1) {
         const h = entry.data.getUint16(offset, true);

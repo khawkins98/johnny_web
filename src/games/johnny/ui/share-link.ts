@@ -12,7 +12,7 @@
  */
 import { formatDebugStageHash, parseDebugStageHash, type DebugStageLink } from '../../../bottle/debug-stage-link.ts';
 import { johnnyCastaway } from '../manifest.ts';
-import { createUrlSyncService, type UrlSyncService } from '../state/url-sync.ts';
+import type { UrlSyncService } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
 
 export interface ShareLinkStatus {
@@ -48,13 +48,11 @@ export const shareHashFor = (status: ShareLinkStatus | null | undefined): string
 /** Keep the URL hash synchronized with the running gag and follow pasted stage hashes. */
 export function setupShareLink({
     sequenceTools = null,
-    win = window,
-    urlSync = createUrlSyncService({ win }),
+    urlSync,
 }: {
     sequenceTools?: ShareLinkSequenceTools | null;
-    win?: Window;
-    urlSync?: UrlSyncService;
-} = {}): { destroy: () => void } {
+    urlSync: UrlSyncService;
+}): { destroy: () => void } {
     const unsubscribe = sequenceTools?.subscribeStatus?.((status) => {
         const hash = shareHashFor(status);
         if (hash) urlSync.setStageHash(hash);

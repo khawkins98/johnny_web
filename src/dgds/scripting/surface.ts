@@ -1,5 +1,10 @@
 /**
  * Deterministic DGDS retained-surface model.
+ *
+ * The faithful runtime owns RGBA pixels, clipping, GET/PUT overwrite semantics,
+ * and layer composition. Browser hosts only copy the completed pixel buffer to
+ * their presentation target. Tests may use the recording adapter when they
+ * need to inspect operation routing rather than raster output.
  */
 import type { PaletteColor } from '../palette.ts';
 import type { SpriteImage } from '../resources/bmp.ts';
@@ -112,6 +117,9 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
     const extent = fullSurface(width, height);
     let occupiedBounds: Rect | null = null;
     let revision = 0;
+    // Every rect changed since the last takeDrawnRects(): the areas the per-tick
+    // restore has to put back to the plate (the binary's per-draw restore rects).
+    // Past MAX_DRAWN_RECTS they collapse into their union.
     let drawnRects: Rect[] = [];
 
     const markDrawn = (rect: Rect | null | undefined) => {
@@ -205,16 +213,23 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
             return occupiedBounds ? { ...occupiedBounds } : null;
         },
 
+        /** Flag an area for the next restore without drawing (a plate under it changed). */
         markDrawn(rect) {
             if (rect) markDrawn(intersectRect(rect, extent));
         },
 
+        /** The rects changed since the last call, then forget them. */
         takeDrawnRects() {
             const drawn = drawnRects;
             drawnRects = [];
             return drawn;
         },
 
+        /**
+         * Overwrite a rect with the same rect of `source` (zero where `source` is
+         * absent or smaller), row by row. Used by the per-tick restore. The occupied
+         * bounds are not rescanned, so they stay a superset until the next compose.
+         */
         restoreRegionFrom(source, rect) {
             const area = intersectRect(rect, extent);
             if (area.width === 0 || area.height === 0) return;
@@ -256,6 +271,7 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
             if (occupiedBounds) recalculateBounds(mergeBounds(occupiedBounds, area));
         },
 
+        // GET (0xa054): copy a rect of pixels out, rect-sized.
         getRegion(rect) {
             const area = intersectRect(normalizeRect(rect, width, height), extent);
             const data = new Uint8ClampedArray(area.width * area.height * 4);
@@ -266,6 +282,7 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
             return { ...area, pixels: data };
         },
 
+        // PUT (0xa064): write a saved region back, overwriting (transparent included).
         putRegion(region) {
             if (!region?.pixels || !region.width || !region.height) return;
             const area = intersectRect(region, extent);

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createUrlSyncService } from '../../state/url-sync.ts';
 import { setupShareLink, shareHashFor, type ShareLinkStatus } from '../share-link.ts';
 
 const tools = () => {
@@ -50,7 +51,7 @@ describe('share link', () => {
 
     it('rewrites the address as gags play, without adding history entries', () => {
         const sequenceTools = tools();
-        const link = setupShareLink({ sequenceTools });
+        const link = setupShareLink({ sequenceTools, urlSync: createUrlSyncService() });
         const before = window.history.length;
         sequenceTools.publish({ active: { script: 'FISHING.ADS', tagId: 3 }, storyDay: 2, tidePhase: 3 });
         expect(window.location.hash).toBe('#stage=FISHING.ADS:3&day=2&mode=preview&time=early');
@@ -67,7 +68,7 @@ describe('share link', () => {
 
     it('plays a link pasted into an open page, and ignores junk', () => {
         const sequenceTools = tools();
-        const link = setupShareLink({ sequenceTools });
+        const link = setupShareLink({ sequenceTools, urlSync: createUrlSyncService() });
         window.location.hash = '#stage=VISITOR.ADS:4&day=7&mode=preview&time=late';
         window.dispatchEvent(new Event('hashchange'));
         expect(sequenceTools.startRun).toHaveBeenCalledWith({

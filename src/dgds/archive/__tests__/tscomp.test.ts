@@ -538,4 +538,46 @@ describe('tscomp archive unpacker', () => {
             }),
         ).rejects.toThrow(RangeError);
     });
+
+    it('enforces total output budget across FAT12 entries without wantedNames and streaming-aborts spoofed ZIP bombs', async () => {
+        const sharedPayloadSize = 1_400_000;
+        const clusterCount = Math.ceil(sharedPayloadSize / 512);
+        const ima = buildSyntheticFat12Image([
+            {
+                name8: 'DUP00',
+                ext3: 'DAT',
+                clusters: Array.from({ length: clusterCount }, (_, i) => i + 2),
+                data: new Uint8Array(sharedPayloadSize),
+            },
+        ]);
+        const rootDir = ima.subarray(9728, 16896);
+        for (let slot = 1; slot < 24; slot++) {
+            writeDirEntry(rootDir, slot, `DUP${String(slot).padStart(2, '0')}`, 'DAT', 2, sharedPayloadSize);
+        }
+        expect(() => extractFromFat12(ima)).toThrow(RangeError);
+        expect(() => extractFromFat12(ima)).toThrow(/exceeds maximum allowed size/i);
+
+        const bombZip = zipSync({ 'BOMB.IMA': [new Uint8Array(8 * 1024 * 1024), { level: 9 }] });
+        const bombView = new DataView(bombZip.buffer, bombZip.byteOffset, bombZip.byteLength);
+        bombView.setUint32(22, 1024, true); // Local header uncompressedSize
+        for (let i = 0; i <= bombZip.length - 46; i++) {
+            if (bombZip[i] === 0x50 && bombZip[i + 1] === 0x4b && bombZip[i + 2] === 0x01 && bombZip[i + 3] === 0x02) {
+                bombView.setUint32(i + 24, 1024, true); // Central directory uncompressedSize
+            }
+        }
+        await expect(
+            extractTscompArchive(bombZip, 'spoofed-deflate-bomb.zip', {
+                strictHash: false,
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toThrow(RangeError);
+        await expect(
+            extractTscompArchive(bombZip, 'spoofed-deflate-bomb.zip', {
+                strictHash: false,
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toThrow(/exceeds maximum allowed size/i);
+    });
 });

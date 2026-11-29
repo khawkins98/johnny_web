@@ -531,4 +531,32 @@ describe('bottle idb store', () => {
             warnSpy.mockRestore();
         }
     });
+
+    it('closes a late-opened IDBDatabase handle if onsuccess fires after open already settled via onblocked', async () => {
+        const close = vi.fn();
+        let capturedReq: FakeRequest<IDBDatabase> | null = null;
+        vi.stubGlobal('indexedDB', {
+            open: () => {
+                const req: FakeRequest<IDBDatabase> = {
+                    result: {
+                        objectStoreNames: { contains: () => true },
+                        createObjectStore: vi.fn(),
+                        onclose: null,
+                        onversionchange: null,
+                        close,
+                    } as unknown as IDBDatabase,
+                    error: null,
+                };
+                capturedReq = req;
+                queueMicrotask(() => req.onblocked?.());
+                return req;
+            },
+        });
+
+        await expect(getDB({ dbName: 'BottleTestLateOpenAfterBlockedDB' })).rejects.toThrow(/blocked/i);
+        expect(close).not.toHaveBeenCalled();
+
+        capturedReq!.onsuccess?.();
+        expect(close).toHaveBeenCalledTimes(1);
+    });
 });

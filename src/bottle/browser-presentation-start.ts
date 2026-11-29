@@ -230,9 +230,12 @@ export function waitForStart({
         }
 
         const startAbort = new AbortController();
-        const onAbort = () => {
+        const abortStartOverlay = (): void => {
             startAbort.abort();
             overlay?.classList.remove('visible');
+        };
+        const onAbort = () => {
+            abortStartOverlay();
             if (!settled) {
                 settled = true;
                 reject(abortError());
@@ -243,14 +246,12 @@ export function waitForStart({
         overlay?.classList.add('visible');
         notifyOverlay?.('title');
         if (rejectIfAborted()) {
-            startAbort.abort();
-            overlay?.classList.remove('visible');
+            abortStartOverlay();
             return;
         }
         settings.refreshLayout?.();
         if (rejectIfAborted()) {
-            startAbort.abort();
-            overlay?.classList.remove('visible');
+            abortStartOverlay();
             return;
         }
         help?.classList.remove('visible');
@@ -299,8 +300,7 @@ export function waitForStart({
             try {
                 startReady(start);
             } catch (err) {
-                startAbort.abort();
-                overlay?.classList.remove('visible');
+                abortStartOverlay();
                 signal?.removeEventListener('abort', onAbort);
                 if (!settled) {
                     settled = true;
@@ -309,8 +309,7 @@ export function waitForStart({
                 return;
             }
             if (rejectIfAborted()) {
-                startAbort.abort();
-                overlay?.classList.remove('visible');
+                abortStartOverlay();
                 return;
             }
         }

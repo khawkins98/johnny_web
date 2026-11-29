@@ -82,20 +82,8 @@ const validateExtractedArchive = (
 
         if (game.resources.intro) {
             const intro = archive.loadEntry(game.resources.intro);
-            const images =
-                typeof intro === 'object' && intro !== null && 'images' in intro
-                    ? (intro as { images?: unknown }).images
-                    : null;
-            const firstImage = Array.isArray(images)
-                ? (images[0] as { width?: unknown; height?: unknown } | undefined)
-                : undefined;
-            if (
-                !firstImage ||
-                typeof firstImage.width !== 'number' ||
-                typeof firstImage.height !== 'number' ||
-                firstImage.width <= 0 ||
-                firstImage.height <= 0
-            ) {
+            const firstImage = intro && 'images' in intro ? intro.images[0] : undefined;
+            if (!firstImage || firstImage.width <= 0 || firstImage.height <= 0) {
                 throw new Error(`Invalid game data: missing or empty ${game.resources.intro}.`);
             }
         }

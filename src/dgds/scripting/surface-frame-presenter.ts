@@ -31,6 +31,12 @@ const setSavedRect = (saved: SavedBackgroundSlot, rect: Rect) => {
     saved.revision = (saved.revision || 0) + 1;
 };
 
+// The actor/primitive draws that make up a scene's CURRENT frame. Recorded per
+// scene as they execute so `composeTtmFrame` can replay them every tick (faithful
+// immediate-mode: redraw every active scene, every tick). BEGIN_SCENE_FRAME starts
+// a fresh frame; STORE_AREA/SAVE_IMAGE_REGION/CLEAR_SURFACE/GET_REGION are engine
+// bookkeeping, not part of the visible frame, so they are not recorded/replayed.
+// PUT_REGION is a draw and is recorded with its snapshot (below).
 const RECORDED_DRAWS = new Set<string>([
     FrameOperationType.DRAW_SPRITE,
     FrameOperationType.FILL_RECT,
@@ -38,6 +44,14 @@ const RECORDED_DRAWS = new Set<string>([
     FrameOperationType.DRAW_LINE,
 ]);
 
+/**
+ * Apply a logical frame operation to the shared raster.
+ *
+ * Live pass (`replay` false, from the interpreter via emitFrameOperation): applies
+ * the op AND records the actor draws into `state.frameOps` for this frame.
+ * Replay pass (`replay` true, from composeTtmFrame): applies only, so the same op
+ * list can be re-rendered every tick without re-recording.
+ */
 export const presentSurfaceFrameOperation = (
     state: SurfacePresenterStateLike,
     operation: FrameOperation,
@@ -49,10 +63,13 @@ export const presentSurfaceFrameOperation = (
     const rect = (value: Rect): Rect => ({ ...value, x: x(value.x), y: y(value.y) });
 
     if (!replay && operation.type === FrameOperationType.BEGIN_SCENE_FRAME) {
+        // Start a new logical frame: its draws replace the previous frame's.
         state.frameOps = [];
     } else if (!replay && RECORDED_DRAWS.has(operation.type)) {
         (state.frameOps ||= []).push(operation);
     } else if (!replay && operation.type === FrameOperationType.PUT_REGION) {
+        // A PUT is a draw of the pixels saved by the last GET: record it with that
+        // snapshot so the replay draws the same pixels even after a later GET.
         const slot = operation.slot ?? 0;
         const region = state.getSlots?.[slot];
         if (!region) return;
@@ -62,6 +79,9 @@ export const presentSurfaceFrameOperation = (
 
     switch (operation.type) {
         case FrameOperationType.CLEAR_SURFACE:
+            // Erasure is global and per-tick (composeTtmFrame clears the raster and
+            // redraws every active scene). A frame boundary only resets this scene's
+            // recorded frame; it no longer clears or restores the raster itself.
             state.surface.clear();
             break;
 
@@ -69,6 +89,8 @@ export const presentSurfaceFrameOperation = (
             break;
 
         case FrameOperationType.STORE_AREA: {
+            // A bake overwrites only its own rect: earlier bakes elsewhere on the
+            // plate (an anchored ship, a sandcastle) stay until the plate is pruned.
             const saved = state.saveBkg[operation.slot ?? 0];
             if (!saved || !operation.rect) break;
             const shifted = rect(operation.rect);
@@ -78,6 +100,7 @@ export const presentSurfaceFrameOperation = (
         }
 
         case FrameOperationType.GET_REGION:
+            // Snapshot the world raster (restored plate + this tick's draws so far).
             if (!replay && operation.rect) {
                 (state.getSlots ||= [])[operation.slot ?? 0] = state.surface.getRegion?.(rect(operation.rect));
             }
@@ -88,6 +111,10 @@ export const presentSurfaceFrameOperation = (
             break;
 
         case FrameOperationType.SAVE_IMAGE_REGION:
+            // Sprite save-under (DGDS GET) has no pixel effect: the shipped engine's
+            // RAM save-under is dormant and erasure is the per-tick clear+replay. The
+            // logical opcode is still emitted for conformance/trace, but the presenter
+            // does nothing with it.
             break;
 
         case FrameOperationType.DRAW_LINE:

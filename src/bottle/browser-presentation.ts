@@ -15,6 +15,7 @@ import type { BackgroundDecorator, BackgroundDecoratorState } from '../dgds/host
 import type { DgdsTitleState } from '../dgds/scripting/runtime.ts';
 import {
     createBottleSessionController,
+    readTitleStoryDay,
     type BottleMountTargets,
     type BottleOverlayKind,
     type BottleStorageAdapter,
@@ -216,56 +217,60 @@ const renderTitlePicture = (
     }
 };
 
-const runSelectionCycle = async <TSelection extends BrowserSelection>({
-    game,
-    activityScript,
-    resourceProvider,
-    sndBuf,
-    context,
-    mainContext,
-    sharedRaster,
-    audioManager,
-    presentationPolicy,
-    backgroundDecorator,
-    selectionPresenter,
-    selectScene,
-    runInterlude,
-    runPose,
-    runSequenceTransition,
-    faithfulRandom,
-    faithfulPick,
-    session,
-    debugRuns,
-    runtimeOwner,
-    setRuntimeRunning,
-    mountSignal,
-    isActive,
-}: {
-    game: GamePackageDefinition;
-    activityScript: string;
-    resourceProvider: ResourceProvider;
-    sndBuf: ArrayBuffer;
-    context: CanvasRenderingContext2D;
-    mainContext: CanvasRenderingContext2D;
-    sharedRaster: DgdsSurface;
-    audioManager: BrowserAudioManager | null;
-    presentationPolicy: ReturnType<typeof createBrowserPresentationPolicy>;
-    backgroundDecorator: BackgroundDecorator | null;
-    selectionPresenter:
+interface SelectionCycleContext<TSelection extends BrowserSelection> {
+    readonly game: GamePackageDefinition;
+    readonly activityScript: string;
+    readonly resourceProvider: ResourceProvider;
+    readonly sndBuf: ArrayBuffer;
+    readonly context: CanvasRenderingContext2D;
+    readonly mainContext: CanvasRenderingContext2D;
+    readonly audioManager: BrowserAudioManager | null;
+    readonly presentationPolicy: ReturnType<typeof createBrowserPresentationPolicy>;
+    readonly backgroundDecorator: BackgroundDecorator | null;
+    readonly selectionPresenter:
         ((selection: TSelection, context: CanvasRenderingContext2D) => BackgroundDecoratorState | null) | null;
-    selectScene: BrowserPresentationOptions<TSelection>['selectScene'];
-    runInterlude: BrowserPresentationOptions<TSelection>['runInterlude'];
-    runPose: BrowserPresentationOptions<TSelection>['runPose'];
-    runSequenceTransition: BrowserPresentationOptions<TSelection>['runSequenceTransition'];
-    faithfulRandom: FaithfulRng | null;
-    faithfulPick: FaithfulRng['pick'] | null;
-    session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
-    debugRuns: ReturnType<typeof createDebugRunCoordinator>;
-    runtimeOwner: object;
-    setRuntimeRunning: (running: boolean) => void;
-    mountSignal: AbortSignal;
-    isActive: () => boolean;
-}): Promise<{ outcome: { reason: string }; sharedRaster: DgdsSurface }> => {
+    readonly selectScene: BrowserPresentationOptions<TSelection>['selectScene'];
+    readonly runInterlude: BrowserPresentationOptions<TSelection>['runInterlude'];
+    readonly runPose: BrowserPresentationOptions<TSelection>['runPose'];
+    readonly runSequenceTransition: BrowserPresentationOptions<TSelection>['runSequenceTransition'];
+    readonly faithfulRandom: FaithfulRng | null;
+    readonly faithfulPick: FaithfulRng['pick'] | null;
+    readonly session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
+    readonly debugRuns: ReturnType<typeof createDebugRunCoordinator>;
+    readonly runtimeOwner: object;
+    readonly setRuntimeRunning: (running: boolean) => void;
+    readonly mountSignal: AbortSignal;
+    readonly isActive: () => boolean;
+}
+
+const runSelectionCycle = async <TSelection extends BrowserSelection>(
+    ctx: SelectionCycleContext<TSelection>,
+    sharedRaster: DgdsSurface,
+): Promise<{ outcome: { reason: string }; sharedRaster: DgdsSurface }> => {
+    const {
+        game,
+        activityScript,
+        resourceProvider,
+        sndBuf,
+        context,
+        mainContext,
+        audioManager,
+        presentationPolicy,
+        backgroundDecorator,
+        selectionPresenter,
+        selectScene,
+        runInterlude,
+        runPose,
+        runSequenceTransition,
+        faithfulRandom,
+        faithfulPick,
+        session,
+        debugRuns,
+        runtimeOwner,
+        setRuntimeRunning,
+        mountSignal,
+        isActive,
+    } = ctx;
     const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
     const { signal: cycleSignal, cleanup: cleanupCycleSignal } = linkSignals(mountSignal, attempt?.signal);
     try {
@@ -277,13 +282,7 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>({
         debugRuns?.activate(selection);
         const script = selection.script || activityScript;
         const tagId = selection.tagId ?? null;
-        const storyDay =
-            selection.titleState &&
-            typeof selection.titleState === 'object' &&
-            'storyDay' in selection.titleState &&
-            typeof selection.titleState.storyDay === 'number'
-                ? selection.titleState.storyDay
-                : null;
+        const storyDay = readTitleStoryDay(selection.titleState) ?? null;
         diagnostics.record('host-event', {
             phase: 'selected',
             script,
@@ -585,6 +584,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             onOverlayChange: notifyOverlay,
             onResetStorageComplete,
             mountSession,
+            overlaySignal: signal ?? null,
         });
         if (!loaded || !mountSession.isOwner()) return;
 
@@ -720,36 +720,36 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             // raster instead of sharing one across an entire title-to-title
             // session.
             let sharedRaster = createSoftwareSurface();
+            const cycleContext: SelectionCycleContext<TSelection> = {
+                game,
+                activityScript: game.resources.activity,
+                resourceProvider,
+                sndBuf,
+                context,
+                mainContext,
+                audioManager,
+                presentationPolicy,
+                backgroundDecorator,
+                selectionPresenter,
+                selectScene,
+                runInterlude,
+                runPose,
+                runSequenceTransition,
+                faithfulRandom,
+                faithfulPick,
+                session,
+                debugRuns,
+                runtimeOwner,
+                setRuntimeRunning: (running) => {
+                    runtimeRunning = running;
+                },
+                mountSignal: mountSession.signal,
+                isActive: mountSession.isOwner,
+            };
 
             let outcome: { reason: string };
             do {
-                const cycle = await runSelectionCycle({
-                    game,
-                    activityScript: game.resources.activity,
-                    resourceProvider,
-                    sndBuf,
-                    context,
-                    mainContext,
-                    sharedRaster,
-                    audioManager,
-                    presentationPolicy,
-                    backgroundDecorator,
-                    selectionPresenter,
-                    selectScene,
-                    runInterlude,
-                    runPose,
-                    runSequenceTransition,
-                    faithfulRandom,
-                    faithfulPick,
-                    session,
-                    debugRuns,
-                    runtimeOwner,
-                    setRuntimeRunning: (running) => {
-                        runtimeRunning = running;
-                    },
-                    mountSignal: mountSession.signal,
-                    isActive: mountSession.isOwner,
-                });
+                const cycle = await runSelectionCycle(cycleContext, sharedRaster);
                 outcome = cycle.outcome;
                 sharedRaster = cycle.sharedRaster;
             } while (

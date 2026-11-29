@@ -11,8 +11,8 @@ import {
 } from '../../story-steps.ts';
 import { placeForGag } from '../../island-places.ts';
 import { DEFAULT_START_TIME } from '../../start-time.ts';
-import { getSharedPreferencesStore, type PreferencesStore } from '../../state/preferences-store.ts';
-import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
+import type { PreferencesStore } from '../../state/preferences-store.ts';
+import type { JohnnyUIState } from '../../state/ui-events.ts';
 import { isolateDialog } from '../dialog-background.ts';
 import { createFloatingCog } from '../floating-cog.ts';
 import { renderStoryStepper, type StepperState } from '../story-stepper.ts';
@@ -58,8 +58,8 @@ interface SceneFlowPanelHandle {
 interface CreateTimelineDialogOptions {
     resolveEntry?: (name: string) => unknown;
     sequenceTools?: TimelineSequenceTools | null;
-    preferences?: PreferencesStore;
-    uiState?: JohnnyUIState;
+    preferences: PreferencesStore;
+    uiState: JohnnyUIState;
 }
 
 type PanelStepState = StepperState & {
@@ -74,9 +74,9 @@ type PanelStepState = StepperState & {
 export function createTimelineDialog({
     resolveEntry = () => null,
     sequenceTools = null,
-    preferences = getSharedPreferencesStore(),
-    uiState = createJohnnyUIState(),
-}: CreateTimelineDialogOptions = {}): SceneFlowPanelHandle {
+    preferences,
+    uiState,
+}: CreateTimelineDialogOptions): SceneFlowPanelHandle {
     const overlay = document.createElement('div');
     overlay.id = 'scene-flow-overlay';
     overlay.style.display = 'none';
@@ -209,6 +209,7 @@ export function createTimelineDialog({
     const sceneOutline = createSceneOutline({
         resolveEntry,
         sequenceTools,
+        preferences,
         isPanelOpen: () => isOpen,
         onAfterPlayChild: () => {
             clockNotice.markChildVisit();
@@ -314,7 +315,7 @@ export function createTimelineDialog({
         modal.classList.toggle('is-map-home', currentStep.level !== 'detail' || !currentStep.gag);
         const shell = document.createElement('div');
         shell.className = 'scene-flow-story-shell';
-        faceQueue ??= createCardFaceQueue({ resolveEntry, sequenceTools });
+        faceQueue ??= createCardFaceQueue({ resolveEntry, sequenceTools, preferences });
         stepperRoot = renderStoryStepper(shell, {
             step: currentStep,
             live,

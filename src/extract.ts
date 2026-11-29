@@ -10,23 +10,22 @@
  * Output written to: public/data/RESOURCE.MAP, RESOURCE.001, SCRANTIC.SCR
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFilesAtomically } from './cli/atomic-write.ts';
-import { ArchiveOutputHashMismatchError, extractTscompArchive, ZipHashMismatchError } from './dgds/archive/tscomp.ts';
-import type { TscompArchiveSpec } from './dgds/archive/tscomp.ts';
+import {
+    ArchiveOutputHashMismatchError,
+    extractTscompArchive,
+    MAX_ARCHIVE_INPUT_BYTES,
+    ZipHashMismatchError,
+} from './dgds/archive/tscomp.ts';
 import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const defaultOutDir = path.join(root, 'public', 'data');
 const outDir = process.env.JOHNNY_DATA_DIR ? path.resolve(process.env.JOHNNY_DATA_DIR) : defaultOutDir;
 const outDirLabel = process.env.JOHNNY_DATA_DIR ? outDir : 'public/data/';
-
-const JOHNNY_ARCHIVE_SPEC: TscompArchiveSpec = {
-    ...johnnyCastaway.resources.archiveSpec,
-    strictHash: true,
-};
 
 function printUsage(exitCode: number): never {
     const out = exitCode === 0 ? console.log : console.error;
@@ -40,7 +39,7 @@ function printUsage(exitCode: number): never {
 const rawArgs = process.argv.slice(2);
 // pnpm 10 forwards a single leading '--' when invoked as `pnpm run extract -- ...`.
 const args = rawArgs[0] === '--' && process.env.npm_lifecycle_event === 'extract' ? rawArgs.slice(1) : rawArgs;
-let allowUnverifiedZip = false;
+let allowUnverified = false;
 let endOfOptions = false;
 let archivePath: string | undefined;
 
@@ -48,7 +47,7 @@ for (const arg of args) {
     if (!endOfOptions && arg === '--') {
         endOfOptions = true;
     } else if (!endOfOptions && arg === '--force') {
-        allowUnverifiedZip = true;
+        allowUnverified = true;
     } else if (!endOfOptions && (arg === '--help' || arg === '-h')) {
         printUsage(0);
     } else if (!endOfOptions && arg.startsWith('-')) {
@@ -66,8 +65,24 @@ if (!archivePath) {
     printUsage(1);
 }
 
-if (!existsSync(archivePath)) {
-    console.error(`✗  File not found: ${archivePath}`);
+try {
+    const archiveStat = statSync(archivePath);
+    if (!archiveStat.isFile()) {
+        console.error(`✗  Not a file: ${archivePath}`);
+        process.exit(1);
+    }
+    if (archiveStat.size > MAX_ARCHIVE_INPUT_BYTES) {
+        console.error(
+            `✗  Archive input size ${archiveStat.size} exceeds maximum allowed size (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
+        );
+        process.exit(1);
+    }
+} catch (error) {
+    if (typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT') {
+        console.error(`✗  File not found: ${archivePath}`);
+    } else {
+        console.error(`✗  ${error instanceof Error ? error.message : String(error)}`);
+    }
     process.exit(1);
 }
 
@@ -76,7 +91,7 @@ try {
     const files = await extractTscompArchive(
         archiveBuf,
         path.basename(archivePath),
-        { ...JOHNNY_ARCHIVE_SPEC, strictHash: !allowUnverifiedZip },
+        { ...johnnyCastaway.resources.archiveSpec, strictHash: !allowUnverified },
         {
             onProgress: (stage) => console.log(`→ ${stage}`),
             onHashWarning: (expected, actual) => {

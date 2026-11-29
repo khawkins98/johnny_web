@@ -13,8 +13,8 @@
  *
  * See docs/screensaver-mode.md.
  */
-import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
-import { createUrlSyncService, SAVER_PARAM, type UrlSyncService } from '../state/url-sync.ts';
+import type { JohnnyUIState } from '../state/ui-events.ts';
+import { SAVER_PARAM, type UrlSyncService } from '../state/url-sync.ts';
 
 export const POINTER_IDLE_MS = 3000;
 
@@ -32,15 +32,15 @@ export function setupSaverMode({
     win = window,
     doc = document,
     idleMs = POINTER_IDLE_MS,
-    uiState = createJohnnyUIState(),
-    urlSync = createUrlSyncService({ win }),
+    uiState,
+    urlSync,
 }: {
     win?: Window;
     doc?: Document;
     idleMs?: number;
-    uiState?: JohnnyUIState;
-    urlSync?: UrlSyncService;
-} = {}): SaverModeHandle {
+    uiState: JohnnyUIState;
+    urlSync: UrlSyncService;
+}): SaverModeHandle {
     const body = doc.body;
     let armed = urlSync.isSaverRequested();
     let engaged = false;

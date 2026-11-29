@@ -155,6 +155,22 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
     const scripts: AdsCommand[] = [];
     const scenes: AdsScene[] = [];
     let sceneScripts: AdsCommand[] = [];
+    const flushOpenIfBlocks = (): void => {
+        while (indent > 0) {
+            indent -= 1;
+            const endIfCmd: AdsCommand = {
+                opcode: 0xfff0,
+                lineNumber,
+                line: 'END_IF',
+                indent,
+                tag: null,
+                params: [],
+            };
+            scripts.push(endIfCmd);
+            sceneScripts.push(endIfCmd);
+            lineNumber += 1;
+        }
+    };
     const scriptEnd = Math.min(uncompressedSize, data.byteLength);
     while (innerOffset + 2 <= scriptEnd) {
         const commandOffset = innerOffset;
@@ -200,20 +216,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             }
             if (c.indent === 0) {
                 command.indent = 0;
-                while (indent > 0) {
-                    indent -= 1;
-                    const endIfCmd: AdsCommand = {
-                        opcode: 0xfff0,
-                        lineNumber,
-                        line: 'END_IF',
-                        indent,
-                        tag: null,
-                        params: [],
-                    };
-                    scripts.push(endIfCmd);
-                    sceneScripts.push(endIfCmd);
-                    lineNumber += 1;
-                }
+                flushOpenIfBlocks();
                 indent = 0;
                 command.lineNumber = lineNumber;
             }
@@ -228,20 +231,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
             command.tag = matchedTag;
             command.line += matchedTag.description;
 
-            while (indent > 0) {
-                indent -= 1;
-                const endIfCmd: AdsCommand = {
-                    opcode: 0xfff0,
-                    lineNumber,
-                    line: 'END_IF',
-                    indent,
-                    tag: null,
-                    params: [],
-                };
-                scripts.push(endIfCmd);
-                sceneScripts.push(endIfCmd);
-                lineNumber += 1;
-            }
+            flushOpenIfBlocks();
             command.lineNumber = lineNumber;
 
             command.indent = 0;
@@ -260,20 +250,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
         scripts.push(command);
     }
 
-    while (indent > 0) {
-        indent -= 1;
-        const endIfCmd: AdsCommand = {
-            opcode: 0xfff0,
-            lineNumber,
-            line: 'END_IF',
-            indent,
-            tag: null,
-            params: [],
-        };
-        scripts.push(endIfCmd);
-        sceneScripts.push(endIfCmd);
-        lineNumber += 1;
-    }
+    flushOpenIfBlocks();
 
     // Push the final scene (mirrors what ttm.ts does after its loop).
     if (prevTagId && sceneScripts.length > 0) {

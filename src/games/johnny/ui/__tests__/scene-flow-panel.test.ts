@@ -4,7 +4,7 @@ import '../styles/index.ts';
 import { createTimelineDialog } from '../timeline/timeline-dialog.ts';
 import { placeForGag } from '../../island-places.ts';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
-import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
+import { getSharedPreferencesStore, resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 
 // Synthetic ADS bytecode ops, matching the shape scene-flow.test.ts uses. Real
 // ADS ops carry a numeric `opcode` (which the outline grouping in scene-flow.ts reads
@@ -159,10 +159,17 @@ const pickDay = (day: number) => {
 const timeChips = (scope: string) =>
     Array.from(document.querySelectorAll<HTMLButtonElement>(`${scope} .story-steps-chip[data-band]`));
 
+const createTestTimelineDialog = (options: Partial<Parameters<typeof createTimelineDialog>[0]> = {}) =>
+    createTimelineDialog({
+        preferences: getSharedPreferencesStore(),
+        uiState: createJohnnyUIState(),
+        ...options,
+    });
+
 describe('scene-flow panel', () => {
     const activePanels: Array<ReturnType<typeof createTimelineDialog>> = [];
-    const createPanel = (options?: Parameters<typeof createTimelineDialog>[0]) => {
-        const panel = createTimelineDialog(options);
+    const createPanel = (options: Partial<Parameters<typeof createTimelineDialog>[0]> = {}) => {
+        const panel = createTestTimelineDialog(options);
         activePanels.push(panel);
         return panel;
     };
@@ -291,7 +298,7 @@ describe('scene-flow panel', () => {
             return origRemove(type, fn, opts);
         }) as typeof window.removeEventListener;
         try {
-            const panel = createTimelineDialog({
+            const panel = createTestTimelineDialog({
                 resolveEntry: resolveEntry as never,
                 sequenceTools: sequenceTools as never,
             });
@@ -338,7 +345,7 @@ describe('scene-flow panel', () => {
         const startRun = vi.fn();
         const setStoryDay = vi.fn();
         Object.assign(sequenceTools, { startRun, setStoryDay, getStoryDay: () => 2 });
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -395,7 +402,7 @@ describe('scene-flow panel', () => {
             startTime: 1500,
         });
         Object.assign(sequenceTools, { getStoryDay: () => 2 });
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -431,7 +438,7 @@ describe('scene-flow panel', () => {
             tidePhase: 3,
         });
         Object.assign(sequenceTools, { getStoryDay: () => 2, getStartTime: () => null });
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -455,7 +462,7 @@ describe('scene-flow panel', () => {
         const startRun = vi.fn();
         const setStoryDay = vi.fn();
         Object.assign(sequenceTools, { startRun, setStoryDay, getStoryDay: () => 2 });
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -488,7 +495,7 @@ describe('scene-flow panel', () => {
             ...FISHY_ADS,
             scenes: [{ ...FISHY_ADS.scenes[0], tagId: { id: 9, description: 'Daytime example' } }],
         };
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: ((name: string) => (name === 'ACTIVITY.ADS' ? dayAds : resolveEntry(name))) as never,
             sequenceTools: sequenceTools as never,
         });
@@ -520,7 +527,7 @@ describe('scene-flow panel', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
         sequenceTools.status = () => ({ active: { script: 'FISHY.ADS', tagId: 5 }, storyDay: 2, tidePhase: 3 });
         sequenceTools.startRun = vi.fn();
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -553,7 +560,7 @@ describe('scene-flow panel', () => {
 
     it('keeps your place and focus on the map through live updates, filters and a trip into a scene', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -622,7 +629,7 @@ describe('scene-flow panel', () => {
                 return () => listeners.delete(listener);
             },
         };
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -669,7 +676,7 @@ describe('scene-flow panel', () => {
             ...FISHY_ADS,
             scenes: [{ ...FISHY_ADS.scenes[0], tagId: { id: 1, description: 'Night example' } }],
         };
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: ((name: string) => (name === 'MISCGAG.ADS' ? nightAds : resolveEntry(name))) as never,
             sequenceTools: sequenceTools as never,
         });
@@ -709,7 +716,7 @@ describe('scene-flow panel', () => {
             const sequenceTools = makeSequenceTools(active);
             sequenceTools.status = () => ({ active, current: 1, total: 2, storyDay: 2, tidePhase: 3 });
             Object.assign(sequenceTools, { startRun: vi.fn(), getStoryDay: () => 2 });
-            const panel = createTimelineDialog({
+            const panel = createTestTimelineDialog({
                 resolveEntry: resolveEntry as never,
                 sequenceTools: sequenceTools as never,
             });
@@ -776,7 +783,7 @@ describe('scene-flow panel', () => {
             // A view saved by an earlier version, when there was a list too, changes nothing.
             panel.destroy();
             localStorage.setItem('jc-timeline-view', 'list');
-            const again = createTimelineDialog({
+            const again = createTestTimelineDialog({
                 resolveEntry: resolveEntry as never,
                 sequenceTools: makeSequenceTools({ script: 'FISHING.ADS', tagId: 3 }) as never,
             });
@@ -981,7 +988,7 @@ describe('scene-flow panel', () => {
                     return () => listeners.delete(listener);
                 },
             };
-            const panel = createTimelineDialog({
+            const panel = createTestTimelineDialog({
                 resolveEntry: resolveEntry as never,
                 sequenceTools: sequenceTools as never,
             });
@@ -1140,7 +1147,7 @@ describe('scene-flow panel', () => {
                 return () => {};
             },
         };
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });
@@ -1183,7 +1190,7 @@ describe('scene-flow panel', () => {
         let publish!: (status: Record<string, unknown> | null) => void;
         const startRun = vi.fn(),
             keepVisit = vi.fn();
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: {
                 startRun,
@@ -1236,7 +1243,7 @@ describe('scene-flow panel', () => {
         const sequenceTools = makeSequenceTools({ script: 'FISHY.ADS', tagId: 5 });
         const startRun = vi.fn();
         sequenceTools.startRun = startRun;
-        const panel = createTimelineDialog({
+        const panel = createTestTimelineDialog({
             resolveEntry: resolveEntry as never,
             sequenceTools: sequenceTools as never,
         });

@@ -2,8 +2,8 @@ import './styles/index.ts';
 import { browserPlayback } from '../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../dgds/hosts/browser-process.ts';
 import { isTextInput, isTyping } from '../../../dgds/hosts/dom-input.ts';
-import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
-import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
+import type { PreferencesStore } from '../state/preferences-store.ts';
+import type { JohnnyUIState } from '../state/ui-events.ts';
 import { TIDE_BANDS, bandForPhase } from '../story-steps.ts';
 import { createIslandLogDrawer, type IslandLogSequenceTools } from './enhanced/island-log-drawer.ts';
 import { createPlaybackShelf, SHELF_SETTING_KEY } from './enhanced/playback-shelf.ts';
@@ -32,8 +32,8 @@ interface SetupEnhancedUIOptions {
     sequenceTools?: IslandLogSequenceTools | null;
     sceneFlow?: { open: () => void } | null;
     resolveEntry?: (name: string) => unknown;
-    preferences?: PreferencesStore;
-    uiState?: JohnnyUIState;
+    preferences: PreferencesStore;
+    uiState: JohnnyUIState;
     isCurrentMount?: () => boolean;
 }
 
@@ -43,10 +43,10 @@ export function setupEnhancedUI({
     sequenceTools = null,
     sceneFlow = null,
     resolveEntry = () => null,
-    preferences = getSharedPreferencesStore(),
-    uiState = createJohnnyUIState(),
+    preferences,
+    uiState,
     isCurrentMount = () => true,
-}: SetupEnhancedUIOptions = {}): EnhancedUIHandle {
+}: SetupEnhancedUIOptions): EnhancedUIHandle {
     const hud = document.createElement('section');
     hud.id = 'enhanced-hud';
     hud.setAttribute('aria-label', 'Playback controls');

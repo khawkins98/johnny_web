@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
-import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
+import { getSharedPreferencesStore, resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from '../settings.ts';
+
+const setupTestSettingsUI = (options: Partial<Parameters<typeof setupSettingsUI>[0]> = {}) =>
+    setupSettingsUI({
+        preferences: getSharedPreferencesStore(),
+        uiState: createJohnnyUIState(),
+        ...options,
+    });
 
 afterEach(() => {
     localStorage.clear();
@@ -22,7 +29,7 @@ describe('settings UI', () => {
 
     it('opens before playback and persists live sound changes', () => {
         const audioManager = { setEnabled: vi.fn() };
-        const settings = setupSettingsUI({ getAudioManager: () => audioManager as never });
+        const settings = setupTestSettingsUI({ getAudioManager: () => audioManager as never });
         const overlay = document.getElementById('settings-overlay')!;
         const sound = overlay.querySelector('[data-setting="sound"]') as HTMLSelectElement;
 
@@ -42,7 +49,7 @@ describe('settings UI', () => {
     });
 
     it('starts with one set of good defaults and exposes tuning only on request', () => {
-        setupSettingsUI();
+        setupTestSettingsUI();
         const setting = (name: string) => document.querySelector(`[data-setting="${name}"]`) as HTMLSelectElement;
         expect(setting('experience')).toBeNull();
         expect(setting('scale').value).toBe('auto');
@@ -65,7 +72,7 @@ describe('settings UI', () => {
         localStorage.setItem('jc-time', 'local');
         localStorage.setItem('jc-sound', 'off');
         localStorage.setItem('jc-crt-v1', JSON.stringify({ enabled: false }));
-        setupSettingsUI();
+        setupTestSettingsUI();
         expect((document.querySelector('#jc-crt-look') as HTMLSelectElement).value).toBe('original');
         expect(localStorage.getItem('jc-experience')).toBeNull();
         for (const [key, value] of [
@@ -80,7 +87,7 @@ describe('settings UI', () => {
 
     it('remembers picture models independently while keeping CRT off', () => {
         localStorage.setItem('jc-crt-v1', JSON.stringify({ enabled: false }));
-        setupSettingsUI();
+        setupTestSettingsUI();
         const model = document.querySelector('#jc-crt-model') as HTMLSelectElement;
         model.value = 'vga';
         model.dispatchEvent(new Event('change'));
@@ -99,13 +106,13 @@ describe('settings UI', () => {
         expect((document.querySelector('#jc-crt-enabled') as HTMLInputElement).checked).toBe(false);
         expect(document.querySelector('#johnny-crt-output')).toBeNull();
         document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
-        setupSettingsUI();
+        setupTestSettingsUI();
         expect((document.querySelector('#jc-crt-model') as HTMLSelectElement).value).toBe('lottes');
         expect((document.querySelector('[data-crt-panel="vga"]') as HTMLElement).hidden).toBe(true);
     });
 
     it('clears the Integer canvas filter when changing scaling modes', () => {
-        setupSettingsUI();
+        setupTestSettingsUI();
         const scale = document.querySelector('[data-setting="scale"]') as HTMLSelectElement;
         const canvas = document.querySelector('#root canvas') as HTMLCanvasElement;
         for (const mode of ['native', 'freeform', 'stretch']) {
@@ -119,7 +126,7 @@ describe('settings UI', () => {
     });
 
     it('offers full screen and a footer close action', () => {
-        const settings = setupSettingsUI();
+        const settings = setupTestSettingsUI();
         settings.open();
 
         expect(document.querySelector('[data-setting="fullscreen"]')).not.toBeNull();
@@ -130,7 +137,7 @@ describe('settings UI', () => {
 
     it('offers a screensaver link to drag out, among the everyday options', () => {
         window.history.replaceState(null, '', '/?reset#stage=FISHING.ADS:3');
-        setupSettingsUI();
+        setupTestSettingsUI();
         const link = document.querySelector('a[data-setting="saver-link"]') as HTMLAnchorElement;
         expect(link.href).toBe(`${window.location.origin}/?saver`);
         expect(link.draggable).toBe(true);
@@ -146,7 +153,7 @@ describe('settings UI', () => {
 
     it('reveals a temporary settings cog on mouse movement', () => {
         vi.useFakeTimers();
-        setupSettingsUI();
+        setupTestSettingsUI();
         const cog = document.getElementById('settings-cog')!;
 
         window.dispatchEvent(new MouseEvent('mousemove'));
@@ -160,7 +167,7 @@ describe('settings UI', () => {
 
     it('shows the key guide and can return to the title', () => {
         const onRestart = vi.fn();
-        setupSettingsUI({ onRestart });
+        setupTestSettingsUI({ onRestart });
 
         expect(
             [...document.querySelectorAll<HTMLElement>('.settings-shortcut kbd')].map((key) => key.innerText),
@@ -179,7 +186,7 @@ describe('settings UI', () => {
             getStartTime: vi.fn(() => 1030),
             resetStory: vi.fn(() => 1),
         };
-        setupSettingsUI({ storyController: storyController as never });
+        setupTestSettingsUI({ storyController: storyController as never });
 
         const status = document.getElementById('settings-story-status')!;
         expect(status.innerText).toBe('Day 4 of 11');
@@ -194,7 +201,7 @@ describe('settings UI', () => {
         const control = (name: string) => document.querySelector(`[data-setting="${name}"]`) as HTMLButtonElement;
 
         it('shows 09:00 by default with one line of help', () => {
-            setupSettingsUI();
+            setupTestSettingsUI();
             expect(control('start-time').textContent).toBe('09:00');
             const help = document.getElementById('settings-start-time-help')!;
             expect(help.textContent).toContain('Night falls 6 hours after this time, for 2 hours, every 8 hours.');
@@ -203,7 +210,7 @@ describe('settings UI', () => {
         });
 
         it('steps by half an hour, wraps at midnight and persists HHMM', () => {
-            setupSettingsUI();
+            setupTestSettingsUI();
             control('start-time-later').click();
             expect(control('start-time').textContent).toBe('09:30');
             expect(localStorage.getItem('jc-start-time-hhmm')).toBe('930');
@@ -214,7 +221,7 @@ describe('settings UI', () => {
 
             localStorage.setItem('jc-start-time-hhmm', '2330');
             document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
-            setupSettingsUI();
+            setupTestSettingsUI();
             expect(control('start-time').textContent).toBe('23:30');
             control('start-time-later').click();
             expect(control('start-time').textContent).toBe('00:00');
@@ -225,14 +232,14 @@ describe('settings UI', () => {
 
         it('drops a legacy first-run date and shows 09:00', () => {
             localStorage.setItem('jc-start-time', '1022');
-            setupSettingsUI();
+            setupTestSettingsUI();
             expect(control('start-time').textContent).toBe('09:00');
             expect(localStorage.getItem('jc-start-time')).toBeNull();
         });
 
         it('resets to 09:00 and clears the override', () => {
             localStorage.setItem('jc-start-time-hhmm', '1500');
-            setupSettingsUI();
+            setupTestSettingsUI();
             expect(control('start-time').textContent).toBe('15:00');
             expect(control('start-time-reset').disabled).toBe(false);
             control('start-time-reset').click();
@@ -242,7 +249,7 @@ describe('settings UI', () => {
         });
 
         it('is reachable from the keyboard and announces the new time', () => {
-            setupSettingsUI();
+            setupTestSettingsUI();
             const value = control('start-time');
             expect(value.getAttribute('aria-live')).toBe('polite');
             for (const name of ['start-time-earlier', 'start-time-later', 'start-time-reset']) {
@@ -253,7 +260,7 @@ describe('settings UI', () => {
     });
 
     it('omits the story section entirely without a story controller', () => {
-        setupSettingsUI();
+        setupTestSettingsUI();
         expect(document.querySelector('[data-setting="restart-story"]')).toBeNull();
     });
 
@@ -261,7 +268,7 @@ describe('settings UI', () => {
         // Regression: browser-app once passed a limited sequence-tools object as
         // storyController (no getStoryDay), which hard-crashed settings init.
         const limited = { status: () => null, subscribeStatus: () => () => {} };
-        expect(() => setupSettingsUI({ storyController: limited as never })).not.toThrow();
+        expect(() => setupTestSettingsUI({ storyController: limited as never })).not.toThrow();
         const status = document.getElementById('settings-story-status');
         if (status) expect(status.innerText).toBe('');
     });
@@ -274,7 +281,7 @@ it('fits the live picture into the cabinet and keeps its rectangle stable when L
     const deck = document.getElementById('jc-deck')!;
     vi.spyOn(deck, 'getBoundingClientRect').mockReturnValue({ top: 600 } as DOMRect);
     try {
-        const settings = setupSettingsUI();
+        const settings = setupTestSettingsUI();
         const root = document.getElementById('root')!;
         const rectStyles = [root.style.left, root.style.top, root.style.width, root.style.height];
         expect(parseFloat(root.style.width) / parseFloat(root.style.height)).toBeCloseTo(4 / 3, 8);
@@ -293,7 +300,7 @@ it('fits the live picture into the cabinet and keeps its rectangle stable when L
 
 it('gives the core settings their visible associated labels and keeps the close button in the header', () => {
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
-    setupSettingsUI();
+    setupTestSettingsUI();
     for (const key of ['scale', 'sound', 'clouds', 'waves', 'time', 'diagnostics']) {
         const select = document.getElementById('jc-setting-' + key) as HTMLSelectElement;
         expect(select.labels).toHaveLength(1);
@@ -308,7 +315,7 @@ it('isolates Settings from launch/playback controls and preserves an already hid
         '<div id="root"><canvas></canvas></div><section id="enhanced-hud"></section><div id="start-overlay"><button>Launch</button></div>';
     const hud = document.getElementById('enhanced-hud')!;
     hud.inert = true;
-    const settings = setupSettingsUI();
+    const settings = setupTestSettingsUI();
     settings.open();
     expect(document.getElementById('start-overlay')!.inert).toBe(true);
     expect(document.getElementById('root')!.inert).toBe(true);
@@ -323,7 +330,7 @@ it('cycles the physical picture dial through actual CRT presets and models', () 
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     localStorage.clear();
     resetSharedPreferencesStore();
-    const settings = setupSettingsUI();
+    const settings = setupTestSettingsUI();
     expect((document.getElementById('jc-crt-look') as HTMLSelectElement).value).toBe('balanced');
     expect(settings.cyclePicturePreset()).toBe('Soft CRT');
     expect((document.getElementById('jc-crt-enabled') as HTMLInputElement).checked).toBe(true);
@@ -349,7 +356,7 @@ it.each([
     vi.stubGlobal('innerWidth', width);
     vi.stubGlobal('innerHeight', height);
     try {
-        const settings = setupSettingsUI();
+        const settings = setupTestSettingsUI();
         const root = document.querySelector('#root') as HTMLElement;
         expect(root.style.transform).toBe(`scale(${scale})`);
         // At DPR 1 only whole steps give equal pixel blocks; .5 steps stay smooth.
@@ -377,7 +384,7 @@ it('does not let the return-to-title shortcut escape the Timeline modal', () => 
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     const onRestart = vi.fn();
     const uiState = createJohnnyUIState();
-    setupSettingsUI({ onRestart, uiState });
+    setupTestSettingsUI({ onRestart, uiState });
     const timeline = document.createElement('div');
     timeline.innerHTML = '<details><summary>Details</summary></details>';
     document.body.append(timeline);
@@ -400,7 +407,7 @@ describe('device-pixel-aware picture sizing', () => {
         vi.stubGlobal('innerWidth', width);
         vi.stubGlobal('innerHeight', height);
         vi.stubGlobal('devicePixelRatio', dpr);
-        setupSettingsUI();
+        setupTestSettingsUI();
         const root = document.getElementById('root')!;
         return { transform: root.style.transform, filter: root.querySelector('canvas')!.style.imageRendering, root };
     };
@@ -483,7 +490,7 @@ it('sizes the cabinet from the receded mode, not from where a sliding or peeking
         element === deck ? ({ transform } as CSSStyleDeclaration) : realComputedStyle(element, pseudoElt),
     );
     try {
-        const settings = setupSettingsUI();
+        const settings = setupTestSettingsUI();
         expect(localStorage.getItem('jc-shelf')).toBe('shown');
         const root = document.getElementById('root')!;
         const hud = document.getElementById('enhanced-hud')!;
@@ -530,7 +537,7 @@ it('keeps an existing shelf preference when seeding defaults and lists the B sho
     localStorage.clear();
     resetSharedPreferencesStore();
     localStorage.setItem('jc-shelf', 'receded');
-    setupSettingsUI();
+    setupTestSettingsUI();
     expect(localStorage.getItem('jc-shelf')).toBe('receded');
     const keys = [...document.querySelectorAll('.settings-shortcut')].map(
         (item) => item.querySelector('kbd')!.innerText,
@@ -543,7 +550,7 @@ it('offers the Show TV tab choice among the everyday options and announces chang
     localStorage.clear();
     resetSharedPreferencesStore();
     const uiState = createJohnnyUIState();
-    setupSettingsUI({ uiState });
+    setupTestSettingsUI({ uiState });
     const control = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;
     expect(localStorage.getItem('jc-tv-tab')).toBe('shown');
     expect(control.value).toBe('shown');
@@ -568,7 +575,7 @@ it('closes settings before calling onOpenDebugPanel and keeps #settings-story-st
         expect(document.getElementById('settings-overlay')!.getAttribute('aria-hidden')).toBe('true');
         expect(debugPanel.inert).toBe(false);
     });
-    const settings = setupSettingsUI({
+    const settings = setupTestSettingsUI({
         storyController: {
             getStoryDay: () => storyDay,
             resetStory: () => {

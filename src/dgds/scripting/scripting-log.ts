@@ -1,3 +1,15 @@
+/**
+ * scripting-log.ts — shared scene-lifecycle logging helpers for the TTM/ADS
+ * opcode layers.
+ *
+ * Debug logging — emitters live in the canonical `log.ts`; the host decides
+ * whether anything prints by pushing flags in via `setLogging()`. Re-exported
+ * here so existing opcode-layer importers keep a stable path.
+ *
+ * Split out of `script-runner.ts` so the TTM/ADS opcode modules and the
+ * dispatch-table module can all depend on these leaf helpers without
+ * importing back through `script-runner.ts` (which would create a cycle).
+ */
 import { traceEvent } from './trace-event.ts';
 import type { TraceSink } from './trace-event.ts';
 import { debugLog, emitSceneLog, getTimestamp, isConsoleLogging, verboseLog } from './log.ts';

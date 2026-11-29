@@ -10,6 +10,7 @@ import type { PreviewRouteStep } from '../../../../dgds/scripting/runtime.ts';
 import type { GagRef } from '../../story-steps.ts';
 import { buildSceneFlowMap } from '../scene-flow-graph.ts';
 import type { PreviewTitleStateProvider } from '../preview-runtime.ts';
+import type { PreferencesStore } from '../../state/preferences-store.ts';
 
 export interface ChildSceneRunRequest {
     mode: 'preview-child';
@@ -47,6 +48,7 @@ interface GagOutlineStep {
 interface SceneOutlineOptions {
     resolveEntry: (name: string) => unknown;
     sequenceTools?: SceneOutlineSequenceTools | null;
+    preferences: PreferencesStore;
     isPanelOpen: () => boolean;
     onAfterPlayChild?: () => void;
 }
@@ -162,6 +164,7 @@ export const sentence = (text: string): string => text.charAt(0).toUpperCase() +
 export function createSceneOutline({
     resolveEntry,
     sequenceTools = null,
+    preferences,
     isPanelOpen,
     onAfterPlayChild,
 }: SceneOutlineOptions): SceneOutlineHandle {
@@ -372,6 +375,7 @@ export function createSceneOutline({
                         host: stage,
                         resolveEntry,
                         sequenceTools,
+                        preferences,
                         script: adsName,
                         gagTag: flow.gag.tag,
                         slot,

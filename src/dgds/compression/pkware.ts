@@ -8,6 +8,8 @@
 import { assertDecompressedLimit, assertValidDecompressionLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './limits.ts';
 
 const LITERAL_END_STREAM = 0x305;
+// StormLib DCL encodes end-of-stream (0x305 = LEN_BASE[15] + 0xff + 0x100) via lengthCode(15) + extraLen(0xff) = 0x10e.
+const END_STREAM_CODE_SUM = 0x10e;
 
 // prettier-ignore
 const DIST_CODE = [
@@ -220,7 +222,7 @@ export const explodePkware = (input: Uint8Array, maxOutputBytes = DEFAULT_MAX_DE
                     wasteBits(extraLenBits);
                 } catch (err) {
                     // End-of-stream marker (0x305) may finish within buffered bits with no trailing byte.
-                    if (lengthCode + extraLen !== 0x10e) {
+                    if (lengthCode + extraLen !== END_STREAM_CODE_SUM) {
                         throw err;
                     }
                 }
