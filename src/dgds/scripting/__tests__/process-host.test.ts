@@ -107,4 +107,39 @@ describe('browser process lifecycle', () => {
         expect(onCompleteB).toHaveBeenCalledWith({ reason: 'restart' });
         expect(__DEBUG__.getState()).toBeNull();
     });
+
+    it('catches errors thrown inside a scheduled tick, logs them, and finishes cleanly without wedging playback', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        let rafCallback: ((timestamp: number) => void) | null = null;
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((cb: (timestamp: number) => void) => {
+                rafCallback = cb;
+                return 29;
+            }),
+        );
+
+        const onComplete = vi.fn();
+        startProcess({
+            type: 'ADS',
+            context: context(),
+            mainContext: context(),
+            data: { name: 'BAD.ADS', resources: [], scenes: [] } as never,
+            resourceProvider: {
+                resolve: () => {
+                    throw new RangeError('Truncated pixel data');
+                },
+                names: () => [],
+            },
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete,
+        });
+
+        expect(() => rafCallback?.(100)).not.toThrow();
+        expect(cancelAnimationFrame).toHaveBeenCalledWith(29);
+        expect(onComplete).toHaveBeenCalledWith({ reason: 'error' });
+        expect(__DEBUG__.getState()).toBeNull();
+        expect(errSpy).toHaveBeenCalled();
+    });
 });

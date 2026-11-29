@@ -73,21 +73,21 @@ export const resolveAgentBrowserBin = (): string => {
         return override;
     }
 
-    if (fs.existsSync('/opt/homebrew/bin/agent-browser')) {
-        return '/opt/homebrew/bin/agent-browser';
-    }
-
     try {
         const resolved = execFileSync('which', ['agent-browser'], { encoding: 'utf8' }).trim();
         if (resolved && fs.existsSync(resolved)) {
             return resolved;
         }
     } catch {
-        // Fall through to loud diagnostic error
+        // Fall through to standard Homebrew path or loud diagnostic error
+    }
+
+    if (fs.existsSync('/opt/homebrew/bin/agent-browser')) {
+        return '/opt/homebrew/bin/agent-browser';
     }
 
     throw new Error(
-        'agent-browser binary not found (checked AGENT_BROWSER_BIN, /opt/homebrew/bin/agent-browser, and PATH). ' +
+        'agent-browser binary not found (checked AGENT_BROWSER_BIN, PATH, and /opt/homebrew/bin/agent-browser). ' +
             'Install agent-browser to run browser E2E tests, or run `pnpm run test:e2e:cli` for pure-Node E2E tests.',
     );
 };

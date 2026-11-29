@@ -36,7 +36,7 @@
         "node-pkware": "^6.0.0"
     },
     "devDependencies": {
-        "@types/node": "^26.6.11",
+        "@types/node": "^24.19.4",
         "@vitest/coverage-v8": "^4.1.12",
         "eslint": "^10.16.0",
         "eslint-config-prettier": "^10.1.9",

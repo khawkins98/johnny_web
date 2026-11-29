@@ -43,9 +43,9 @@ pnpm run lint          # ESLint checks
 pnpm run format:check  # Prettier formatting check
 pnpm test              # Vitest unit/integration suite
 pnpm run test:tools    # Tooling self-tests (presentation lab & oracle)
-pnpm run build         # Production build in dist/
+pnpm run build         # Production build in dist/ (excludes public/data/)
 pnpm run test:e2e      # Opaque-box E2E suite (CLI, build, and browser)
-pnpm run preview       # Serve the production build locally
+pnpm run preview       # Serve the production build locally (uses browser import)
 ```
 
 `pnpm run test:e2e` and `pnpm run test:e2e:browser` require the `agent-browser` CLI and a working Chromium installation (set `AGENT_BROWSER_BIN` to override the binary path). Use `pnpm run test:e2e:cli` for the pure-Node CLI and build E2E checks.

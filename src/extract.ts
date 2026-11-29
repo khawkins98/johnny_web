@@ -13,12 +13,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractTscompArchive, ZipHashMismatchError } from './dgds/archive/tscomp.ts';
+import { ArchiveOutputHashMismatchError, extractTscompArchive, ZipHashMismatchError } from './dgds/archive/tscomp.ts';
 import type { TscompArchiveSpec } from './dgds/archive/tscomp.ts';
 import { johnnyCastaway } from './games/johnny/manifest.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const outDir = path.join(root, 'public', 'data');
+const defaultOutDir = path.join(root, 'public', 'data');
+const outDir = process.env.JOHNNY_DATA_DIR ? path.resolve(process.env.JOHNNY_DATA_DIR) : defaultOutDir;
+const outDirLabel = process.env.JOHNNY_DATA_DIR ? outDir : 'public/data/';
 
 const JOHNNY_ARCHIVE_SPEC: TscompArchiveSpec = {
     ...johnnyCastaway.resources.archiveSpec,
@@ -81,6 +83,11 @@ try {
                     `⚠  Unverified ZIP SHA-256 (continuing due to --force): expected ${expected}, got ${actual}`,
                 );
             },
+            onOutputHashWarning: (entryName, expected, actual) => {
+                console.warn(
+                    `⚠  Unverified ${entryName} SHA-256 (continuing due to --force): expected ${expected}, got ${actual}`,
+                );
+            },
         },
     );
 
@@ -92,7 +99,7 @@ try {
     }
 
     console.log('');
-    console.log('✓  Done! Files written to public/data/');
+    console.log(`✓  Done! Files written to ${outDirLabel}`);
     console.log('   Run: pnpm run dev');
 } catch (error) {
     if (error instanceof ZipHashMismatchError) {
@@ -102,6 +109,13 @@ try {
         console.error(
             '   Tip: pass an extracted .ima/.img floppy image directly, or re-run with --force to try extracting anyway.',
         );
+        process.exit(1);
+    }
+    if (error instanceof ArchiveOutputHashMismatchError) {
+        console.error(`✗  Unverified or corrupted extracted file (${error.entryName}).`);
+        console.error(`   Expected SHA-256: ${error.expected}`);
+        console.error(`   Actual SHA-256:   ${error.actual}`);
+        console.error('   Tip: verify the source floppy image, or re-run with --force to write the files anyway.');
         process.exit(1);
     }
     console.error(`✗  ${error instanceof Error ? error.message : String(error)}`);

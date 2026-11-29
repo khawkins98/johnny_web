@@ -25,6 +25,7 @@ interface GameArchiveCompressedEntry {
 
 interface GameArchiveInstallSpec {
     readonly expectedZipSha256?: string;
+    readonly expectedOutputSha256?: Readonly<Record<string, string>>;
     readonly rawEntries?: readonly string[];
     readonly compressedEntries?: readonly GameArchiveCompressedEntry[];
 }

@@ -105,6 +105,71 @@ const buildSyntheticFat12Image = (
     return ima;
 };
 
+const writeAscii = (target: Uint8Array, offset: number, text: string): void => {
+    for (let i = 0; i < text.length; i++) target[offset + i] = text.charCodeAt(i);
+};
+
+const buildValidPal = (): Uint8Array => {
+    const out = new Uint8Array(780);
+    writeAscii(out, 0, 'PAL\0');
+    writeAscii(out, 8, 'VGA\0');
+    return out;
+};
+
+const buildBmp = ({ truncated }: { truncated: boolean }): Uint8Array => {
+    // Minimal 4x2 BMP with 4x2 = 8 pixels -> needs 4 unpacked bytes (nibble-packed)
+    const out = new Uint8Array(truncated ? 38 : 41);
+    const view = new DataView(out.buffer);
+    writeAscii(out, 0, 'BMP\0');
+    view.setUint16(4, 4, true);
+    view.setUint16(6, 2, true);
+    writeAscii(out, 8, 'INF\0');
+    view.setUint32(12, 6, true);
+    view.setUint16(16, 1, true);
+    view.setUint16(18, 4, true);
+    view.setUint16(20, 2, true);
+    writeAscii(out, 22, 'BIN\0');
+    view.setUint32(26, 9, true);
+    out[30] = 0; // uncompressed
+    view.setUint32(31, 4, true); // expects 4 decoded bytes, truncated leaves only 3 bytes
+    return out;
+};
+
+const buildDgdsPair = (
+    archiveName: string,
+    { corruptBmp = false }: { corruptBmp?: boolean } = {},
+): { mapBytes: Uint8Array; archiveBytes: Uint8Array } => {
+    const entries: Array<{ name: string; payload: Uint8Array }> = [
+        { name: 'JOHN.PAL', payload: buildValidPal() },
+        { name: corruptBmp ? 'BAD.BMP' : 'GOOD.BMP', payload: buildBmp({ truncated: corruptBmp }) },
+    ];
+    let totalArcSize = 0;
+    for (const e of entries) totalArcSize += 17 + e.payload.length;
+
+    const archiveBytes = new Uint8Array(totalArcSize);
+    const arcView = new DataView(archiveBytes.buffer);
+    const mapBytes = new Uint8Array(21 + entries.length * 8);
+    const mapView = new DataView(mapBytes.buffer);
+
+    mapBytes[4] = 1; // numResources = 1
+    writeAscii(mapBytes, 6, archiveName);
+    mapView.setUint16(19, entries.length, true);
+
+    let arcOffset = 0;
+    entries.forEach((entry, idx) => {
+        writeAscii(archiveBytes, arcOffset, entry.name);
+        arcView.setUint32(arcOffset + 13, entry.payload.length, true);
+        archiveBytes.set(entry.payload, arcOffset + 17);
+
+        const mapEntryOffset = 21 + idx * 8;
+        mapView.setUint16(mapEntryOffset, entry.payload.length, true);
+        mapView.setUint32(mapEntryOffset + 4, arcOffset, true);
+        arcOffset += 17 + entry.payload.length;
+    });
+
+    return { mapBytes, archiveBytes };
+};
+
 describe('bottle archive extractor', () => {
     afterEach(() => {
         vi.clearAllMocks();
@@ -112,14 +177,13 @@ describe('bottle archive extractor', () => {
     });
 
     it('extracts and saves arbitrary non-Johnny entries driven by game.resources.archiveSpec', async () => {
-        const mapPayload = new Uint8Array([0x11, 0x22, 0x33, 0x44]);
-        const pakPayload = new Uint8Array([0x55, 0x66, 0x77, 0x88, 0x99]);
+        const { mapBytes: mapPayload, archiveBytes: pakPayload } = buildDgdsPair('GAME.PAK');
         const sndPayload = new Uint8Array([0xaa, 0xbb, 0xcc]);
 
         const ima = buildSyntheticFat12Image([
-            { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapPayload },
-            { name8: 'GAME', ext3: 'PA$', clusters: [3], data: buildTscompEntry('GAME.PAK', pakPayload) },
-            { name8: 'AUDIO', ext3: 'SN$', clusters: [4], data: buildTscompEntry('AUDIO.SND', sndPayload) },
+            { name8: 'WORLD', ext3: 'MAP', clusters: [2, 3], data: mapPayload },
+            { name8: 'GAME', ext3: 'PA$', clusters: [4, 5, 6], data: buildTscompEntry('GAME.PAK', pakPayload) },
+            { name8: 'AUDIO', ext3: 'SN$', clusters: [7], data: buildTscompEntry('AUDIO.SND', sndPayload) },
         ]);
         const zip = zipSync({ 'DISK1.IMA': ima });
         const expectedSha = await sha256Hex(zip);
@@ -172,11 +236,10 @@ describe('bottle archive extractor', () => {
     });
 
     it('derives raw archive entries from game.resources and game.audio when archiveSpec is omitted and warns on hash mismatch', async () => {
-        const mapPayload = new Uint8Array([1, 2, 3]);
-        const pakPayload = new Uint8Array([4, 5, 6]);
+        const { mapBytes: mapPayload, archiveBytes: pakPayload } = buildDgdsPair('CUSTOM.001');
         const ima = buildSyntheticFat12Image([
             { name8: 'CUSTOM', ext3: 'MAP', clusters: [2], data: mapPayload },
-            { name8: 'CUSTOM', ext3: '001', clusters: [3], data: pakPayload },
+            { name8: 'CUSTOM', ext3: '001', clusters: [3, 4], data: pakPayload },
         ]);
         const zip = zipSync({ 'FLOPPY.IMG': ima });
 
@@ -229,8 +292,10 @@ describe('bottle archive extractor', () => {
     });
 
     it('aborts cleanly before persistence and propagates signal to saveFiles when aborted', async () => {
+        const { mapBytes, archiveBytes } = buildDgdsPair('CUSTOM.001');
         const ima = buildSyntheticFat12Image([
-            { name8: 'CUSTOM', ext3: 'MAP', clusters: [2], data: new Uint8Array([1]) },
+            { name8: 'CUSTOM', ext3: 'MAP', clusters: [2], data: mapBytes },
+            { name8: 'CUSTOM', ext3: '001', clusters: [3, 4], data: archiveBytes },
         ]);
         const zip = zipSync({ 'FLOPPY.IMG': ima });
         const game = defineGamePackage({
@@ -239,8 +304,8 @@ describe('bottle archive extractor', () => {
             version: '1.0',
             resources: {
                 map: 'CUSTOM.MAP',
-                archive: 'CUSTOM.MAP',
-                archiveSpec: { rawEntries: ['CUSTOM.MAP'], compressedEntries: [] },
+                archive: 'CUSTOM.001',
+                archiveSpec: { rawEntries: ['CUSTOM.MAP', 'CUSTOM.001'], compressedEntries: [] },
             },
         });
 
@@ -272,5 +337,33 @@ describe('bottle archive extractor', () => {
         ).rejects.toThrow('Cancelled during extract');
         expect(idbMocks.saveFiles).not.toHaveBeenCalled();
         expect(stages).toHaveLength(1);
+    });
+
+    it('rejects corrupted resource entries during import before writing anything to IndexedDB', async () => {
+        const { mapBytes, archiveBytes } = buildDgdsPair('GAME.PAK', { corruptBmp: true });
+        const ima = buildSyntheticFat12Image([
+            { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },
+            { name8: 'GAME', ext3: 'PAK', clusters: [3, 4], data: archiveBytes },
+        ]);
+        const zip = zipSync({ 'CORRUPT.IMA': ima });
+        const game = defineGamePackage({
+            id: 'corrupt-resource-test',
+            title: 'Corrupt Resource Test',
+            version: '1.0',
+            resources: {
+                map: 'WORLD.MAP',
+                archive: 'GAME.PAK',
+                archiveSpec: { rawEntries: ['WORLD.MAP', 'GAME.PAK'], compressedEntries: [] },
+            },
+        });
+
+        await expect(
+            extractArchiveToIndexedDB({
+                buffer: zip,
+                filename: 'corrupt.zip',
+                game,
+            }),
+        ).rejects.toThrow(/Corrupted game resource BAD\.BMP/i);
+        expect(idbMocks.saveFiles).not.toHaveBeenCalled();
     });
 });

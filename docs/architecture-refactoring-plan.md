@@ -12,7 +12,7 @@
 
 ### 1.1 Verified Codebase Footprint (`3654eee`)
 
-All counts below are measured directly on `/Users/khawkins/orca/workspaces/johnny_web/architecture` excluding `*/__tests__/*` and `*.test.*` for production totals (`wc -l` across `.mjs`, `.css`, `.glsl`):
+All counts below are measured directly from the repository root excluding `*/__tests__/*` and `*.test.*` for production totals (`wc -l` across `.mjs`, `.css`, `.glsl`):
 
 | Area | Prod Code Files | Prod Code Lines | Total Non-Test Files (incl. art/JSON/docs) | Notes |
 | --- | ---: | ---: | ---: | --- |
@@ -149,7 +149,7 @@ All counts below are measured directly on `/Users/khawkins/orca/workspaces/johnn
 | --- | --- | --- | --- | --- |
 | **B1. Vite 8 + JSDoc (`tsc --checkJs` on `.mjs`)** | Keep `.mjs` files; annotate types with JSDoc `@typedef` / `@type` comments. | Zero extension changes in `tools/` or `import` paths. | Repo currently has minimal JSDoc types; verbose boilerplate across 18.4k LOC; weak discriminated-union ergonomics for opcodes/events/stores; awkward `typescript-eslint` type-aware rule setup. | **Rejected** |
 | **B2. Vite 8 + TypeScript with Separate `tsc` Emit / `tsx` Runner** | Compile `.ts` -> `dist-node/` or add `tsx`/`vite-node` to run CLIs and `tools/`. | Full TS syntax (including `enum`, namespaces). | Breaks zero-build Node execution of `src/extract`, `src/dump`, `test/render-goldens`, and `tools/*`; adds extra runtime dependencies (`tsx`) or stale build artifacts (`dist-node/`). | **Rejected** |
-| **B3. Vite 8 + Vitest 4 + Strict Erasable TypeScript (`.ts`, Node 24 Native Strip-Types) + ESLint 9 + Prettier** | Migrate `.mjs` → `.ts` with `noEmit: true`, `allowImportingTsExtensions: true`, `verbatimModuleSyntax: true`, `erasableSyntaxOnly: true`, `strict: true`, `noUncheckedIndexedAccess: true`; ESLint 9 flat config (`typescript-eslint` + `eslint-plugin-import-x` + `no-restricted-globals` + `eslint-config-prettier`); Prettier using `.prettierrc.cjs`; Vitest `node` default + 14 `jsdom` pragmas. | **Zero extra runtime transpiler:** Node `v24.18.0` (`process.features.typescript === 'strip'`) runs `.ts` natively with zero flags; Vite 8 & Vitest 4 compile `.ts` natively; zero bundle size increase; full TS discriminated unions and `import type`; ~4.5x faster Vitest wall time (`node` default). | Requires explicit `.ts` extensions on relative imports, `import type` for types, no TS `enum` (use `as const` unions), and one-time import extension updates in `tools/`. | **Recommended** |
+| **B3. Vite 8 + Vitest 4 + Strict Erasable TypeScript (`.ts`, Node 24 Native Strip-Types) + ESLint 10 + Prettier** | Migrate `.mjs` → `.ts` with `noEmit: true`, `allowImportingTsExtensions: true`, `verbatimModuleSyntax: true`, `erasableSyntaxOnly: true`, `strict: true`, `noUncheckedIndexedAccess: true`; ESLint 10 flat config (`typescript-eslint` + `eslint-plugin-import-x` + `no-restricted-globals` + `eslint-config-prettier`); Prettier using `.prettierrc.cjs`; Vitest `node` default + 14 `jsdom` pragmas. | **Zero extra runtime transpiler:** Node `v24.18.0` (`process.features.typescript === 'strip'`) runs `.ts` natively with zero flags; Vite 8 & Vitest 4 compile `.ts` natively; zero bundle size increase; full TS discriminated unions and `import type`; ~4.5x faster Vitest wall time (`node` default). | Requires explicit `.ts` extensions on relative imports, `import type` for types, no TS `enum` (use `as const` unions), and one-time import extension updates in `tools/`. | **Recommended** |
 
 ### 3.3 Dimension C — Language / Transpilation Alternatives (Rust-to-JS/WASM vs. Native JS/TS)
 
@@ -161,7 +161,7 @@ All counts below are measured directly on `/Users/khawkins/orca/workspaces/johnn
 
 ### 3.4 Justified Final Recommendation
 
-Adopt **A3 (Single-Package Strict Layered Architecture) + B3 (Strict Erasable TypeScript + ESLint 9 + Prettier + Vitest `node` default) + C3 (Native JS/TS, no Rust/WASM)**. Every measured symptom in `johnny_web`—boundary leaks in `src/dgds/`, Johnny coupling in `src/bottle/`, scattered `localStorage`/events/globals, imperative DOM/CSS monoliths, and slow global `jsdom` tests—is caused by missing module/state boundaries and missing static verification, not by JavaScript runtime throughput or language limits.
+Adopt **A3 (Single-Package Strict Layered Architecture) + B3 (Strict Erasable TypeScript + ESLint 10 + Prettier + Vitest `node` default) + C3 (Native JS/TS, no Rust/WASM)**. Every measured symptom in `johnny_web`—boundary leaks in `src/dgds/`, Johnny coupling in `src/bottle/`, scattered `localStorage`/events/globals, imperative DOM/CSS monoliths, and slow global `jsdom` tests—is caused by missing module/state boundaries and missing static verification, not by JavaScript runtime throughput or language limits.
 
 ---
 
@@ -301,7 +301,7 @@ Enforced statically via ESLint `import-x/no-restricted-paths` + `no-restricted-g
   - `test.coverage.include`: `['src/**/*.{mjs,ts}']`.
   - `test.coverage.exclude`: `['src/**/*.test.{mjs,ts}', 'src/**/__tests__/**', 'src/extract.{mjs,ts}', 'src/dump.{mjs,ts}', 'src/cli/**', 'src/vite-env.d.ts']`.
 - **`eslint.config.mjs` & Prettier Scope (`.prettierignore`):**
-  - ESLint 9 flat config using `typescript-eslint` (`recommended`), `@typescript-eslint/consistent-type-imports` (`fixStyle: 'separate-type-imports'` required for Node 24 strip-types), `eslint-plugin-import-x` (`no-restricted-paths` implementing §4.2 with `eslint-import-resolver-typescript`), `no-restricted-globals` on pure `src/dgds/`, and `eslint-config-prettier` last.
+  - ESLint 10 flat config using `typescript-eslint` (`recommended`), `@typescript-eslint/consistent-type-imports` (`fixStyle: 'separate-type-imports'` required for Node 24 strip-types), `eslint-plugin-import-x` (`no-restricted-paths` implementing §4.2 with `eslint-import-resolver-typescript`), `no-restricted-globals` on pure `src/dgds/`, and `eslint-config-prettier` last.
   - **Explicit Scope & Ignores:** Both `eslint.config.mjs` (`ignores`) and `.prettierignore` exclude `dist/`, `coverage/`, `traces/`, `public/`, `tools/`, `test/faithfulness-refs/`, and `scratchpad/` so untouched `tools/` (65 `.mjs` files with compact `const $=id=>...` helpers and mixed browser/Node globals) do not fail PR #2 lint/format gates. `lint` and `format` / `format:check` explicitly target `src/`, `test/*.{mjs,ts}`, `vite.config.ts`, and `eslint.config.mjs`. *(Future per-folder ESLint env overrides—`globals.browser` for `tools/presentation-lab/` and `globals.node` for `tools/faithfulness-oracle/` and `tools/story-mix/`—can opt `tools/` in incrementally later.)*
 - **`package.json` Scripts:**
   - Add `"typecheck": "tsc --noEmit"`, `"lint": "eslint src test/*.{mjs,ts} vite.config.ts eslint.config.mjs"`, `"format": "prettier --write src test/*.{mjs,ts} vite.config.ts eslint.config.mjs"`, `"format:check": "prettier --check src test/*.{mjs,ts} vite.config.ts eslint.config.mjs"`, `"test:tools": "node --test tools/presentation-lab/*.test.mjs && node tools/faithfulness-oracle/compare-lifespans.selftest.mjs"`.

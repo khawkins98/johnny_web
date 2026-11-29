@@ -221,17 +221,22 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         const ticks = Math.floor(state.speedRemainder);
         state.speedRemainder -= ticks;
 
-        for (let tick = 0; tick < ticks; tick++) {
-            const result = runtime.tick(DGDS_TICK_MS);
-            framePresenter.present(state, result.presentation);
-            consumeBrowserAudio(result.audioOperations, {
-                audioManager,
-                trace: state.trace,
-            });
-            if (result.completed) {
-                finish('completed');
-                break;
+        try {
+            for (let tick = 0; tick < ticks; tick++) {
+                const result = runtime.tick(DGDS_TICK_MS);
+                framePresenter.present(state, result.presentation);
+                consumeBrowserAudio(result.audioOperations, {
+                    audioManager,
+                    trace: state.trace,
+                });
+                if (result.completed) {
+                    finish('completed');
+                    break;
+                }
             }
+        } catch (error) {
+            browserLogger.error('[DGDS] Runtime tick failed:', error);
+            finish('error');
         }
     });
 

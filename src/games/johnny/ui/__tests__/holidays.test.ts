@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHolidayOverlay, HOLIDAY_SETTING_KEY, holidayForDate } from '../holidays.ts';
+import { HOLIDAY_THEME_VALUES } from '../../state/preferences-store.ts';
+import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS, holidayForDate } from '../holidays.ts';
 
 describe('Johnny holiday overlays', () => {
     beforeEach(() => {
@@ -79,5 +80,9 @@ describe('Johnny holiday overlays', () => {
             ),
         ).toBe(true);
         expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 410, 298);
+    });
+
+    it('keeps HOLIDAY_THEME_OPTIONS aligned with preferences-store HOLIDAY_THEME_VALUES', () => {
+        expect(HOLIDAY_THEME_OPTIONS.map((option) => option.value)).toEqual([...HOLIDAY_THEME_VALUES]);
     });
 });

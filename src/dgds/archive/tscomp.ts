@@ -8,6 +8,7 @@ interface TscompCompressedEntry {
 
 export interface TscompArchiveSpec {
     readonly expectedZipSha256?: string;
+    readonly expectedOutputSha256?: Readonly<Record<string, string>>;
     readonly strictHash: boolean;
     readonly rawEntries: readonly string[];
     readonly compressedEntries: readonly TscompCompressedEntry[];
@@ -16,6 +17,7 @@ export interface TscompArchiveSpec {
 interface ExtractTscompHooks {
     readonly onProgress?: (stage: string) => void;
     readonly onHashWarning?: (expected: string, actual: string) => void;
+    readonly onOutputHashWarning?: (entryName: string, expected: string, actual: string) => void;
 }
 
 export class ZipHashMismatchError extends Error {
@@ -25,6 +27,20 @@ export class ZipHashMismatchError extends Error {
     constructor(expected: string, actual: string) {
         super(`Unsupported or corrupted ZIP file. Expected SHA-256 ${expected}, got ${actual}.`);
         this.name = 'ZipHashMismatchError';
+        this.expected = expected;
+        this.actual = actual;
+    }
+}
+
+export class ArchiveOutputHashMismatchError extends Error {
+    readonly entryName: string;
+    readonly expected: string;
+    readonly actual: string;
+
+    constructor(entryName: string, expected: string, actual: string) {
+        super(`Unverified or corrupted extracted file ${entryName}. Expected SHA-256 ${expected}, got ${actual}.`);
+        this.name = 'ArchiveOutputHashMismatchError';
+        this.entryName = entryName;
         this.expected = expected;
         this.actual = actual;
     }
@@ -294,8 +310,31 @@ export const decompressTscomp = (input: ArrayBuffer | ArrayBufferView): { data: 
     }
 
     const compressed = bytes.slice(dataStart);
-    const data = explode(compressed.buffer);
+    let data: ArrayBuffer;
+    try {
+        data = explode(compressed.buffer);
+    } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new Error(
+            `Decompression failed for ${originalName || 'archive entry'}. The floppy image may be corrupted or fragmented (${detail}).`,
+            { cause: err },
+        );
+    }
     return { data, originalName };
+};
+
+const MAX_FLOPPY_IMAGE_BYTES = 4 * 1024 * 1024;
+
+const hasZipMagic = (input: ArrayBuffer | ArrayBufferView): boolean => {
+    const view = ArrayBuffer.isView(input)
+        ? new Uint8Array(input.buffer, input.byteOffset, Math.min(4, input.byteLength))
+        : new Uint8Array(input, 0, Math.min(4, input.byteLength));
+    return (
+        view.length >= 4 &&
+        view[0] === 0x50 &&
+        view[1] === 0x4b &&
+        ((view[2] === 0x03 && view[3] === 0x04) || (view[2] === 0x05 && view[3] === 0x06))
+    );
 };
 
 const isFloppyZipEntry = (entryName: string): boolean => {
@@ -327,10 +366,10 @@ export const extractTscompArchive = async (
     spec: TscompArchiveSpec,
     hooks: ExtractTscompHooks = {},
 ): Promise<Record<string, ArrayBuffer>> => {
-    const { onProgress, onHashWarning } = hooks;
+    const { onProgress, onHashWarning, onOutputHashWarning } = hooks;
     let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
     const cleanFilename = normalizeArchiveFilename(filename);
-    const isZip = cleanFilename.toLowerCase().endsWith('.zip');
+    const isZip = cleanFilename.toLowerCase().endsWith('.zip') || hasZipMagic(buffer);
 
     if (isZip) {
         if (spec.expectedZipSha256) {
@@ -346,10 +385,23 @@ export const extractTscompArchive = async (
 
         onProgress?.('Extracting floppy image from ZIP...');
         const unzipped = fflate.unzipSync(new Uint8Array(toArrayBuffer(buffer)), {
-            filter: (file) => isFloppyZipEntry(file.name),
+            filter: (file) => {
+                if (!isFloppyZipEntry(file.name)) return false;
+                if (file.originalSize > MAX_FLOPPY_IMAGE_BYTES) {
+                    throw new Error(
+                        `Floppy image ${file.name} inside ZIP exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`,
+                    );
+                }
+                return true;
+            },
         });
         for (const [entryName, entryData] of Object.entries(unzipped)) {
             if (isFloppyZipEntry(entryName)) {
+                if (entryData.byteLength > MAX_FLOPPY_IMAGE_BYTES) {
+                    throw new Error(
+                        `Floppy image ${entryName} inside ZIP exceeds maximum allowed size (${MAX_FLOPPY_IMAGE_BYTES} bytes).`,
+                    );
+                }
                 imaBuffer = entryData;
                 break;
             }
@@ -389,6 +441,21 @@ export const extractTscompArchive = async (
             throw new Error(`Missing raw entry ${rawName}`);
         }
         outputs[rawName] = toArrayBuffer(raw);
+    }
+
+    if (spec.expectedOutputSha256 && Object.keys(spec.expectedOutputSha256).length > 0) {
+        onProgress?.('Verifying extracted files...');
+        for (const [name, expectedHash] of Object.entries(spec.expectedOutputSha256)) {
+            const output = outputs[name];
+            if (!output) continue;
+            const actualHash = await sha256Hex(output);
+            if (actualHash !== expectedHash) {
+                if (spec.strictHash) {
+                    throw new ArchiveOutputHashMismatchError(name, expectedHash, actualHash);
+                }
+                onOutputHashWarning?.(name, expectedHash, actualHash);
+            }
+        }
     }
 
     onProgress?.('Done!');

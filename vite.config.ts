@@ -14,6 +14,22 @@ const buildId =
         }
     })();
 
+const MAX_TRACE_BYTES = 16 * 1024 * 1024;
+
+const isAllowedTraceOrigin = (request: { headers: Record<string, string | string[] | undefined> }): boolean => {
+    const fetchSite = request.headers['sec-fetch-site'];
+    if (fetchSite === 'cross-site') return false;
+    const originHeader = request.headers.origin;
+    if (typeof originHeader !== 'string' || originHeader.length === 0) return true;
+    try {
+        const parsed = new URL(originHeader);
+        const hostHeader = request.headers.host;
+        return typeof hostHeader === 'string' && hostHeader.length > 0 && parsed.host === hostHeader;
+    } catch {
+        return false;
+    }
+};
+
 const dgdsTracePlugin = (): Plugin => {
     let traceSequence = 0;
     return {
@@ -21,9 +37,40 @@ const dgdsTracePlugin = (): Plugin => {
         configureServer(server) {
             server.middlewares.use('/__dgds_trace', (request, response, next) => {
                 if (request.method !== 'POST') return next();
+                if (!isAllowedTraceOrigin(request)) {
+                    response.statusCode = 403;
+                    response.setHeader('content-type', 'application/json');
+                    response.end(JSON.stringify({ error: 'Cross-origin trace uploads are forbidden.' }));
+                    return;
+                }
+                const declaredLength = Number(request.headers['content-length']);
+                if (Number.isFinite(declaredLength) && declaredLength > MAX_TRACE_BYTES) {
+                    response.statusCode = 413;
+                    response.setHeader('content-type', 'application/json');
+                    response.end(JSON.stringify({ error: 'Trace payload exceeds maximum size.' }));
+                    request.destroy();
+                    return;
+                }
                 const chunks: Buffer[] = [];
-                request.on('data', (chunk: Buffer | Uint8Array) => chunks.push(Buffer.from(chunk)));
+                let receivedBytes = 0;
+                let rejected = false;
+                request.on('data', (chunk: Buffer | Uint8Array) => {
+                    if (rejected) return;
+                    const buf = Buffer.from(chunk);
+                    receivedBytes += buf.byteLength;
+                    if (receivedBytes > MAX_TRACE_BYTES) {
+                        rejected = true;
+                        chunks.length = 0;
+                        response.statusCode = 413;
+                        response.setHeader('content-type', 'application/json');
+                        response.end(JSON.stringify({ error: 'Trace payload exceeds maximum size.' }));
+                        request.destroy();
+                        return;
+                    }
+                    chunks.push(buf);
+                });
                 request.on('end', async () => {
+                    if (rejected) return;
                     try {
                         const traceDir = path.resolve(process.cwd(), 'traces');
                         await mkdir(traceDir, { recursive: true });
@@ -112,6 +159,7 @@ export default defineConfig(({ command }) => ({
     },
     test: {
         environment: 'node',
+        setupFiles: ['test/vitest-jsdom-setup.ts'],
         include: ['src/**/*.test.{mjs,ts}', 'test/faithfulness-diff.{mjs,ts}'],
         coverage: {
             provider: 'v8',

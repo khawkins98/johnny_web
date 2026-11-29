@@ -4,12 +4,12 @@ import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../../dgds/resources/bmp.ts';
 import type { DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
 import type { StartTimeStorage } from '../start-time.ts';
-import { resolveBrowserStorage, type StorageAdapter } from '../state/preferences-store.ts';
+import { resolveBrowserStorage, type HolidayThemePreference, type StorageAdapter } from '../state/preferences-store.ts';
 
 export const HOLIDAY_SETTING_KEY = 'jc-holiday-theme';
 
 interface HolidaySpec {
-    readonly name: string;
+    readonly name: Exclude<HolidayThemePreference, 'calendar' | 'none'>;
     readonly label: string;
     readonly start?: number;
     readonly end?: number;

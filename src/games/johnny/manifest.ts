@@ -22,6 +22,11 @@ export const johnnyCastaway = defineGamePackage({
         }),
         archiveSpec: Object.freeze({
             expectedZipSha256: 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c',
+            expectedOutputSha256: Object.freeze({
+                'RESOURCE.MAP': '3d9ec330aab96bbe5a44ce34f5945703862e82b195088590b7adfef5d7345da7',
+                'RESOURCE.001': 'df9c2213f7c0abacf4e302cb53a476f9f220579c07ba350b167e351eed548eae',
+                'SCRANTIC.SCR': '7811b526b36bba2f08326d7a680f2f063190b4278e5a36393fde5a02080b0262',
+            }),
             rawEntries: Object.freeze(['RESOURCE.MAP']),
             compressedEntries: Object.freeze([
                 Object.freeze({ archiveName: 'SCRANTIC.SC$', outputName: 'SCRANTIC.SCR' }),

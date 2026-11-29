@@ -140,6 +140,8 @@ export const loadResources = (buffer: ArrayBuffer, resbuffer: ArrayBuffer): Reso
     };
 };
 
+export const isSupportedResourceType = (type: string): boolean => ResourceType.some((r) => r.type === type);
+
 export const loadResourceEntry = (entry: ResourceEntry): LoadedResource => {
     const resType = ResourceType.find((r) => r.type === entry.type);
     if (!resType) {

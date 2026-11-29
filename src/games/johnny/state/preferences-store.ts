@@ -22,7 +22,15 @@ export type ScaleMode = 'auto' | 'native' | 'integer' | 'freeform' | 'stretch';
 export type TogglePreference = 'on' | 'off';
 export type TimeModePreference = 'original' | 'local';
 type ShelfVisibility = 'shown' | 'receded';
-type HolidayThemePreference = 'calendar' | 'none' | 'st-patricks-day' | 'halloween' | 'christmas' | 'new-year';
+export const HOLIDAY_THEME_VALUES = [
+    'calendar',
+    'none',
+    'st-patricks-day',
+    'halloween',
+    'christmas',
+    'new-year',
+] as const;
+export type HolidayThemePreference = (typeof HOLIDAY_THEME_VALUES)[number];
 
 type CrtModelPreference = 'creative' | 'vga' | 'lottes';
 
@@ -324,10 +332,7 @@ const PREFERENCE_CODECS: { [K in PreferenceKey]: PreferenceCodec<PreferenceMap[K
             return clamped === null ? null : String(clamped);
         },
     },
-    'jc-holiday-theme': enumCodec<HolidayThemePreference>(
-        ['calendar', 'none', 'st-patricks-day', 'halloween', 'christmas', 'new-year'],
-        'calendar',
-    ),
+    'jc-holiday-theme': enumCodec<HolidayThemePreference>(HOLIDAY_THEME_VALUES, 'calendar'),
     'jc-crt-v1': jsonCodec(sanitizeStoredCrtState),
     [PRESET_KEY]: jsonCodec(sanitizeCrtPresetsList),
     'jc-game-vga-v1': vgaCodec,

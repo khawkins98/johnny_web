@@ -3,6 +3,7 @@ import { zipSync } from 'fflate';
 import { implode } from 'node-pkware/simple';
 import vm from 'node:vm';
 import {
+    ArchiveOutputHashMismatchError,
     decompressTscomp,
     extractFromFat12,
     extractTscompArchive,
@@ -330,5 +331,67 @@ describe('tscomp archive unpacker', () => {
             compressedEntries: [],
         });
         expect(new Uint8Array(extractedIma['FILE.DAT']!)).toEqual(payload);
+    });
+
+    it('detects ZIP archives by PK magic even without a .zip extension, wraps explode failures, checks output hashes, and rejects oversized ZIP entries', async () => {
+        const payload = new TextEncoder().encode('OUTPUT-HASH-PAYLOAD');
+        const compressedPayload = new TextEncoder().encode('COMPRESSED-STREAM '.repeat(20));
+        const tscompBytes = buildTscompEntry('COMP.BIN', compressedPayload);
+        const ima = buildSyntheticFat12Image([
+            { name8: 'FILE', ext3: 'DAT', clusters: [2], data: payload },
+            { name8: 'COMP', ext3: 'BI$', clusters: [4, 5], data: tscompBytes },
+        ]);
+        const zip = zipSync({ 'DISK.IMA': ima });
+
+        // N1: extensionless ZIP is detected by PK magic
+        const noExt = await extractTscompArchive(zip, 'archive-noext', {
+            strictHash: false,
+            rawEntries: ['FILE.DAT'],
+            compressedEntries: [{ archiveName: 'COMP.BI$', outputName: 'COMP.BIN' }],
+        });
+        expect(new Uint8Array(noExt['FILE.DAT']!)).toEqual(payload);
+        expect(new Uint8Array(noExt['COMP.BIN']!)).toEqual(compressedPayload);
+
+        // S2: expectedOutputSha256 throws in strict mode and warns otherwise (including raw .ima inputs)
+        const expectedDatSha = await sha256Hex(payload);
+        await expect(
+            extractTscompArchive(ima, 'direct.ima', {
+                strictHash: true,
+                expectedOutputSha256: { 'FILE.DAT': '0'.repeat(64) },
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toBeInstanceOf(ArchiveOutputHashMismatchError);
+
+        const outWarnings: Array<[string, string, string]> = [];
+        const lenientOut = await extractTscompArchive(
+            ima,
+            'direct.ima',
+            {
+                strictHash: false,
+                expectedOutputSha256: { 'FILE.DAT': '0'.repeat(64) },
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            },
+            { onOutputHashWarning: (name, exp, act) => outWarnings.push([name, exp, act]) },
+        );
+        expect(outWarnings).toEqual([['FILE.DAT', '0'.repeat(64), expectedDatSha]]);
+        expect(new Uint8Array(lenientOut['FILE.DAT']!)).toEqual(payload);
+
+        // N2: corrupted PKWARE stream surfaces friendly Decompression failed error
+        const corruptTscomp = tscompBytes.slice();
+        corruptTscomp.fill(0xff, 29 + 'COMP.BIN'.length + 1);
+        expect(() => decompressTscomp(corruptTscomp)).toThrow(/Decompression failed for COMP\.BIN/i);
+
+        // N3: oversized floppy image (>4 MiB) inside ZIP is rejected
+        const oversizedIma = new Uint8Array(4 * 1024 * 1024 + 512);
+        const oversizedZip = zipSync({ 'HUGE.IMA': oversizedIma });
+        await expect(
+            extractTscompArchive(oversizedZip, 'huge.zip', {
+                strictHash: false,
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toThrow(/exceeds maximum allowed size/i);
     });
 });

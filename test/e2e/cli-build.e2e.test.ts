@@ -29,6 +29,16 @@ import {
 const PUBLIC_DATA_DIR = path.join(REPO_ROOT, 'public', 'data');
 const REPO_DUMPS_DIR = path.join(REPO_ROOT, 'dumps');
 
+let distReady = false;
+const ensureDistBuiltOnce = async (): Promise<void> => {
+    if (distReady && fs.existsSync(path.join(REPO_ROOT, 'dist', 'index.html'))) return;
+    if (!fs.existsSync(path.join(REPO_ROOT, 'dist', 'index.html'))) {
+        const res = await runPnpm(['run', 'build'], { timeoutMs: 60_000 });
+        expect(res.exitCode).toBe(0);
+    }
+    distReady = true;
+};
+
 const EXPECTED_ZIP_SHA256 = 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c';
 
 const ARCHIVE_SPEC = {
@@ -170,6 +180,58 @@ describe('F1: CLI extract & dump contracts', () => {
             expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
             expect(snapshotDirState(REPO_DUMPS_DIR)).toEqual(beforeDumps);
         });
+
+        it('[cli] F1-T1-06: extract enforces output hashes for unverified .ima without --force and succeeds into JOHNNY_DATA_DIR with --force', async () => {
+            const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
+            const sandbox = createTempSandbox('f1-t1-06-');
+            const bundle = buildSyntheticArchiveBundle();
+            const zipPath = sandbox.writeFile('synthetic.zip', bundle.zipBytes);
+            const imaPath = sandbox.writeFile('JOHNNY.IMA', bundle.imaBytes);
+            const outZipDir = sandbox.path('out-zip');
+            const outImaDir = sandbox.path('out-ima');
+            const outStrictDir = sandbox.path('out-strict');
+
+            // Without --force, unverified direct .ima must reject output hash mismatch before writing
+            const strictImaRes = await runNode(['src/extract.ts', imaPath], {
+                env: { JOHNNY_DATA_DIR: outStrictDir },
+            });
+            expect(strictImaRes.exitCode).toBe(1);
+            expect(strictImaRes.stderr).toMatch(/Unverified or corrupted extracted file|SHA-256/i);
+            expect(fs.existsSync(outStrictDir)).toBe(false);
+
+            // With --force, ZIP succeeds into JOHNNY_DATA_DIR
+            const forceZipRes = await runNode(['src/extract.ts', '--force', zipPath], {
+                env: { JOHNNY_DATA_DIR: outZipDir },
+            });
+            expect(forceZipRes.exitCode).toBe(0);
+            expect(new Uint8Array(fs.readFileSync(path.join(outZipDir, 'RESOURCE.MAP')))).toEqual(
+                bundle.dgds.resourceMap,
+            );
+            expect(new Uint8Array(fs.readFileSync(path.join(outZipDir, 'RESOURCE.001')))).toEqual(
+                bundle.dgds.resource001,
+            );
+            expect(new Uint8Array(fs.readFileSync(path.join(outZipDir, 'SCRANTIC.SCR')))).toEqual(
+                bundle.dgds.scranticScr,
+            );
+
+            // With --force, direct .ima succeeds into JOHNNY_DATA_DIR and logs unverified warning
+            const forceImaRes = await runNode(['src/extract.ts', '--force', imaPath], {
+                env: { JOHNNY_DATA_DIR: outImaDir },
+            });
+            expect(forceImaRes.exitCode).toBe(0);
+            expect(forceImaRes.stderr).toMatch(/Unverified .* SHA-256/i);
+            expect(new Uint8Array(fs.readFileSync(path.join(outImaDir, 'RESOURCE.MAP')))).toEqual(
+                bundle.dgds.resourceMap,
+            );
+            expect(new Uint8Array(fs.readFileSync(path.join(outImaDir, 'RESOURCE.001')))).toEqual(
+                bundle.dgds.resource001,
+            );
+            expect(new Uint8Array(fs.readFileSync(path.join(outImaDir, 'SCRANTIC.SCR')))).toEqual(
+                bundle.dgds.scranticScr,
+            );
+
+            expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
+        });
     });
 
     describe('Tier 2 — Boundary & Corner Cases', () => {
@@ -271,12 +333,14 @@ describe('F2: Production build (vite build) & static output', () => {
             const beforeData = snapshotDirState(PUBLIC_DATA_DIR);
             const res = await runPnpm(['run', 'build'], { timeoutMs: 60_000 });
             expect(res.exitCode).toBe(0);
+            distReady = true;
             expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'index.html'))).toBe(true);
             expect(fs.existsSync(path.join(REPO_ROOT, 'dist', 'data'))).toBe(false);
             expect(snapshotDirState(PUBLIC_DATA_DIR)).toEqual(beforeData);
         });
 
-        it('[cli] F2-T1-02: dist/ entry HTML & static asset manifest resolve to existing files', () => {
+        it('[cli] F2-T1-02: dist/ entry HTML & static asset manifest resolve to existing files', async () => {
+            await ensureDistBuiltOnce();
             const distDir = path.join(REPO_ROOT, 'dist');
             const indexPath = path.join(distDir, 'index.html');
             expect(fs.existsSync(indexPath)).toBe(true);
@@ -295,7 +359,8 @@ describe('F2: Production build (vite build) & static output', () => {
             }
         });
 
-        it('[cli] F2-T1-03: dist/assets/ bundle and chunk integrity without public/data/ leakage', () => {
+        it('[cli] F2-T1-03: dist/assets/ bundle and chunk integrity without public/data/ leakage', async () => {
+            await ensureDistBuiltOnce();
             const assetsDir = path.join(REPO_ROOT, 'dist', 'assets');
             const files = fs.readdirSync(assetsDir);
             const indexJs = files.filter((f) => /^index-.*\.js$/.test(f));
@@ -405,7 +470,8 @@ describe('F2: Production build (vite build) & static output', () => {
             }
         });
 
-        it('[cli] F2-T2-03: zero public/data/ proprietary files leak anywhere in dist/', () => {
+        it('[cli] F2-T2-03: zero public/data/ proprietary files leak anywhere in dist/', async () => {
+            await ensureDistBuiltOnce();
             const distDir = path.join(REPO_ROOT, 'dist');
             const allFiles = walkFiles(distDir).map((f) => path.relative(distDir, f));
             const forbidden = allFiles.filter(
@@ -416,7 +482,8 @@ describe('F2: Production build (vite build) & static output', () => {
             expect(forbidden).toEqual([]);
         });
 
-        it('[cli] F2-T2-04: dist/assets/ JS and CSS filenames carry content hashes', () => {
+        it('[cli] F2-T2-04: dist/assets/ JS and CSS filenames carry content hashes', async () => {
+            await ensureDistBuiltOnce();
             const assetsDir = path.join(REPO_ROOT, 'dist', 'assets');
             const bundles = fs.readdirSync(assetsDir).filter((f) => /\.(js|css)$/.test(f));
             expect(bundles.length).toBeGreaterThanOrEqual(2);
