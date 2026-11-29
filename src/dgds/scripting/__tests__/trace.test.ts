@@ -70,6 +70,43 @@ describe('structured DGDS tracing', () => {
         expect(trace.dropped).toBe(1);
     });
 
+    it('preserves chronological order across multiple circular-buffer wraps, JSONL, clear, and zero capacity', () => {
+        const trace = createTraceRecorder({ maxEvents: 3 });
+        for (let i = 0; i < 8; i++) {
+            trace.record(`ev-${i}`);
+        }
+
+        expect(trace.dropped).toBe(5);
+        expect(trace.snapshot()).toEqual([
+            { sequence: 5, type: 'ev-5' },
+            { sequence: 6, type: 'ev-6' },
+            { sequence: 7, type: 'ev-7' },
+        ]);
+        expect(trace.toJSONLines()).toBe(
+            '{"sequence":5,"type":"ev-5"}\n{"sequence":6,"type":"ev-6"}\n{"sequence":7,"type":"ev-7"}\n',
+        );
+
+        trace.clear();
+        expect(trace.dropped).toBe(0);
+        expect(trace.snapshot()).toEqual([]);
+        expect(trace.toJSONLines()).toBe('\n');
+        trace.record('after-clear');
+        expect(trace.snapshot()).toEqual([{ sequence: 0, type: 'after-clear' }]);
+
+        const zeroCap = createTraceRecorder({ maxEvents: 0 });
+        zeroCap.record('dropped');
+        expect(zeroCap.dropped).toBe(1);
+        expect(zeroCap.snapshot()).toEqual([]);
+        expect(zeroCap.toJSONLines()).toBe('\n');
+
+        for (const nonFinite of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+            const fallbackTrace = createTraceRecorder({ maxEvents: nonFinite });
+            fallbackTrace.record('kept', { tick: 1 });
+            expect(fallbackTrace.dropped).toBe(0);
+            expect(fallbackTrace.snapshot()).toEqual([{ sequence: 0, type: 'kept', tick: 1 }]);
+        }
+    });
+
     it('persists JSONL to the localhost trace endpoint', async () => {
         const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ path: 'traces/example.jsonl' }) }));
         vi.stubGlobal('fetch', fetchMock);

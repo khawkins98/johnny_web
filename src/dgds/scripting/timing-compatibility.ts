@@ -5,29 +5,29 @@ import { DGDS_TICK_MS, WM_TIMER_MS } from './timing.ts';
 const DEFAULT_TIMING_PROFILE = 'faithful-browser';
 const ORIGINAL_GAME_TICK_MS = 16;
 
-export interface TimingPatch {
+interface TimingPatch {
     readonly name: string;
     readonly map: (ticks: number, meta: { boundary: FrameBoundary; context: Record<string, unknown> }) => number;
 }
 
-export interface TimingCompatibilityOptions {
+interface TimingCompatibilityOptions {
     profile?: string;
     patches?: readonly TimingPatch[];
 }
 
-export interface PresentCadenceStep {
+interface PresentCadenceStep {
     isPresent: boolean;
     accumulatorMs: number;
 }
 
-export interface MappedFrameBoundary {
+interface MappedFrameBoundary {
     readonly authoredDelayTicks: number;
     readonly holdTicks: number;
     readonly profile: string;
     readonly patches: readonly string[];
 }
 
-export interface TimingCompatibility {
+interface TimingCompatibility {
     readonly profile: string;
     readonly patchNames: readonly string[];
     mapTimeLimit: (authoredTicks: number) => number;

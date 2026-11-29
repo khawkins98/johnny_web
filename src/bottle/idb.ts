@@ -1,12 +1,14 @@
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 
-export interface IdbOptions {
+interface IdbOptions {
     reset?: boolean;
     dbName?: string;
 }
 
 const DEFAULT_DB_NAME = 'BottleDGDS';
 const dbPromises = new Map<string, Promise<IDBDatabase>>();
+
+const abortReason = (signal?: AbortSignal): unknown => signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
 const deleteDatabase = (dbName: string): Promise<void> =>
     new Promise<void>((resolve) => {
@@ -87,37 +89,108 @@ export const getDB = ({ reset = false, dbName = DEFAULT_DB_NAME }: IdbOptions = 
     return existing;
 };
 
-export const saveFile = async (
-    name: string,
-    buffer: ArrayBuffer | ArrayBufferView,
-    options?: { dbName?: string },
+export const saveFiles = async (
+    entries: ReadonlyArray<readonly [string, ArrayBuffer | ArrayBufferView]>,
+    options?: { dbName?: string; signal?: AbortSignal },
 ): Promise<void> => {
+    const signal = options?.signal;
+    if (signal?.aborted) throw abortReason(signal);
+    if (entries.length === 0) return;
     const db = await getDB(options);
+    if (signal?.aborted) throw abortReason(signal);
     return new Promise<void>((resolve, reject) => {
         const tx = db.transaction('files', 'readwrite');
+        let settled = false;
+        const onAbort = () => {
+            try {
+                tx.abort();
+            } catch {
+                // Transaction is already committing or finished; let oncomplete/onerror settle truthfully.
+                return;
+            }
+            finish(abortReason(signal));
+        };
+        const finish = (err?: unknown) => {
+            if (settled) return;
+            settled = true;
+            signal?.removeEventListener('abort', onAbort);
+            if (err !== undefined) reject(err);
+            else resolve();
+        };
+        if (signal) {
+            if (signal.aborted) {
+                onAbort();
+                return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+        tx.oncomplete = () => finish();
+        tx.onerror = () => finish(tx.error ?? new Error('IndexedDB transaction failed'));
+        tx.onabort = () =>
+            finish(signal?.aborted ? abortReason(signal) : (tx.error ?? new Error('IndexedDB transaction aborted')));
+        try {
+            const store = tx.objectStore('files');
+            for (const [name, buffer] of entries) {
+                const req = store.put(buffer, name);
+                req.onerror = () => finish(req.error ?? new Error('IndexedDB put failed'));
+            }
+        } catch (err) {
+            finish(err);
+            try {
+                tx.abort();
+            } catch {
+                // Ignore if transaction cannot abort after synchronous error.
+            }
+        }
+    });
+};
+
+export const saveFile = (
+    name: string,
+    buffer: ArrayBuffer | ArrayBufferView,
+    options?: { dbName?: string; signal?: AbortSignal },
+): Promise<void> => saveFiles([[name, buffer]], options);
+
+export const loadFiles = async (
+    names: readonly string[],
+    options?: { dbName?: string },
+): Promise<Array<ArrayBuffer | undefined>> => {
+    if (names.length === 0) return [];
+    const db = await getDB(options);
+    return new Promise<Array<ArrayBuffer | undefined>>((resolve, reject) => {
+        const tx = db.transaction('files', 'readonly');
+        const results = new Array<ArrayBuffer | undefined>(names.length);
         let settled = false;
         const finish = (err?: unknown) => {
             if (settled) return;
             settled = true;
             if (err !== undefined) reject(err);
-            else resolve();
+            else resolve(results);
         };
         tx.oncomplete = () => finish();
         tx.onerror = () => finish(tx.error ?? new Error('IndexedDB transaction failed'));
         tx.onabort = () => finish(tx.error ?? new Error('IndexedDB transaction aborted'));
-        const store = tx.objectStore('files');
-        const req = store.put(buffer, name);
-        req.onerror = () => finish(req.error ?? new Error('IndexedDB put failed'));
+        try {
+            const store = tx.objectStore('files');
+            names.forEach((name, index) => {
+                const req = store.get(name);
+                req.onsuccess = () => {
+                    results[index] = req.result as ArrayBuffer | undefined;
+                };
+                req.onerror = () => finish(req.error ?? new Error('IndexedDB get failed'));
+            });
+        } catch (err) {
+            finish(err);
+            try {
+                tx.abort();
+            } catch {
+                // Ignore if transaction cannot abort after synchronous error.
+            }
+        }
     });
 };
 
 export const loadFile = async (name: string, options?: { dbName?: string }): Promise<ArrayBuffer | undefined> => {
-    const db = await getDB(options);
-    return new Promise<ArrayBuffer | undefined>((resolve, reject) => {
-        const tx = db.transaction('files', 'readonly');
-        const store = tx.objectStore('files');
-        const req = store.get(name);
-        req.onsuccess = () => resolve(req.result as ArrayBuffer | undefined);
-        req.onerror = () => reject(req.error);
-    });
+    const [result] = await loadFiles([name], options);
+    return result;
 };

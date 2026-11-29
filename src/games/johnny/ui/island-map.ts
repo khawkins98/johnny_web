@@ -47,7 +47,7 @@ const picture = (name: string, src: string, className?: string): HTMLImageElemen
 const sameGag = (a: GagRef | null | undefined, b: GagRef | null | undefined): boolean =>
     Boolean(a && b && a.script === b.script && a.tagId === b.tagId);
 
-export interface IslandMapCardOptions {
+interface IslandMapCardOptions {
     gag: DescribedGag;
     name: string;
     kicker: string;
@@ -56,7 +56,7 @@ export interface IslandMapCardOptions {
     priority?: boolean;
 }
 
-export interface IslandMapOptions {
+interface IslandMapOptions {
     place?: string | null;
     day?: number | null;
     filter?: string | null;

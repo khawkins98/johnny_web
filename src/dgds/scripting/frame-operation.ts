@@ -14,11 +14,11 @@ export const FrameOperationType = Object.freeze({
     DRAW_SPRITE: 'draw-sprite',
 } as const);
 
-export type FrameOperationTypeValue = (typeof FrameOperationType)[keyof typeof FrameOperationType];
+type FrameOperationTypeValue = (typeof FrameOperationType)[keyof typeof FrameOperationType];
 
 export type FrameColor = string | PaletteColor;
 
-export interface FrameOperationInput {
+interface FrameOperationInput {
     type: FrameOperationTypeValue;
     slot?: number;
     restoreSlot?: number;

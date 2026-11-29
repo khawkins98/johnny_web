@@ -18,7 +18,7 @@ export interface SettingsStoryController {
     resetStory?: () => number;
 }
 
-export interface SettingsSectionsOptions {
+interface SettingsSectionsOptions {
     getAudioManager: () => BrowserAudioManager | null;
     storyController: SettingsStoryController | null;
     preferences: PreferencesStore;
@@ -30,7 +30,7 @@ export interface SettingsSectionsOptions {
     onCrtActiveChange: (active: boolean) => void;
 }
 
-export interface SettingsSectionsHandle {
+interface SettingsSectionsHandle {
     crt: CrtPresentationController;
     syncOnOpen: () => void;
     destroy: () => void;
@@ -54,38 +54,73 @@ export function buildSettingsSections(
     const recordSetting = (setting: string, value: string | boolean): void => {
         diagnostics.record('user-control', { control: 'setting', setting, value });
     };
+    const createSelectRow = <T extends string>({
+        id,
+        label,
+        options,
+        setting,
+        value,
+        onChange,
+        extra,
+        useTextContent = false,
+    }: {
+        id: string;
+        label: string;
+        options: ReadonlyArray<readonly [T, string]>;
+        setting?: string;
+        value: T;
+        onChange: (next: T) => void;
+        extra?: HTMLElement;
+        useTextContent?: boolean;
+    }): { row: HTMLDivElement; select: HTMLSelectElement } => {
+        const row = document.createElement('div');
+        row.className = 'settings-row';
+        const labelEl = document.createElement('label');
+        if (useTextContent) labelEl.textContent = label;
+        else labelEl.innerText = label;
+        const select = document.createElement('select');
+        if (setting) select.dataset.setting = setting;
+        select.id = id;
+        labelEl.htmlFor = id;
+        for (const [val, text] of options) {
+            const option = document.createElement('option');
+            option.value = val;
+            if (useTextContent) option.textContent = text;
+            else option.innerText = text;
+            select.appendChild(option);
+        }
+        select.value = value;
+        select.onchange = () => onChange(select.value as T);
+        if (extra) {
+            const controls = document.createElement('span');
+            controls.className = 'settings-inline';
+            controls.append(select, extra);
+            row.append(labelEl, controls);
+        } else {
+            row.append(labelEl, select);
+        }
+        return { row, select };
+    };
 
     // Scaling
-    const scaleRow = document.createElement('div');
-    scaleRow.className = 'settings-row';
-    const scaleLabel = document.createElement('label');
-    scaleLabel.innerText = 'Picture size:';
-    const scaleSelect = document.createElement('select');
-    scaleSelect.dataset.setting = 'scale';
-    scaleSelect.id = 'jc-setting-scale';
-    scaleLabel.htmlFor = scaleSelect.id;
-    const scaleOpts = [
-        { val: 'auto', text: 'Automatic' },
-        { val: 'native', text: 'Native size (1×)' },
-        { val: 'integer', text: 'Whole-pixel steps' },
-        { val: 'freeform', text: 'Fit to TV' },
-        { val: 'stretch', text: 'Stretch to fill' },
-    ];
-    scaleOpts.forEach((o) => {
-        const opt = document.createElement('option');
-        opt.value = o.val;
-        opt.innerText = o.text;
-        scaleSelect.appendChild(opt);
+    const { row: scaleRow } = createSelectRow<ScaleMode>({
+        id: 'jc-setting-scale',
+        label: 'Picture size:',
+        setting: 'scale',
+        options: [
+            ['auto', 'Automatic'],
+            ['native', 'Native size (1×)'],
+            ['integer', 'Whole-pixel steps'],
+            ['freeform', 'Fit to TV'],
+            ['stretch', 'Stretch to fill'],
+        ],
+        value: preferences.get('jc-scale-mode'),
+        onChange: (mode) => {
+            preferences.set('jc-scale-mode', mode);
+            onScaleChange(mode);
+            recordSetting('scale', mode);
+        },
     });
-    scaleSelect.value = preferences.get('jc-scale-mode');
-    scaleSelect.onchange = () => {
-        const mode = scaleSelect.value as ScaleMode;
-        preferences.set('jc-scale-mode', mode);
-        onScaleChange(mode);
-        recordSetting('scale', mode);
-    };
-    scaleRow.appendChild(scaleLabel);
-    scaleRow.appendChild(scaleSelect);
     modal.appendChild(scaleRow);
 
     const crt = setupCrtSettings(modal, {
@@ -139,62 +174,48 @@ export function buildSettingsSections(
 
     // Persistent sound compatibility setting. The AudioManager may not exist
     // yet when Settings opens on the intro screen.
-    const audioRow = document.createElement('div');
-    audioRow.className = 'settings-row';
-    const audioLabel = document.createElement('label');
-    audioLabel.innerText = 'Sound:';
-    const audioSelect = document.createElement('select');
-    audioSelect.dataset.setting = 'sound';
-    audioSelect.id = 'jc-setting-sound';
-    audioLabel.htmlFor = audioSelect.id;
-    [
-        { val: 'on', text: 'On' },
-        { val: 'off', text: 'Off' },
-    ].forEach(({ val, text }) => {
-        const option = document.createElement('option');
-        option.value = val;
-        option.innerText = text;
-        audioSelect.appendChild(option);
+    const { row: audioRow, select: audioSelect } = createSelectRow<SoundPreference>({
+        id: 'jc-setting-sound',
+        label: 'Sound:',
+        setting: 'sound',
+        options: [
+            ['on', 'On'],
+            ['off', 'Off'],
+        ],
+        value: preferences.get('jc-sound'),
+        onChange: (value) => {
+            preferences.set('jc-sound', value);
+            getAudioManager()?.setEnabled(value === 'on');
+            recordSetting('sound', value);
+        },
     });
-    audioSelect.value = preferences.get('jc-sound');
-    audioSelect.onchange = () => {
-        const value = audioSelect.value as SoundPreference;
-        preferences.set('jc-sound', value);
-        getAudioManager()?.setEnabled(value === 'on');
-        recordSetting('sound', value);
-    };
     cleanups.push(
         preferences.subscribe('jc-sound', (value) => {
             audioSelect.value = value;
             getAudioManager()?.setEnabled(value === 'on');
         }),
     );
-    audioRow.appendChild(audioLabel);
-    audioRow.appendChild(audioSelect);
     modal.appendChild(audioRow);
 
     // The Show TV tab that remains when the Island TV is hidden (H or Full view).
-    const tvTabRow = document.createElement('div');
-    tvTabRow.className = 'settings-row';
-    const tvTabLabel = document.createElement('label');
-    tvTabLabel.textContent = 'With the TV hidden:';
-    const tvTabSelect = document.createElement('select');
-    tvTabSelect.dataset.setting = 'tv-tab';
-    tvTabSelect.id = 'jc-setting-tv-tab';
-    tvTabLabel.htmlFor = tvTabSelect.id;
-    tvTabSelect.append(
-        new Option('Keep a “Show TV” tab', 'shown'),
-        new Option('Picture only (H brings the TV back)', 'hidden'),
-    );
     const initialTvTab = preferences.get('jc-tv-tab');
-    tvTabSelect.value = initialTvTab;
+    const { row: tvTabRow, select: tvTabSelect } = createSelectRow<TvTabVisibility>({
+        id: 'jc-setting-tv-tab',
+        label: 'With the TV hidden:',
+        setting: 'tv-tab',
+        options: [
+            ['shown', 'Keep a “Show TV” tab'],
+            ['hidden', 'Picture only (H brings the TV back)'],
+        ],
+        value: initialTvTab,
+        useTextContent: true,
+        onChange: (value) => {
+            preferences.set('jc-tv-tab', value);
+            uiState.setTvTab(value);
+            recordSetting('tv-tab', value);
+        },
+    });
     uiState.setTvTab(initialTvTab);
-    tvTabSelect.onchange = () => {
-        const value = tvTabSelect.value as TvTabVisibility;
-        preferences.set('jc-tv-tab', value);
-        uiState.setTvTab(value);
-        recordSetting('tv-tab', value);
-    };
     cleanups.push(
         uiState.on('tvTab', (value) => {
             tvTabSelect.value = value;
@@ -204,96 +225,62 @@ export function buildSettingsSections(
             uiState.setTvTab(value);
         }),
     );
-    tvTabRow.append(tvTabLabel, tvTabSelect);
     modal.appendChild(tvTabRow);
 
     // Moving Clouds Toggle
-    const cloudsRow = document.createElement('div');
-    cloudsRow.className = 'settings-row';
-    const cloudsLabel = document.createElement('label');
-    cloudsLabel.innerText = 'Moving Clouds:';
-    const cloudsSelect = document.createElement('select');
-    cloudsSelect.dataset.setting = 'clouds';
-    cloudsSelect.id = 'jc-setting-clouds';
-    cloudsLabel.htmlFor = cloudsSelect.id;
-    [
-        { val: 'on', text: 'Drifting' },
-        { val: 'off', text: 'Static (Original)' },
-    ].forEach((o) => {
-        const opt = document.createElement('option');
-        opt.value = o.val;
-        opt.innerText = o.text;
-        cloudsSelect.appendChild(opt);
+    const { row: cloudsRow } = createSelectRow<TogglePreference>({
+        id: 'jc-setting-clouds',
+        label: 'Moving Clouds:',
+        setting: 'clouds',
+        options: [
+            ['on', 'Drifting'],
+            ['off', 'Static (Original)'],
+        ],
+        value: preferences.get('jc-clouds'),
+        onChange: (value) => {
+            preferences.set('jc-clouds', value);
+            recordSetting('clouds', value);
+        },
     });
-    cloudsSelect.value = preferences.get('jc-clouds');
-    cloudsSelect.onchange = () => {
-        const value = cloudsSelect.value as TogglePreference;
-        preferences.set('jc-clouds', value);
-        recordSetting('clouds', value);
-    };
-    cloudsRow.appendChild(cloudsLabel);
-    cloudsRow.appendChild(cloudsSelect);
     modal.appendChild(cloudsRow);
 
     // Animated Waves Toggle
-    const wavesRow = document.createElement('div');
-    wavesRow.className = 'settings-row';
-    const wavesLabel = document.createElement('label');
-    wavesLabel.innerText = 'Animated Waves:';
-    const wavesSelect = document.createElement('select');
-    wavesSelect.dataset.setting = 'waves';
-    wavesSelect.id = 'jc-setting-waves';
-    wavesLabel.htmlFor = wavesSelect.id;
-    [
-        { val: 'on', text: 'Rolling (Original)' },
-        { val: 'off', text: 'Static' },
-    ].forEach((o) => {
-        const opt = document.createElement('option');
-        opt.value = o.val;
-        opt.innerText = o.text;
-        wavesSelect.appendChild(opt);
+    const { row: wavesRow } = createSelectRow<TogglePreference>({
+        id: 'jc-setting-waves',
+        label: 'Animated Waves:',
+        setting: 'waves',
+        options: [
+            ['on', 'Rolling (Original)'],
+            ['off', 'Static'],
+        ],
+        value: preferences.get('jc-waves'),
+        onChange: (value) => {
+            preferences.set('jc-waves', value);
+            recordSetting('waves', value);
+        },
     });
-    wavesSelect.value = preferences.get('jc-waves');
-    wavesSelect.onchange = () => {
-        const value = wavesSelect.value as TogglePreference;
-        preferences.set('jc-waves', value);
-        recordSetting('waves', value);
-    };
-    wavesRow.appendChild(wavesLabel);
-    wavesRow.appendChild(wavesSelect);
     modal.appendChild(wavesRow);
 
     // Time of Day
-    const timeRow = document.createElement('div');
-    timeRow.className = 'settings-row';
-    const timeLabel = document.createElement('label');
-    timeLabel.innerText = 'Time of Day:';
-    const timeSelect = document.createElement('select');
-    timeSelect.dataset.setting = 'time';
-    timeSelect.id = 'jc-setting-time';
-    timeLabel.htmlFor = timeSelect.id;
-    [
-        { val: 'original', text: 'Sequence Clock (Original)' },
-        { val: 'local', text: 'Live Local Clock' },
-    ].forEach((o) => {
-        const opt = document.createElement('option');
-        opt.value = o.val;
-        opt.innerText = o.text;
-        timeSelect.appendChild(opt);
+    const { row: timeRow, select: timeSelect } = createSelectRow<TimeModePreference>({
+        id: 'jc-setting-time',
+        label: 'Time of Day:',
+        setting: 'time',
+        options: [
+            ['original', 'Sequence Clock (Original)'],
+            ['local', 'Live Local Clock'],
+        ],
+        value: preferences.get('jc-time'),
+        onChange: (value) => {
+            preferences.set('jc-time', value);
+            recordSetting('time', value);
+        },
     });
-    timeSelect.value = preferences.get('jc-time');
-    timeSelect.onchange = () => {
-        const value = timeSelect.value as TimeModePreference;
-        preferences.set('jc-time', value);
-        recordSetting('time', value);
-    };
     cleanups.push(
         preferences.subscribe('jc-time', (value) => {
             timeSelect.value = value;
         }),
     );
-    timeRow.appendChild(timeLabel);
-    timeRow.appendChild(timeSelect);
     modal.appendChild(timeRow);
 
     // Start Time: the original settings dialog's HHMM "Start Time" (FUN_1008_12f7),
@@ -363,41 +350,27 @@ export function buildSettingsSections(
         'Explicit timeline playback temporarily overrides both clocks; scene requirements still apply.';
     modal.appendChild(startHelp);
 
-    const debugRow = document.createElement('div');
-    debugRow.className = 'settings-row';
-    const debugLabel = document.createElement('label');
-    debugLabel.innerText = 'Diagnostics:';
-    const debugControls = document.createElement('span');
-    debugControls.className = 'settings-inline';
-    const debugSelect = document.createElement('select');
-    debugSelect.id = 'jc-setting-diagnostics';
-    debugLabel.htmlFor = debugSelect.id;
-    [
-        { val: 'off', text: 'Off' },
-        { val: 'on', text: 'On' },
-        { val: 'verbose', text: 'Verbose' },
-    ].forEach(({ val, text }) => {
-        const option = document.createElement('option');
-        option.value = val;
-        option.innerText = text;
-        debugSelect.appendChild(option);
-    });
-    debugSelect.value = diagnostics.mode;
-    debugSelect.onchange = () => {
-        const mode = debugSelect.value as DiagnosticsMode;
-        diagnostics.setMode(mode);
-        recordSetting('diagnostics', mode);
-    };
     const debugBtn = document.createElement('button');
     debugBtn.innerText = 'Panel (D)';
     debugBtn.onclick = () => {
         if (!diagnostics.enabled) diagnostics.setMode('on');
         onOpenDebugPanel?.();
     };
-    debugControls.appendChild(debugSelect);
-    debugControls.appendChild(debugBtn);
-    debugRow.appendChild(debugLabel);
-    debugRow.appendChild(debugControls);
+    const { row: debugRow, select: debugSelect } = createSelectRow<DiagnosticsMode>({
+        id: 'jc-setting-diagnostics',
+        label: 'Diagnostics:',
+        options: [
+            ['off', 'Off'],
+            ['on', 'On'],
+            ['verbose', 'Verbose'],
+        ],
+        value: diagnostics.mode,
+        onChange: (mode) => {
+            diagnostics.setMode(mode);
+            recordSetting('diagnostics', mode);
+        },
+        extra: debugBtn,
+    });
     modal.appendChild(debugRow);
 
     const debugStatus = document.createElement('div');

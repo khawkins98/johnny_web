@@ -5,7 +5,7 @@ import type { SavedBackgroundSlot, SurfacePresenterStateLike } from './surface-f
 import type { DgdsSurface, Rect } from './surface.ts';
 import type { TraceSink } from './trace-event.ts';
 
-export interface CompositionSceneLike {
+interface CompositionSceneLike {
     sceneIdx: number;
     tagId: number;
     sequenceKey: string;

@@ -20,7 +20,7 @@ import {
     type GagRef,
 } from './story-steps.ts';
 
-export interface IslandPlaceSpec {
+interface IslandPlaceSpec {
     readonly id: string;
     readonly name: string;
     readonly x: number;
@@ -29,11 +29,11 @@ export interface IslandPlaceSpec {
     readonly gags: readonly GagRef[];
 }
 
-export interface IslandPlace extends Omit<IslandPlaceSpec, 'gags'> {
+interface IslandPlace extends Omit<IslandPlaceSpec, 'gags'> {
     readonly gags: GagFactsResult<GagRef>[];
 }
 
-export interface StoryTrailEntry {
+interface StoryTrailEntry {
     readonly scene: DescribedGag;
     readonly day: number | null;
     readonly x: number;

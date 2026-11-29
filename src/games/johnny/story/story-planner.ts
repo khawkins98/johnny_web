@@ -62,7 +62,7 @@ export interface StorySelection {
     };
 }
 
-export interface IslandStateOptions {
+interface IslandStateOptions {
     startTime?: number;
     band?: string | null;
     layoutBits?: number;
@@ -71,9 +71,9 @@ export interface IslandStateOptions {
     wavesOff?: boolean;
 }
 
-export type IslandStateBase = Omit<IslandTitleState, 'sceneOffset'>;
+type IslandStateBase = Omit<IslandTitleState, 'sceneOffset'>;
 
-export interface PlannedEntry {
+interface PlannedEntry {
     scene: JohnnySceneRecord;
     walkFrom: JohnnySceneRecord | null;
 }
@@ -376,9 +376,7 @@ export const chooseDebugFinal = (
             candidate.day === 0 &&
             (phase == null || (candidate.tideMin <= phase && phase < candidate.tideMax)) &&
             isLayoutCompatible(anchor.flagsD, accumulateIslandLayout([candidate])) &&
-            (hasAll(anchor.flags, F.VARPOS_OK) ||
-                !hasAll(candidate.flags, F.LEFT_ISLAND) ||
-                hasAll(anchor.flags, F.VARPOS_OK)),
+            (hasAll(anchor.flags, F.VARPOS_OK) || !hasAll(candidate.flags, F.LEFT_ISLAND)),
     );
     return pick(random, candidates) ?? anchor;
 };

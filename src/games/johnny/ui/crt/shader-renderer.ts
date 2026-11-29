@@ -1,5 +1,5 @@
-/** Shared WebGL1 host for the spatial VGA and public-domain CRT-Lottes renderers. */
-export type ShaderUniformValue = number | readonly [number, number];
+/** Shared WebGL1 host for the spatial VGA, Creative, and public-domain CRT-Lottes renderers. */
+type ShaderUniformValue = number | readonly [number, number] | readonly [number, number, number, number];
 
 export interface ShaderRenderer<TSettings = Record<string, unknown>> {
     readonly maxOutputSize: number;
@@ -12,7 +12,11 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
     canvas: HTMLCanvasElement,
     onFailure: (message: string) => void,
     fragment: string,
-    uniforms: (settings: TSettings) => Record<string, ShaderUniformValue>,
+    uniforms: (
+        settings: TSettings,
+        frame: { width: number; height: number; sharp?: number },
+    ) => Record<string, ShaderUniformValue>,
+    options?: { filter?: 'nearest' | 'linear'; maxOutputSize?: number },
 ): ShaderRenderer<TSettings> {
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true });
     if (!gl) throw Error('WebGL unavailable');
@@ -57,8 +61,9 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
         gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
         const texture = track(gl.createTexture(), (t) => gl.deleteTexture(t));
         gl.bindTexture(gl.TEXTURE_2D, texture);
+        const filter = options?.filter === 'linear' ? gl.LINEAR : gl.NEAREST;
         for (const parameter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) {
-            gl.texParameteri(gl.TEXTURE_2D, parameter, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, parameter, filter);
         }
         for (const parameter of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) {
             gl.texParameteri(gl.TEXTURE_2D, parameter, gl.CLAMP_TO_EDGE);
@@ -69,8 +74,10 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
         function uniform(name: string, value: ShaderUniformValue): void {
             if (!locations.has(name)) locations.set(name, gl!.getUniformLocation(program, name));
             const location = locations.get(name) ?? null;
-            if (Array.isArray(value)) gl!.uniform2fv(location, value);
-            else gl!.uniform1f(location, value as number);
+            if (Array.isArray(value)) {
+                if (value.length === 4) gl!.uniform4f(location, value[0], value[1], value[2], value[3]);
+                else gl!.uniform2fv(location, value);
+            } else gl!.uniform1f(location, value as number);
         }
         const lost = (event: Event): void => {
             event.preventDefault();
@@ -79,10 +86,10 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
         canvas.addEventListener('webglcontextlost', lost);
         const maxRb = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) || 4096;
         const maxVp = (gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Iterable<number> | null) ?? [4096, 4096];
-        const limit = Math.min(4096, maxRb, ...maxVp);
+        const limit = Math.min(options?.maxOutputSize ?? 4096, maxRb, ...maxVp);
         return {
             maxOutputSize: limit,
-            draw(source, width, height, settings) {
+            draw(source, width, height, settings, sharp) {
                 if (gl.isContextLost()) throw Error('WebGL context lost');
                 const ratio = Math.min(1, limit / width, limit / height);
                 const w = Math.max(1, Math.round(width * ratio));
@@ -97,7 +104,9 @@ export function createShaderRenderer<TSettings = Record<string, unknown>>(
                 uniform('OutputSize', [w, h]);
                 uniform('TextureSize', [640, 480]);
                 uniform('InputSize', [640, 480]);
-                for (const [name, value] of Object.entries(uniforms(settings))) uniform(name, value);
+                for (const [name, value] of Object.entries(uniforms(settings, { width: w, height: h, sharp }))) {
+                    uniform(name, value);
+                }
                 gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             },
             lose: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),

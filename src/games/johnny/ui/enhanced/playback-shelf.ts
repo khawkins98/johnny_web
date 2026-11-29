@@ -8,7 +8,7 @@ import { PLAYBACK_RATES } from './tv-cabinet.ts';
 export const SHELF_SETTING_KEY = 'jc-shelf';
 export const PEEK_LINGER_MS = 600;
 
-export interface PlaybackShelfOptions {
+interface PlaybackShelfOptions {
     hud: HTMLElement;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
@@ -25,7 +25,7 @@ export interface PlaybackShelfOptions {
     onSoundChange?: () => void;
 }
 
-export interface PlaybackShelfHandle {
+interface PlaybackShelfHandle {
     isHudVisible: () => boolean;
     isShelfReceded: () => boolean;
     isShelfPeeking: () => boolean;

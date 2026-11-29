@@ -3,15 +3,15 @@ import type { LoadedResource } from '../resource.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
 
-export interface BackgroundAssetSpec {
-    name: string;
-    stateKey: string;
+interface BackgroundAssetSpec {
+    readonly name: string;
+    readonly stateKey: string;
 }
 
 export interface BackgroundProfile {
-    oceans: readonly string[];
-    screens?: Readonly<Record<string, number>>;
-    assets?: readonly BackgroundAssetSpec[];
+    readonly oceans?: readonly string[];
+    readonly screens?: Readonly<Record<string, number>>;
+    readonly assets?: readonly BackgroundAssetSpec[];
 }
 
 export interface BackgroundResourceStateLike {
@@ -58,7 +58,7 @@ export const loadOcean = (state: BackgroundResourceStateLike): void => {
     const profile = state.game?.background;
     if (!profile) return;
     if (state.bkgOcean.length === 0) {
-        for (const name of profile.oceans) {
+        for (const name of profile.oceans || []) {
             const resource = loadNamedEntry(state, name);
             if (resource !== undefined) state.bkgOcean.push(resource);
         }

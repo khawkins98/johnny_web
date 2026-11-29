@@ -344,4 +344,43 @@ describe('tv-cabinet', () => {
         // Idempotent second destroy
         expect(() => cabinet.destroy()).not.toThrow();
     });
+
+    it('skips layout measurement when overlays are hidden, skips redundant style writes, and positions OSD on reveal', () => {
+        const canvas = document.createElement('canvas');
+        canvas.id = 'mainCanvas';
+        let currentRect = { left: 12, top: 24, width: 320, height: 240, right: 332, bottom: 264, x: 12, y: 24 };
+        const rectSpy = vi
+            .spyOn(canvas, 'getBoundingClientRect')
+            .mockImplementation(() => ({ ...currentRect, toJSON: () => ({}) }));
+        document.body.appendChild(canvas);
+
+        const { cabinet } = mountCabinet();
+        const pauseOverlay = document.getElementById('jc-pause-overlay')!;
+        const osd = document.getElementById('jc-tv-osd')!;
+
+        // Both pauseOverlay and osd are hidden initially: positionScreenOverlays does not measure.
+        cabinet.render({ playbackRate: 1, paused: false });
+        cabinet.positionScreenOverlays();
+        expect(rectSpy).not.toHaveBeenCalled();
+
+        // screenMessage() positions osd immediately on reveal without waiting for rAF.
+        cabinet.screenMessage('Balanced CRT');
+        expect(rectSpy).toHaveBeenCalledTimes(1);
+        expect(osd.style.left).toBe('12px');
+        expect(osd.style.top).toBe('24px');
+
+        // Repeated calls with unchanged geometry skip style writes.
+        pauseOverlay.style.left = '999px';
+        cabinet.positionScreenOverlays();
+        expect(rectSpy).toHaveBeenCalledTimes(2);
+        expect(pauseOverlay.style.left).toBe('999px');
+
+        // Changed geometry updates styles.
+        currentRect = { left: 30, top: 40, width: 640, height: 480, right: 670, bottom: 520, x: 30, y: 40 };
+        cabinet.positionScreenOverlays();
+        expect(pauseOverlay.style.left).toBe('30px');
+        expect(osd.style.width).toBe('640px');
+
+        cabinet.destroy();
+    });
 });

@@ -8,13 +8,13 @@ import {
 
 const START = '__gag__';
 
-export interface SceneFlowMapNode {
+interface SceneFlowMapNode {
     key: string;
     name: string;
     kind: 'start' | 'scene' | 'stop';
 }
 
-export interface SceneFlowMapEdge {
+interface SceneFlowMapEdge {
     from: string;
     to: string;
     guard: string;
@@ -22,7 +22,7 @@ export interface SceneFlowMapEdge {
     action: 'add' | 'stop';
 }
 
-export interface SceneFlowMap {
+interface SceneFlowMap {
     nodes: SceneFlowMapNode[];
     edges: SceneFlowMapEdge[];
     start: string;

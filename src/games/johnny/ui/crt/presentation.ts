@@ -2,7 +2,7 @@ import { createVga } from './vga.ts';
 import { createLottes } from './lottes.ts';
 import { createCrt } from './renderer.ts';
 import { trackCanvasWrites } from './canvas-writes.ts';
-import type { CrtNumericSettings } from './presets.ts';
+import { crtPresets } from '../../state/preferences-store.ts';
 import type { ShaderRenderer } from './shader-renderer.ts';
 import '../styles/crt-presentation.css';
 
@@ -17,6 +17,7 @@ export interface CrtPresentationSettings {
     scanlines?: number;
     curvature?: number;
     vignette?: number;
+    maskType?: number;
     [key: string]: unknown;
 }
 
@@ -51,38 +52,16 @@ export function createCrtPresentation({
     // With no CRT look, the same GPU path can still resample the picture evenly at sizes where
     // the browser offers only blurry or uneven scaling. It uses the Creative renderer, effects off.
     let resample = false;
-    const NEUTRAL: Readonly<CrtNumericSettings> = Object.freeze({
-        blur: 0,
-        bleed: 0,
-        bloom: 0,
-        scanlines: 0,
-        curvature: 0,
-        vignette: 0,
-    });
     const neutral = (): boolean => !enabled && resample;
     const running = (): boolean => (enabled && !settings?.bypass) || neutral();
-    const factory = (): ((canvas: HTMLCanvasElement, onLost: (message: string) => void) => ShaderRenderer<never>) => {
-        if (neutral())
-            return createCrt as unknown as (
-                canvas: HTMLCanvasElement,
-                onLost: (message: string) => void,
-            ) => ShaderRenderer<never>;
-        if (settings?.model === 'vga') {
-            return createVga as unknown as (
-                canvas: HTMLCanvasElement,
-                onLost: (message: string) => void,
-            ) => ShaderRenderer<never>;
-        }
-        if (settings?.model === 'lottes') {
-            return createLottes as unknown as (
-                canvas: HTMLCanvasElement,
-                onLost: (message: string) => void,
-            ) => ShaderRenderer<never>;
-        }
-        return createCrt as unknown as (
-            canvas: HTMLCanvasElement,
-            onLost: (message: string) => void,
-        ) => ShaderRenderer<never>;
+    const factory = (): ((
+        canvas: HTMLCanvasElement,
+        onLost: (message: string) => void,
+    ) => ShaderRenderer<CrtPresentationSettings>) => {
+        if (neutral()) return createCrt;
+        if (settings?.model === 'vga') return createVga;
+        if (settings?.model === 'lottes') return createLottes;
+        return createCrt;
     };
     const layers = ['mainCanvas', 'canvas']
         .map((id) => root?.querySelector<HTMLCanvasElement>(`#${id}`) ?? null)
@@ -95,7 +74,7 @@ export function createCrtPresentation({
     // What the output currently shows; null forces the next frame to be drawn.
     let shown: string | null = null;
     let output: HTMLCanvasElement | null = null;
-    let renderer: ShaderRenderer<never> | null = null;
+    let renderer: ShaderRenderer<CrtPresentationSettings> | null = null;
     let frame = 0;
     let enabled = false;
     let settings: CrtPresentationSettings | undefined;
@@ -220,7 +199,7 @@ export function createCrtPresentation({
                 context.fillRect(0, 0, 640, 480);
                 for (const layer of layers) context.drawImage(layer, 0, 0, 640, 480);
             }
-            renderer.draw(source, width, height, (plain ? NEUTRAL : settings) as never, sharp);
+            renderer.draw(source, width, height, plain ? crtPresets.neutral : (settings ?? crtPresets.neutral), sharp);
             output.hidden = false;
             root?.classList.add('jc-crt-active');
             shown = state;

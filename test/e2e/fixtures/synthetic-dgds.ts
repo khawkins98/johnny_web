@@ -366,12 +366,16 @@ export const buildSyntheticAds = (tagIds: readonly number[], ttmName = 'MIN.TTM'
     return b.toUint8Array();
 };
 
-const writeFaithfulSeedAt = (buf: Uint8Array, offset: number): void => {
+const writeFaithfulSeedAt = (
+    buf: Uint8Array,
+    offset: number,
+    { i = 55, j = 23, multiplier = 997 }: { i?: number; j?: number; multiplier?: number } = {},
+): void => {
     const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-    view.setUint16(offset, 23, true); // j
-    view.setUint16(offset + 2, 55, true); // i
+    view.setUint16(offset, j, true); // j
+    view.setUint16(offset + 2, i, true); // i
     for (let k = 0; k < 56; k += 1) {
-        view.setUint16(offset + 4 + k * 2, ((k + 1) * 997) & 0xffff, true);
+        view.setUint16(offset + 4 + k * 2, ((k + 1) * multiplier) & 0xffff, true);
     }
 };
 
@@ -524,7 +528,8 @@ export const buildSyntheticDgds = (options: SyntheticDgdsOptions = {}): Syntheti
     if (padResourceForRng && resource001.length < FAITHFUL_RNG_MIN_SIZE) {
         const padded = new Uint8Array(FAITHFUL_RNG_MIN_SIZE);
         padded.set(resource001);
-        writeFaithfulSeedAt(padded, FAITHFUL_RNG_SEED_OFFSET);
+        // Distinct seed from SCRANTIC.SCR so tests fail if RESOURCE.001 is accidentally read instead.
+        writeFaithfulSeedAt(padded, FAITHFUL_RNG_SEED_OFFSET, { i: 42, j: 11, multiplier: 257 });
         resource001 = padded;
     }
 

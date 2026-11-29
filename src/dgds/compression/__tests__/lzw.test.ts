@@ -40,7 +40,7 @@ describe('decompressLZW', () => {
         expect(() => decompressLZW(data, 0, 100)).not.toThrow();
     });
 
-    it('returns an array for any input (never throws due to try/catch)', () => {
+    it('returns an array for any input without throwing', () => {
         const data = dv(0xde, 0xad, 0xbe, 0xef, 0xff, 0xff);
         let result: number[] | undefined;
         expect(() => {

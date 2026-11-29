@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
+import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from '../settings.ts';
+
+afterEach(() => {
+    localStorage.clear();
+    resetSharedPreferencesStore();
+});
 
 describe('settings UI', () => {
     beforeEach(() => {
         document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
         localStorage.clear();
+        resetSharedPreferencesStore();
     });
 
     afterEach(() => {
@@ -315,6 +322,7 @@ it('isolates Settings from launch/playback controls and preserves an already hid
 it('cycles the physical picture dial through actual CRT presets and models', () => {
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     localStorage.clear();
+    resetSharedPreferencesStore();
     const settings = setupSettingsUI();
     expect((document.getElementById('jc-crt-look') as HTMLSelectElement).value).toBe('balanced');
     expect(settings.cyclePicturePreset()).toBe('Soft CRT');
@@ -387,6 +395,7 @@ describe('device-pixel-aware picture sizing', () => {
         document.body.innerHTML = `<div id="root"><canvas width="640" height="480"></canvas></div><section id="enhanced-hud"${hidden ? ' class="is-hidden"' : ''}></section>`;
         document.body.classList.remove('jc-deck-visible', 'jc-full-view');
         localStorage.clear();
+        resetSharedPreferencesStore();
         if (mode) localStorage.setItem('jc-scale-mode', mode);
         vi.stubGlobal('innerWidth', width);
         vi.stubGlobal('innerHeight', height);
@@ -462,6 +471,7 @@ it('sizes the cabinet from the receded mode, not from where a sliding or peeking
         '<div id="root"><canvas></canvas></div><section id="enhanced-hud"><div id="jc-cabinet"></div><nav id="jc-deck"></nav></section>';
     document.body.classList.add('jc-deck-visible');
     localStorage.clear();
+    resetSharedPreferencesStore();
     localStorage.setItem('jc-scale-mode', 'stretch'); // Fills the opening, so the root style shows its size.
     vi.stubGlobal('innerWidth', 1440);
     vi.stubGlobal('innerHeight', 1000);
@@ -518,6 +528,7 @@ it('sizes the cabinet from the receded mode, not from where a sliding or peeking
 it('keeps an existing shelf preference when seeding defaults and lists the B shortcut', () => {
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     localStorage.clear();
+    resetSharedPreferencesStore();
     localStorage.setItem('jc-shelf', 'receded');
     setupSettingsUI();
     expect(localStorage.getItem('jc-shelf')).toBe('receded');
@@ -530,6 +541,7 @@ it('keeps an existing shelf preference when seeding defaults and lists the B sho
 it('offers the Show TV tab choice among the everyday options and announces changes', () => {
     document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
     localStorage.clear();
+    resetSharedPreferencesStore();
     const uiState = createJohnnyUIState();
     setupSettingsUI({ uiState });
     const control = document.querySelector('[data-setting="tv-tab"]') as HTMLSelectElement;

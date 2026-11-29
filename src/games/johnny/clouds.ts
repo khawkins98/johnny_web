@@ -24,6 +24,8 @@
 // chooses the word source; the story controller keeps clouds off the shared
 // story stream (rng-port.md).
 
+import { selectWeightedBucket } from '../../dgds/scripting/faithful-rng.ts';
+
 export const CLOUD_SLOTS = 15;
 
 const SCREEN_W = 640;
@@ -47,19 +49,6 @@ const CLOUD_DIMENSIONS: Readonly<Record<CloudFrame, readonly [number, number]>> 
 
 const CLOUD_FRAMES: readonly CloudFrame[] = [17, 16, 15];
 
-/** FUN_1018_1f1b: each weight covers weight * 655 raw words (inclusive); 0 past them all. */
-const weightedBucket = (word: () => number, weights: readonly number[]): number => {
-    let remaining = word();
-    for (let index = 0; index < weights.length; index++) {
-        const weight = weights[index];
-        if (weight === undefined) continue;
-        const threshold = weight * 655;
-        if (remaining <= threshold) return index + 1;
-        remaining -= threshold;
-    }
-    return 0;
-};
-
 /** A raw 16-bit word source from a Math.random-style float source. */
 export const wordsFromRandom =
     (random: () => number): (() => number) =>
@@ -72,11 +61,11 @@ export const wordsFromRandom =
  */
 export const bakeClouds = (word: () => number): CloudDescriptor[] => {
     const caps: Record<CloudFrame, number> = { 17: 2, 16: 4, 15: 8 };
-    const wind = weightedBucket(word, [50]) === 0 ? 1 : -1;
+    const wind = selectWeightedBucket(word(), [50]) === 0 ? 1 : -1;
     const clouds: CloudDescriptor[] = [];
     for (let slot = 0; slot < CLOUD_SLOTS; slot++) {
-        if (weightedBucket(word, [30]) === 0) continue;
-        const size = weightedBucket(word, [5, 10, 15]);
+        if (selectWeightedBucket(word(), [30]) === 0) continue;
+        const size = selectWeightedBucket(word(), [5, 10, 15]);
         if (size === 0) continue;
         // bucket 1 tries big first, 2 medium, 3 small; a spent size falls through
         const frame = CLOUD_FRAMES.slice(size - 1).find((f) => caps[f] > 0);

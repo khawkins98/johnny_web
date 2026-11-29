@@ -6,10 +6,10 @@
 export const OVERRIDE_KINDS = ['timing-correction', 'diagnostics', 'enhancement', 'host-loop'] as const;
 export const OVERRIDE_BINDINGS = ['injected', 'host'] as const;
 
-export type OverrideKind = (typeof OVERRIDE_KINDS)[number];
-export type OverrideBinding = (typeof OVERRIDE_BINDINGS)[number];
+type OverrideKind = (typeof OVERRIDE_KINDS)[number];
+type OverrideBinding = (typeof OVERRIDE_BINDINGS)[number];
 
-export interface OverrideEntry {
+interface OverrideEntry {
     readonly module: string;
     readonly kind: OverrideKind;
     readonly binding: OverrideBinding;

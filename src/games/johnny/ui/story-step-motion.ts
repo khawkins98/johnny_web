@@ -9,8 +9,8 @@
  */
 
 const STEP_LEVELS = Object.freeze(['home', 'detail'] as const);
-export type StepLevel = (typeof STEP_LEVELS)[number];
-export type StepDirection = 'forward' | 'back';
+type StepLevel = (typeof STEP_LEVELS)[number];
+type StepDirection = 'forward' | 'back';
 
 /** 'forward' when moving from the map into one scene, 'back' when returning, else null. */
 export function stepDirection(fromLevel: StepLevel, toLevel: StepLevel): StepDirection | null {

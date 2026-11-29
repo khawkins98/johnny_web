@@ -6,10 +6,12 @@ import { defineGamePackage } from '../game-package.ts';
 
 const idbMocks = vi.hoisted(() => ({
     saveFile: vi.fn(async () => {}),
+    saveFiles: vi.fn<(...args: unknown[]) => Promise<void>>(async () => {}),
 }));
 
 vi.mock('../idb.ts', () => ({
     saveFile: idbMocks.saveFile,
+    saveFiles: idbMocks.saveFiles,
 }));
 
 import { buildArchiveSpec, extractArchiveToIndexedDB } from '../extractor.ts';
@@ -151,14 +153,16 @@ describe('bottle archive extractor', () => {
         expect(new Uint8Array(outputs['WORLD.MAP']!)).toEqual(mapPayload);
         expect(new Uint8Array(outputs['GAME.PAK']!)).toEqual(pakPayload);
         expect(new Uint8Array(outputs['AUDIO.SND']!)).toEqual(sndPayload);
-        expect(idbMocks.saveFile).toHaveBeenCalledTimes(3);
-        expect(idbMocks.saveFile).toHaveBeenCalledWith('WORLD.MAP', expect.any(ArrayBuffer), {
-            dbName: 'CustomGameDB',
-        });
-        expect(idbMocks.saveFile).toHaveBeenCalledWith('GAME.PAK', expect.any(ArrayBuffer), { dbName: 'CustomGameDB' });
-        expect(idbMocks.saveFile).toHaveBeenCalledWith('AUDIO.SND', expect.any(ArrayBuffer), {
-            dbName: 'CustomGameDB',
-        });
+        expect(idbMocks.saveFiles).toHaveBeenCalledTimes(1);
+        expect(idbMocks.saveFiles).toHaveBeenCalledWith(
+            expect.arrayContaining([
+                ['WORLD.MAP', expect.any(ArrayBuffer)],
+                ['GAME.PAK', expect.any(ArrayBuffer)],
+                ['AUDIO.SND', expect.any(ArrayBuffer)],
+            ]),
+            { dbName: 'CustomGameDB' },
+        );
+        expect(idbMocks.saveFiles.mock.calls[0]![0]).toHaveLength(3);
         expect(stages.at(-1)).toBe('Done!');
     });
 
@@ -194,8 +198,14 @@ describe('bottle archive extractor', () => {
         });
 
         expect(warnSpy).toHaveBeenCalledOnce();
-        expect(idbMocks.saveFile).toHaveBeenCalledWith('CUSTOM.MAP', expect.any(ArrayBuffer), undefined);
-        expect(idbMocks.saveFile).toHaveBeenCalledWith('CUSTOM.001', expect.any(ArrayBuffer), undefined);
+        expect(idbMocks.saveFiles).toHaveBeenCalledTimes(1);
+        expect(idbMocks.saveFiles).toHaveBeenCalledWith(
+            expect.arrayContaining([
+                ['CUSTOM.MAP', expect.any(ArrayBuffer)],
+                ['CUSTOM.001', expect.any(ArrayBuffer)],
+            ]),
+            undefined,
+        );
 
         const defaultSpec = buildArchiveSpec(
             defineGamePackage({
@@ -211,5 +221,51 @@ describe('bottle archive extractor', () => {
             rawEntries: ['A.MAP', 'A.PAK', 'A.SND'],
             compressedEntries: [],
         });
+    });
+
+    it('aborts cleanly before persistence and propagates signal to saveFiles when aborted', async () => {
+        const ima = buildSyntheticFat12Image([
+            { name8: 'CUSTOM', ext3: 'MAP', clusters: [2], data: new Uint8Array([1]) },
+        ]);
+        const zip = zipSync({ 'FLOPPY.IMG': ima });
+        const game = defineGamePackage({
+            id: 'abort-test',
+            title: 'Abort Test',
+            version: '1.0',
+            resources: {
+                map: 'CUSTOM.MAP',
+                archive: 'CUSTOM.MAP',
+                archiveSpec: { rawEntries: ['CUSTOM.MAP'], compressedEntries: [] },
+            },
+        });
+
+        const preAborted = new AbortController();
+        preAborted.abort(new DOMException('Cancelled early', 'AbortError'));
+        await expect(
+            extractArchiveToIndexedDB({
+                buffer: zip,
+                filename: 'abort.zip',
+                game,
+                signal: preAborted.signal,
+            }),
+        ).rejects.toThrow('Cancelled early');
+        expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+
+        const midController = new AbortController();
+        const stages: string[] = [];
+        await expect(
+            extractArchiveToIndexedDB({
+                buffer: zip,
+                filename: 'abort.zip',
+                game,
+                signal: midController.signal,
+                onProgress: (stage) => {
+                    stages.push(stage);
+                    midController.abort(new DOMException('Cancelled during extract', 'AbortError'));
+                },
+            }),
+        ).rejects.toThrow('Cancelled during extract');
+        expect(idbMocks.saveFiles).not.toHaveBeenCalled();
+        expect(stages).toHaveLength(1);
     });
 });

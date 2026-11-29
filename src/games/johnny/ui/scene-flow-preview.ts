@@ -1,16 +1,8 @@
 import { DGDS_TICK_MS } from '../../../dgds/scripting/timing.ts';
 import { __DEBUG__ } from '../../../dgds/hosts/browser-process.ts';
 import type { DgdsRuntimeState, DgdsTitleState, PreviewRouteStep } from '../../../dgds/scripting/runtime.ts';
-import { createJohnnyPreviewRuntime, createPreviewCanvas } from './preview-runtime.ts';
+import { createJohnnyPreviewRuntime, createPreviewCanvas, type PreviewTitleStateProvider } from './preview-runtime.ts';
 import { bandForPhase } from '../story-steps.ts';
-
-export interface SceneFlowPreviewTools {
-    preview?: (
-        script: string,
-        tagId: number,
-        options?: { storyDay?: number; band?: string | null },
-    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
-}
 
 // Reuse the live island only when the preview represents the same day and band.
 export const sceneFlowPreviewTitleState = ({
@@ -22,7 +14,7 @@ export const sceneFlowPreviewTitleState = ({
     band = null,
 }: {
     live: DgdsRuntimeState | null;
-    sequenceTools?: SceneFlowPreviewTools | null;
+    sequenceTools?: PreviewTitleStateProvider | null;
     script: string;
     gagTag: number;
     storyDay: number;
@@ -60,7 +52,7 @@ export function mountSceneFlowPreview({
 }: {
     host: HTMLElement;
     resolveEntry: (name: string) => unknown;
-    sequenceTools?: SceneFlowPreviewTools | null;
+    sequenceTools?: PreviewTitleStateProvider | null;
     script: string;
     gagTag: number;
     slot: number;

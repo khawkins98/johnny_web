@@ -3,7 +3,7 @@
 export const FAITHFUL_RNG_SEED_OFFSET = 0x19ae2;
 const FAITHFUL_RNG_TABLE_SIZE = 56;
 
-export interface FaithfulSeed {
+interface FaithfulSeed {
     i: number;
     j: number;
     table: ArrayLike<number>;
@@ -15,7 +15,7 @@ export interface FaithfulRngDraw {
     readonly raw: number;
 }
 
-export interface FaithfulRngOptions {
+interface FaithfulRngOptions {
     onDraw?: ((draw: FaithfulRngDraw) => void) | null;
 }
 
@@ -37,12 +37,33 @@ export function extractFaithfulSeed(
         data instanceof ArrayBuffer ? new DataView(data) : new DataView(data.buffer, data.byteOffset, data.byteLength);
     const j = view.getUint16(offset, true);
     const i = view.getUint16(offset + 2, true);
+    if (i >= FAITHFUL_RNG_TABLE_SIZE || j >= FAITHFUL_RNG_TABLE_SIZE) {
+        throw new RangeError(
+            `extractFaithfulSeed: invalid lag indices (${i}, ${j}); expected < ${FAITHFUL_RNG_TABLE_SIZE}`,
+        );
+    }
     const table = new Uint16Array(FAITHFUL_RNG_TABLE_SIZE);
+    let hasNonZero = false;
     for (let k = 0; k < FAITHFUL_RNG_TABLE_SIZE; k++) {
-        table[k] = view.getUint16(offset + 4 + k * 2, true);
+        const word = view.getUint16(offset + 4 + k * 2, true);
+        table[k] = word;
+        if (word !== 0) hasNonZero = true;
+    }
+    if (!hasNonZero) {
+        throw new RangeError('extractFaithfulSeed: seed table is all zeros');
     }
     return { i, j, table };
 }
+
+export const selectWeightedBucket = (rawWord: number, weights: readonly number[]): number => {
+    let remaining = rawWord;
+    for (let index = 0; index < weights.length; index++) {
+        const threshold = (weights[index] ?? 0) * 655;
+        if (remaining <= threshold) return index + 1;
+        remaining -= threshold;
+    }
+    return 0;
+};
 
 export function createFaithfulRng(seed: FaithfulSeed, { onDraw = null }: FaithfulRngOptions = {}): FaithfulRng {
     if (!seed || typeof seed.i !== 'number' || typeof seed.j !== 'number' || !seed.table) {
@@ -76,15 +97,8 @@ export function createFaithfulRng(seed: FaithfulSeed, { onDraw = null }: Faithfu
             return nextWord(site) % divisor;
         },
         bit: (mask: number, site = 'bit-test'): number => nextWord(site) & mask,
-        weightedBucket: (weights: readonly number[], site = 'weighted-bucket'): number => {
-            let remaining = nextWord(site);
-            for (let index = 0; index < weights.length; index++) {
-                const threshold = (weights[index] ?? 0) * 655;
-                if (remaining <= threshold) return index + 1;
-                remaining -= threshold;
-            }
-            return 0;
-        },
+        weightedBucket: (weights: readonly number[], site = 'weighted-bucket'): number =>
+            selectWeightedBucket(nextWord(site), weights),
         pick: (total: number, site = 'ads-random'): number => {
             const raw = nextWord(site);
             if (!(total > 0)) return 1;

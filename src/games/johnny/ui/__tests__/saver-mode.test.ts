@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createJohnnyUIState } from '../../state/ui-events.ts';
-import { isSaverRequest, saverLinkFor, setupSaverMode, POINTER_IDLE_MS } from '../saver-mode.ts';
+import { saverLinkFor, setupSaverMode, POINTER_IDLE_MS } from '../saver-mode.ts';
 
 const visit = (address: string) => window.history.replaceState(null, '', address);
 /** MutationObserver callbacks are delivered as microtasks. */
@@ -18,17 +18,6 @@ const wakeLock = () => {
 };
 
 describe('screensaver link', () => {
-    it('recognises the saver flag, and lets it be switched off', () => {
-        expect(isSaverRequest('?saver')).toBe(true);
-        expect(isSaverRequest('?saver=1')).toBe(true);
-        expect(isSaverRequest('?faithfulRng=on&saver')).toBe(true);
-        expect(isSaverRequest('')).toBe(false);
-        expect(isSaverRequest('?screensaver')).toBe(false);
-        expect(isSaverRequest('?saver=off')).toBe(false);
-        expect(isSaverRequest('?saver=0')).toBe(false);
-        expect(isSaverRequest('?saver=false')).toBe(false);
-    });
-
     it('points at this copy of the app, without the scene being watched or a data reset', () => {
         expect(
             saverLinkFor({

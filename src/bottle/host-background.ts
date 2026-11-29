@@ -1,4 +1,4 @@
-import type { DgdsRuntimeState } from '../dgds/scripting/runtime.ts';
+import type { BackgroundDecoratorState } from '../dgds/hosts/browser-frame-presenter.ts';
 
 /**
  * Keep the host-owned background visible while an ADS runtime plays.
@@ -13,9 +13,9 @@ import type { DgdsRuntimeState } from '../dgds/scripting/runtime.ts';
  * `presentHost(context)` draws the host background and returns its state, or
  * null when the host has none (for example, a non-island selection).
  */
-export interface HostBackgroundOptions<TContext = unknown, THostState = unknown> {
+interface HostBackgroundOptions<TContext = unknown, THostState = unknown> {
     presentHost: (context: TContext) => THostState | null;
-    backgroundDecorator?: ((state: THostState | DgdsRuntimeState, context: TContext) => void) | null;
+    backgroundDecorator?: ((state: THostState | BackgroundDecoratorState, context: TContext) => void) | null;
 }
 
 export const withHostBackground =
@@ -23,7 +23,7 @@ export const withHostBackground =
         presentHost,
         backgroundDecorator,
     }: HostBackgroundOptions<TContext, THostState>) =>
-    (state: DgdsRuntimeState, context: TContext): void => {
+    (state: BackgroundDecoratorState, context: TContext): void => {
         const runtimeHasBackground = Boolean(state.bkgScreen) || (state.bkgOcean?.length ?? 0) > 0;
         const hostState = runtimeHasBackground ? null : presentHost(context);
         backgroundDecorator?.(hostState ?? state, context);

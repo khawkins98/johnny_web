@@ -8,11 +8,13 @@ import { TTMDispatch } from './script-dispatch.ts';
 import type { TtmOpcodeState } from './ttm-opcodes.ts';
 import type { TtmCommand } from '../resources/ttm.ts';
 
-export interface ScriptCommandLike {
+interface ScriptCommandLike {
     opcode: number;
     params?: Array<number | string>;
     line?: string | null;
 }
+
+const TTM_OPCODE_HANDLERS = new Map(TTMDispatch.map((entry) => [entry.opcode, entry.callback]));
 
 /**
  * Initialize host assets from a separate TTM frame-zero prologue.
@@ -20,7 +22,7 @@ export interface ScriptCommandLike {
 export const runSetupOps = (state: TtmOpcodeState, ops: readonly (TtmCommand | ScriptCommandLike)[]): void => {
     for (const c of ops) {
         if (c.opcode === 0x0ff0) continue;
-        TTMDispatch.find((ct) => ct.opcode === c.opcode)?.callback(state, ...(c.params ?? []));
+        TTM_OPCODE_HANDLERS.get(c.opcode)?.(state, ...(c.params ?? []));
     }
 };
 
@@ -59,15 +61,15 @@ export const runScript = (
     for (let i = startIdx; i < script.length; i++) {
         const c = script[i];
         if (!c) continue;
-        const type = TTMDispatch.find((ct) => ct.opcode === c.opcode);
-        if (!type) {
+        const handler = TTM_OPCODE_HANDLERS.get(c.opcode);
+        if (!handler) {
             continue;
         }
         if (i === script.length - 1) {
             state.lastCommand = true;
         }
         state.reentryNow = i;
-        type.callback(state, ...(c.params ?? []));
+        handler(state, ...(c.params ?? []));
         if (state.jumpTo !== undefined) {
             i = state.jumpTo - 1;
             state.reentry = i;

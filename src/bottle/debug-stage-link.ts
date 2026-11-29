@@ -1,6 +1,6 @@
 const MODES = new Set(['preview', 'sequence'] as const);
 
-export type DebugStageMode = 'preview' | 'sequence';
+type DebugStageMode = 'preview' | 'sequence';
 
 export interface DebugStageLink {
     readonly script: string;
@@ -10,7 +10,7 @@ export interface DebugStageLink {
     readonly band?: string;
 }
 
-export interface DebugStageInput {
+interface DebugStageInput {
     script: string;
     tagId: number;
     storyDay?: number;
@@ -18,7 +18,7 @@ export interface DebugStageInput {
     band?: string | null;
 }
 
-export interface DebugStageLinkOptions {
+interface DebugStageLinkOptions {
     readonly dayCount?: number;
     readonly extensions?: readonly string[];
 }

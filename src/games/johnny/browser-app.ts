@@ -5,7 +5,7 @@ import { johnnyCastaway } from './manifest.ts';
 import './ui/styles/index.ts';
 import { setupEnhancedUI } from './ui/enhanced.ts';
 import { setupSettingsUI, SOUND_SETTING_KEY } from './ui/settings.ts';
-import { setupSceneFlowPanel } from './ui/scene-flow-panel.ts';
+import { createTimelineDialog } from './ui/timeline/timeline-dialog.ts';
 import { setupShareLink } from './ui/share-link.ts';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS } from './ui/holidays.ts';
 import { createJohnnyStoryController } from './story-controller.ts';
@@ -18,7 +18,7 @@ import { getSharedPreferencesStore, type PreferencesStore } from './state/prefer
 import { createJohnnyUIState, type JohnnyUIState } from './state/ui-events.ts';
 import { createUrlSyncService, type UrlSyncService } from './state/url-sync.ts';
 
-export interface JohnnyAppOptions {
+interface JohnnyAppOptions {
     uiState?: JohnnyUIState;
     urlSync?: UrlSyncService;
     preferences?: PreferencesStore;
@@ -134,7 +134,7 @@ export const runJohnnyCastaway = ({
             }),
         // The Timeline, plus the address bar following what is playing (same story tools).
         setupSceneFlowUI: (options) => {
-            const panel = setupSceneFlowPanel({
+            const panel = createTimelineDialog({
                 resolveEntry: options.resolveEntry,
                 sequenceTools: options.sequenceTools,
                 preferences,

@@ -1,8 +1,4 @@
-import {
-    createPreferencesStore,
-    getSharedPreferencesStore,
-    type PreferencesStore,
-} from '../../state/preferences-store.ts';
+import { resolveControlsPreferences, type PreferencesStore } from '../../state/preferences-store.ts';
 import { presets, sanitizeSettings, type CrtNumericKey, type CrtSettings, type StorageLike } from './presets.ts';
 
 interface ControlDefinition {
@@ -82,7 +78,7 @@ const definitions: readonly ControlDefinition[] = [
     },
 ];
 
-export interface CrtControlsHandle {
+interface CrtControlsHandle {
     getSettings: () => CrtSettings;
     applySettings: (settings: Partial<Record<keyof CrtSettings, unknown>> | null) => void;
 }
@@ -100,11 +96,7 @@ export function setupCrtControls(
         preferences?: PreferencesStore;
     } = {},
 ): CrtControlsHandle {
-    const prefs =
-        preferences ??
-        (storage !== undefined
-            ? createPreferencesStore({ storage, migrateOnInit: false })
-            : getSharedPreferencesStore());
+    const prefs = resolveControlsPreferences({ preferences, storage });
     const rows = new Map<
         CrtNumericKey,
         { toggle: HTMLInputElement; slider: HTMLInputElement; value: HTMLOutputElement; definition: ControlDefinition }
@@ -265,15 +257,19 @@ export function setupCrtControls(
     };
     saved.append(select, name, save, remove, status);
     refresh();
+    const rowValue = (key: CrtNumericKey): number => {
+        const row = rows.get(key);
+        return row?.toggle.checked ? Number(row.slider.value) : 0;
+    };
     function getSettings(): CrtSettings {
         return {
             bypass: bypass.checked,
-            blur: rows.get('blur')?.toggle.checked ? Number(rows.get('blur')?.slider.value) : 0,
-            bleed: rows.get('bleed')?.toggle.checked ? Number(rows.get('bleed')?.slider.value) : 0,
-            bloom: rows.get('bloom')?.toggle.checked ? Number(rows.get('bloom')?.slider.value) : 0,
-            scanlines: rows.get('scanlines')?.toggle.checked ? Number(rows.get('scanlines')?.slider.value) : 0,
-            curvature: rows.get('curvature')?.toggle.checked ? Number(rows.get('curvature')?.slider.value) : 0,
-            vignette: rows.get('vignette')?.toggle.checked ? Number(rows.get('vignette')?.slider.value) : 0,
+            blur: rowValue('blur'),
+            bleed: rowValue('bleed'),
+            bloom: rowValue('bloom'),
+            scanlines: rowValue('scanlines'),
+            curvature: rowValue('curvature'),
+            vignette: rowValue('vignette'),
         };
     }
     if (initial) load(initial);

@@ -1,8 +1,4 @@
-import {
-    createPreferencesStore,
-    getSharedPreferencesStore,
-    type PreferencesStore,
-} from '../../state/preferences-store.ts';
+import { resolveControlsPreferences, type PreferencesStore } from '../../state/preferences-store.ts';
 import { vgaDefaults, sanitizeVga, vgaRanges, type VgaNumericKey, type VgaSettings } from './vga-model.ts';
 import { readStored, type StorageLike } from './presets.ts';
 import type { LottesSettings } from './lottes.ts';
@@ -18,17 +14,17 @@ const definitions: ReadonlyArray<readonly [VgaNumericKey, string, number, string
     ['triads', 'Triads across picture', 10, 'Independent tube-space pitch hypothesis; no effect with mask off.'],
 ];
 
-export interface VgaControlsHandle {
+interface VgaControlsHandle {
     getSettings: () => VgaSettings;
     setBypass: (bypass: boolean) => void;
 }
 
-export interface LottesControlsHandle {
+interface LottesControlsHandle {
     getSettings: () => Required<LottesSettings>;
     setBypass: (bypass: boolean) => void;
 }
 
-export type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
+type VgaStorageKey = 'jc-game-vga-v1' | 'jc-lab-vga-v1';
 
 export function setupVgaControls(
     container: HTMLElement,
@@ -45,11 +41,7 @@ export function setupVgaControls(
         storage?: StorageLike | null;
     } = {},
 ): VgaControlsHandle {
-    const prefs =
-        preferences ??
-        (storage !== undefined
-            ? createPreferencesStore({ storage, migrateOnInit: false })
-            : getSharedPreferencesStore());
+    const prefs = resolveControlsPreferences({ preferences, storage });
     const isKnownKey = storageKey === 'jc-game-vga-v1' || storageKey === 'jc-lab-vga-v1';
     const adapter = prefs.asStorageAdapter();
     let state = sanitizeVga(

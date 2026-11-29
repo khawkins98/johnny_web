@@ -10,25 +10,9 @@
  * where it always was (the host reads it at startup and plays that gag as a temporary
  * visit); this module also follows a hash edited or pasted into an open page.
  */
-import { formatDebugStageHash, parseDebugStageHash } from '../../../bottle/debug-stage-link.ts';
-import { createUrlSyncService, type UrlSyncService, type UrlSyncWindowLike } from '../state/url-sync.ts';
+import { formatDebugStageHash, parseDebugStageHash, type DebugStageLink } from '../../../bottle/debug-stage-link.ts';
+import { createUrlSyncService, type UrlSyncService } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
-
-interface DebugSequenceStatus {
-    readonly storyDay: number;
-    readonly band?: string | null;
-    readonly preview?: boolean;
-    readonly active?: { readonly script: string; readonly tagId: number } | null;
-    readonly tidePhase?: number;
-}
-
-interface DebugRunRequest {
-    mode: 'live' | 'preview' | 'preview-child' | 'sequence';
-    script?: string;
-    tagId?: number;
-    storyDay?: number;
-    band?: string | null;
-}
 
 export interface ShareLinkStatus {
     readonly active?: GagRef | null;
@@ -39,8 +23,8 @@ export interface ShareLinkStatus {
 }
 
 export interface ShareLinkSequenceTools {
-    subscribeStatus?: (listener: (status: DebugSequenceStatus | null) => void) => (() => void) | void;
-    startRun?: (request: DebugRunRequest) => unknown;
+    subscribeStatus?: (listener: (status: ShareLinkStatus | null) => void) => (() => void) | void;
+    startRun?: (request: DebugStageLink) => unknown;
 }
 
 // Idle fillers between gags are not worth linking to: the link keeps the last real gag.
@@ -64,7 +48,7 @@ export const shareHashFor = (status: ShareLinkStatus | null | undefined): string
 export function setupShareLink({
     sequenceTools = null,
     win = window,
-    urlSync = createUrlSyncService({ win: win as unknown as UrlSyncWindowLike }),
+    urlSync = createUrlSyncService({ win }),
 }: {
     sequenceTools?: ShareLinkSequenceTools | null;
     win?: Window;

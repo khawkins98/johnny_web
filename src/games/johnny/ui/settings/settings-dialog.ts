@@ -1,15 +1,15 @@
 import { isolateDialog } from '../dialog-background.ts';
-import { labelIconShortcut } from '../icon-tooltip.ts';
+import { createFloatingCog } from '../floating-cog.ts';
 import { isTyping } from '../../../../dgds/hosts/dom-input.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
 
-export interface SettingsDialogOptions {
+interface SettingsDialogOptions {
     uiState: JohnnyUIState;
     onRestart: () => void;
     onBeforeOpen?: () => void;
 }
 
-export interface SettingsDialogHandle {
+interface SettingsDialogHandle {
     overlay: HTMLDivElement;
     modal: HTMLDivElement;
     open: () => void;
@@ -26,7 +26,6 @@ export function createSettingsDialog({
     let beforeOpen = onBeforeOpen;
     let previousFocus: HTMLElement | null = null;
     let releaseBackground: (() => void) | null = null;
-    let cogTimer: number | null = null;
     let isOpen = false;
     let destroyed = false;
 
@@ -56,41 +55,6 @@ export function createSettingsDialog({
     title.innerText = 'Island Options';
     header.appendChild(title);
     modal.appendChild(header);
-
-    const cog = document.createElement('button');
-    cog.id = 'settings-cog';
-    cog.type = 'button';
-    cog.innerText = '⚙';
-    cog.tabIndex = -1;
-    labelIconShortcut(cog, 'Island Options', 'S');
-    cog.setAttribute('aria-hidden', 'true');
-
-    const hideCog = (): void => {
-        if (cogTimer !== null) window.clearTimeout(cogTimer);
-        cogTimer = null;
-        cog.classList.remove('is-visible');
-        cog.tabIndex = -1;
-        cog.setAttribute('aria-hidden', 'true');
-    };
-
-    const scheduleCogHide = (): void => {
-        if (cogTimer !== null) window.clearTimeout(cogTimer);
-        cogTimer = null;
-        if (destroyed) return;
-        cogTimer = window.setTimeout(() => {
-            if (destroyed) return;
-            if (document.activeElement === cog || cog.matches(':hover')) scheduleCogHide();
-            else hideCog();
-        }, 2400);
-    };
-
-    const showCog = (): void => {
-        if (destroyed || isOpen) return;
-        cog.classList.add('is-visible');
-        cog.tabIndex = 0;
-        cog.setAttribute('aria-hidden', 'false');
-        scheduleCogHide();
-    };
 
     const close = (): void => {
         if (!isOpen) {
@@ -122,13 +86,22 @@ export function createSettingsDialog({
         beforeOpen();
         isOpen = true;
         uiState.setActiveDialog('settings');
-        previousFocus = document.activeElement === cog ? null : (document.activeElement as HTMLElement | null);
+        previousFocus = document.activeElement === cog.element ? null : (document.activeElement as HTMLElement | null);
         overlay.style.display = 'flex';
         overlay.setAttribute('aria-hidden', 'false');
         releaseBackground = isolateDialog(overlay);
-        hideCog();
+        cog.hide();
         closeBtn.focus();
     };
+
+    const cog = createFloatingCog({
+        id: 'settings-cog',
+        icon: '⚙',
+        label: 'Island Options',
+        shortcut: 'S',
+        isOpen: () => isOpen,
+        onOpen: open,
+    });
 
     const onOverlayClick = (event: MouseEvent): void => {
         if (event.target === overlay) close();
@@ -156,10 +129,6 @@ export function createSettingsDialog({
     };
 
     closeBtn.addEventListener('click', close);
-    cog.addEventListener('click', open);
-    cog.addEventListener('focus', showCog);
-    cog.addEventListener('blur', scheduleCogHide);
-    window.addEventListener('mousemove', showCog, { passive: true });
     overlay.addEventListener('click', onOverlayClick);
     window.addEventListener('keydown', onKeyDown);
 
@@ -170,7 +139,6 @@ export function createSettingsDialog({
     });
 
     overlay.appendChild(modal);
-    document.body.appendChild(cog);
     document.body.appendChild(overlay);
 
     return {
@@ -185,17 +153,12 @@ export function createSettingsDialog({
             if (destroyed) return;
             destroyed = true;
             if (isOpen) close();
-            hideCog();
+            cog.destroy();
             unsubscribeActiveDialog();
             closeBtn.removeEventListener('click', close);
-            cog.removeEventListener('click', open);
-            cog.removeEventListener('focus', showCog);
-            cog.removeEventListener('blur', scheduleCogHide);
-            window.removeEventListener('mousemove', showCog);
             overlay.removeEventListener('click', onOverlayClick);
             window.removeEventListener('keydown', onKeyDown);
             overlay.remove();
-            cog.remove();
         },
     };
 }

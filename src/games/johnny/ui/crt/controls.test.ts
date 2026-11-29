@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { setupCrtControls } from './controls.ts';
 import { presets, PRESET_KEY } from './presets.ts';
 
@@ -7,6 +8,12 @@ describe('named CRT presets', () => {
     beforeEach(() => {
         document.body.replaceChildren();
         localStorage.clear();
+        resetSharedPreferencesStore();
+    });
+
+    afterEach(() => {
+        localStorage.clear();
+        resetSharedPreferencesStore();
     });
     const button = (text: string): HTMLButtonElement | undefined =>
         [...document.querySelectorAll('button')].find((b) => b.textContent === text);

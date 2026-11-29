@@ -1,5 +1,5 @@
-export type UIOverlayKind = 'none' | 'title' | 'data-error';
-export type UIDialogKind = 'none' | 'settings' | 'timeline';
+type UIOverlayKind = 'none' | 'title' | 'data-error';
+type UIDialogKind = 'none' | 'settings' | 'timeline';
 export type TvTabVisibility = 'shown' | 'hidden';
 
 export interface JohnnyUISnapshot {
@@ -10,7 +10,7 @@ export interface JohnnyUISnapshot {
     readonly activeDialog: UIDialogKind;
 }
 
-export type JohnnyUIEventMap = {
+type JohnnyUIEventMap = {
     playing: boolean;
     fullView: boolean;
     tvTab: TvTabVisibility;

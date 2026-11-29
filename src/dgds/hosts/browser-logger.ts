@@ -1,7 +1,7 @@
 import { formatLogArg, getTimestamp } from '../scripting/log.ts';
 import type { DgdsLogEntry, DgdsLogLevel } from '../scripting/log.ts';
 
-export type BrowserLogLevel = DgdsLogLevel;
+type BrowserLogLevel = DgdsLogLevel;
 
 export interface BrowserLogEntry {
     readonly id: number;
@@ -12,7 +12,7 @@ export interface BrowserLogEntry {
     readonly args: readonly unknown[];
 }
 
-export interface BrowserLogEmitOptions {
+interface BrowserLogEmitOptions {
     level: BrowserLogLevel;
     source?: string;
     timestamp?: string;
@@ -21,15 +21,15 @@ export interface BrowserLogEmitOptions {
     console?: boolean;
 }
 
-export type BrowserLogListener = (entry: BrowserLogEntry) => void;
-export type BrowserLogClearListener = () => void;
+type BrowserLogListener = (entry: BrowserLogEntry) => void;
+type BrowserLogClearListener = () => void;
 
-export interface BrowserLoggerOptions {
+interface BrowserLoggerOptions {
     maxEntries?: number;
     forwardToConsole?: boolean;
 }
 
-export interface BrowserLogger {
+interface BrowserLogger {
     emit: (options: BrowserLogEmitOptions) => BrowserLogEntry;
     emitDgds: (entry: DgdsLogEntry) => BrowserLogEntry;
     log: (...args: unknown[]) => BrowserLogEntry;

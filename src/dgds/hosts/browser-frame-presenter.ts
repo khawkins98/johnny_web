@@ -3,15 +3,28 @@ import { getCompositionRevision } from './composition-signature.ts';
 import { drawBackground } from './background-renderer.ts';
 import type { BackgroundPresentationReport } from './background-renderer.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
-import type { DgdsPresentationDirective, DgdsRuntimeState, TtmRuntimeState } from '../scripting/runtime.ts';
+import type { LoadedBmpResource } from '../resources/bmp.ts';
+import type { LoadedScrResource } from '../resources/scr.ts';
+import type {
+    DgdsGameConfig,
+    DgdsPresentationDirective,
+    DgdsRuntimeState,
+    DgdsTitleState,
+    TtmRuntimeState,
+} from '../scripting/runtime.ts';
 import type { DgdsSurface } from '../scripting/surface.ts';
 
-export type BackgroundDecorator = (
-    source: DgdsRuntimeState | TtmRuntimeState,
-    context: CanvasRenderingContext2D,
-) => void;
+export interface BackgroundDecoratorState {
+    readonly game?: DgdsGameConfig | null;
+    readonly backgroundId?: number;
+    readonly titleState?: DgdsTitleState | Record<string, unknown> | null;
+    readonly bkgScreen?: LoadedScrResource | LoadedBmpResource | null;
+    readonly bkgOcean?: readonly LoadedScrResource[];
+}
 
-export interface BrowserFramePresenterOptions {
+export type BackgroundDecorator = (source: BackgroundDecoratorState, context: CanvasRenderingContext2D) => void;
+
+interface BrowserFramePresenterOptions {
     context: CanvasRenderingContext2D;
     mainContext: CanvasRenderingContext2D;
     presentationPolicy: BrowserPresentationPolicy;

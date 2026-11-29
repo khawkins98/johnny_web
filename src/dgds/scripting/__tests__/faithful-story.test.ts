@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
@@ -20,7 +20,9 @@ import { faithfulRandomFromArchive } from '../faithful-rng.ts';
 //
 // SCRANTIC.SCR is proprietary + gitignored (absent in CI), so this skips in CI.
 const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../public/data');
-const scrBytes = hasData ? new Uint8Array(readFileSync(path.join(dataDir, johnnyCastaway.resources.archive))) : null;
+const scrPath = path.join(dataDir, johnnyCastaway.audio.archive);
+const hasScrantic = hasData && existsSync(scrPath);
+const scrBytes = hasScrantic ? new Uint8Array(readFileSync(scrPath)) : null;
 
 // A faithful pick() advanced `offset` raw words into the baked stream, so each probe
 // samples a different position of the one shared generator.
@@ -33,7 +35,7 @@ const pickFromOffset = (offset: number) => {
 const activity = hasData ? loadAds(johnnyCastaway.resources.activity) : null;
 const gagIds = activity ? [...new Set(activity.scenes.map((scene) => scene.tagId?.id).filter((id) => id != null))] : [];
 
-describe.skipIf(!hasData)('faithful RNG experiment plays a sound story', () => {
+describe.skipIf(!hasScrantic)('faithful RNG experiment plays a sound story', () => {
     for (const gag of gagIds) {
         it(`gag ${gag} completes under the faithful pick`, { timeout: 20000 }, () => {
             const { completed } = driveGag({

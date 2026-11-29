@@ -1,14 +1,8 @@
-import {
-    DgdsRuntime,
-    type DgdsGameConfig,
-    type DgdsRuntimeState,
-    type DgdsTitleState,
-} from '../../../dgds/scripting/runtime.ts';
+import { DgdsRuntime, type DgdsRuntimeState, type DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
 import { createSoftwareSurface } from '../../../dgds/scripting/surface.ts';
 import { createTimingCompatibility } from '../../../dgds/scripting/timing-compatibility.ts';
 import {
     createBrowserFramePresenter,
-    type BackgroundDecorator,
     type BrowserFramePresenter,
 } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import { createBrowserPresentationPolicy } from '../../../dgds/hosts/browser-presentation-policy.ts';
@@ -18,13 +12,22 @@ import {
     type PreviewRouteStepperController,
 } from '../../../dgds/hosts/preview-route-stepper.ts';
 import type { LoadedResource } from '../../../dgds/resource.ts';
+import type { LoadedAdsResource } from '../../../dgds/resources/ads.ts';
 import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import { withHostBackground } from '../../../bottle/host-background.ts';
 import { createJohnnyIslandPresentationState, createPreviewHostPainter } from '../island-presenter.ts';
 import { johnnyCastaway } from '../manifest.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 
-export interface PreviewCanvasOptions {
+export interface PreviewTitleStateProvider {
+    preview?: (
+        script: string,
+        tagId: number,
+        options?: { storyDay?: number; band?: string | null },
+    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
+}
+
+interface PreviewCanvasOptions {
     width?: number;
     height?: number;
     willReadFrequently?: boolean;
@@ -32,7 +35,7 @@ export interface PreviewCanvasOptions {
     ariaHidden?: boolean;
 }
 
-export interface PreviewCanvasPair {
+interface PreviewCanvasPair {
     canvas: HTMLCanvasElement;
     context: CanvasRenderingContext2D | null;
 }
@@ -55,7 +58,7 @@ export const createPreviewCanvas = ({
     return { canvas, context };
 };
 
-export interface CreateJohnnyPreviewRuntimeOptions {
+interface CreateJohnnyPreviewRuntimeOptions {
     resolveEntry: (name: string) => unknown;
     script: string;
     adsSceneTag: number;
@@ -66,7 +69,7 @@ export interface CreateJohnnyPreviewRuntimeOptions {
     preferences?: PreferencesStore;
 }
 
-export interface JohnnyPreviewRuntimeHandle {
+interface JohnnyPreviewRuntimeHandle {
     runtime: DgdsRuntime;
     presenter: BrowserFramePresenter;
     routeStepper: PreviewRouteStepperController | null;
@@ -93,13 +96,13 @@ export const createJohnnyPreviewRuntime = ({
     const island = createJohnnyIslandPresentationState({
         game: johnnyCastaway,
         resourceProvider,
-    }) as { titleState: DgdsTitleState | Record<string, unknown> | null };
-    island.titleState = titleState;
+    });
+    island.titleState = (titleState ?? null) as DgdsTitleState | null;
 
     const paintHost = createPreviewHostPainter({
         island,
         presentationPolicy: policy,
-    }) as (context: CanvasRenderingContext2D) => unknown;
+    });
     paintHost(backgroundContext);
 
     const presenter = createBrowserFramePresenter({
@@ -109,18 +112,18 @@ export const createJohnnyPreviewRuntime = ({
         backgroundDecorator: withHostBackground<CanvasRenderingContext2D, unknown>({
             presentHost: paintHost,
             backgroundDecorator: null,
-        }) as unknown as BackgroundDecorator,
+        }),
     });
 
     const routeStepper = previewRoute ? createPreviewRouteStepper(previewRoute) : null;
     const runtime = new DgdsRuntime({
         type: 'ADS',
-        data: data as never,
+        data: data as LoadedAdsResource,
         adsSceneTag,
         singleAdsScene: true,
         previewRouteStepper: routeStepper?.step ?? null,
         resourceProvider,
-        game: johnnyCastaway as unknown as DgdsGameConfig,
+        game: johnnyCastaway,
         titleState: (titleState ?? null) as DgdsRuntimeState['titleState'],
         hostManagedTransitions: true,
         random: Math.random,

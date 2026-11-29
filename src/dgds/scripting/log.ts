@@ -3,7 +3,7 @@
  */
 
 export type DgdsLogLevel = 'log' | 'warn' | 'error' | 'debug';
-export type DgdsLogChannel = 'dgds' | 'verbose' | 'scene';
+type DgdsLogChannel = 'dgds' | 'verbose' | 'scene';
 
 export interface DgdsLogEntry {
     readonly timestamp: string;
@@ -13,7 +13,7 @@ export interface DgdsLogEntry {
     readonly args: readonly unknown[];
 }
 
-export type DgdsLogSink = (entry: DgdsLogEntry) => void;
+type DgdsLogSink = (entry: DgdsLogEntry) => void;
 
 const config: { console: boolean; verbose: boolean; sink: DgdsLogSink | null } = {
     console: false,
@@ -21,7 +21,7 @@ const config: { console: boolean; verbose: boolean; sink: DgdsLogSink | null } =
     sink: null,
 };
 
-export interface LoggingOptions {
+interface LoggingOptions {
     console?: boolean;
     verbose?: boolean;
     sink?: DgdsLogSink | null;

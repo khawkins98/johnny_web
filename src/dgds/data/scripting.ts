@@ -1,9 +1,9 @@
-export interface TtmCommandSpec {
+interface TtmCommandSpec {
     readonly opcode: number;
     readonly command: string;
 }
 
-export interface AdsCommandSpec {
+interface AdsCommandSpec {
     readonly opcode: number;
     readonly paramSize: number;
     readonly command: string;
@@ -74,3 +74,11 @@ export const ADSCommandType: readonly AdsCommandSpec[] = [
     // Add for text script
     { opcode: 0xfff0, paramSize: 0, command: 'END_IF' },
 ];
+
+export const TTMCommandByOpcode: ReadonlyMap<number, TtmCommandSpec> = new Map(
+    TTMCommandType.map((c) => [c.opcode, c]),
+);
+
+export const ADSCommandByOpcode: ReadonlyMap<number, AdsCommandSpec> = new Map(
+    ADSCommandType.map((c) => [c.opcode, c]),
+);

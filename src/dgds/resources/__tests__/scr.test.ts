@@ -97,12 +97,13 @@ describe('loadSCRResourceEntry', () => {
         expect(p.b).toBe(PALETTE[0xa]!.b);
     });
 
-    it('throws when the SCR header is wrong', () => {
+    it('throws an Error instance when the SCR header is wrong', () => {
         const entry = makeSCREntry();
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 0, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadSCRResourceEntry(bad)).toThrow();
+        expect(() => loadSCRResourceEntry(bad)).toThrowError(Error);
+        expect(() => loadSCRResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting header type SCR/);
     });
 
     it('throws when the DIM block tag is wrong', () => {
@@ -110,6 +111,39 @@ describe('loadSCRResourceEntry', () => {
         const arr = new Uint8Array(entry.buffer);
         ws(arr, 8, 'XXX');
         const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
-        expect(() => loadSCRResourceEntry(bad)).toThrow();
+        expect(() => loadSCRResourceEntry(bad)).toThrowError(Error);
+        expect(() => loadSCRResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type DIM/);
+    });
+
+    it('throws when the BIN block tag is wrong', () => {
+        const entry = makeSCREntry();
+        const arr = new Uint8Array(entry.buffer);
+        ws(arr, 20, 'XXX');
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadSCRResourceEntry(bad)).toThrowError(Error);
+        expect(() => loadSCRResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type BIN/);
+    });
+
+    it('decodes correctly when entry.data is a sub-view with non-zero byteOffset', () => {
+        const entry = makeSCREntry();
+        const src = new Uint8Array(entry.buffer);
+        const padded = new Uint8Array(16 + src.byteLength);
+        padded.fill(0xff, 0, 16);
+        padded.set(src, 16);
+        const subEntry: ResourceEntry = {
+            ...entry,
+            data: new DataView(padded.buffer, 16, src.byteLength),
+            buffer: padded.buffer,
+        };
+        const { images } = loadSCRResourceEntry(subEntry);
+        expect(images[0]!.buffer).toEqual([0xa, 0xb, 0xc, 0xd]);
+    });
+
+    it('throws on unsupported compression type', () => {
+        const entry = makeSCREntry();
+        const arr = new Uint8Array(entry.buffer);
+        arr[28] = 99;
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadSCRResourceEntry(bad)).toThrow(/Unsupported compression type: 99/);
     });
 });

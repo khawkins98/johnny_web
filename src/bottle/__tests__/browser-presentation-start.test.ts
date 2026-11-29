@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
+import { showDataError, clearDataErrorListeners } from '../data-error-overlay.ts';
+import * as extractorModule from '../extractor.ts';
 import { defineGamePackage, type BottleMountTargets, type BottleOverlayKind } from '../game-package.ts';
 
 interface MockAudioManager {
@@ -69,6 +71,8 @@ const options = (
 
 describe('starting playback', () => {
     afterEach(() => {
+        clearDataErrorListeners();
+        vi.unstubAllGlobals();
         document.body.innerHTML = '';
     });
 
@@ -247,9 +251,72 @@ describe('starting playback', () => {
         }
     });
 
+    it('falls back to mountTargets.storage for sound state when waitForStart receives storage: null', async () => {
+        const { playButton, mountTargets } = page();
+        const targets: BottleMountTargets = {
+            ...mountTargets,
+            storage: {
+                getItem: vi.fn((key: string) => (key === 'jc-sound' ? 'off' : null)),
+                setItem: vi.fn(),
+                removeItem: vi.fn(),
+            },
+        };
+
+        const autoAudio = manager('running');
+        await waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: autoAudio as unknown as Parameters<typeof waitForStart>[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: null,
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+            autoStart: true,
+        });
+        expect(autoAudio.setEnabled).toHaveBeenCalledWith(false);
+
+        const manualAudio = manager('running');
+        const manualPromise = waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: manualAudio as unknown as Parameters<typeof waitForStart>[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: null,
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+        });
+        playButton.click();
+        await manualPromise;
+        expect(manualAudio.setEnabled).toHaveBeenCalledWith(false);
+
+        const explicitAudio = manager('running');
+        await waitForStart({
+            mountTargets: targets,
+            settings: { open: vi.fn(), refreshLayout: vi.fn() },
+            existingAudioManager: explicitAudio as unknown as Parameters<
+                typeof waitForStart
+            >[0]['existingAudioManager'],
+            game: { audio: { archive: 'TEST.SCR', sampleOffsets: [-1] } } as unknown as Parameters<
+                typeof waitForStart
+            >[0]['game'],
+            storage: {
+                getItem: vi.fn(() => 'on'),
+                setItem: vi.fn(),
+                removeItem: vi.fn(),
+            },
+            soundSettingKey: 'jc-sound',
+            archiveBuffer: new ArrayBuffer(0),
+            autoStart: true,
+        });
+        expect(explicitAudio.setEnabled).toHaveBeenCalledWith(true);
+    });
+
     it('surfaces data-error overlay when RESOURCE.MAP omits the configured archive entry', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const origFetch = globalThis.fetch;
         try {
             document.body.innerHTML = `
                 <canvas id="bg" width="640" height="480"></canvas>
@@ -310,8 +377,433 @@ describe('starting playback', () => {
                 'Could not parse game data: missing archive entry in RESOURCE.MAP.',
             );
         } finally {
-            globalThis.fetch = origFetch;
             errSpy.mockRestore();
+        }
+    });
+
+    it('surfaces data-error overlay when a 200 fetch response body rejects mid-stream', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg" width="640" height="480"></canvas>
+                <canvas id="fg" width="640" height="480"></canvas>
+                <div id="err-overlay"><div id="err-card"><p id="err-detail"></p></div></div>`;
+            for (const canvas of document.querySelectorAll('canvas')) {
+                vi.spyOn(canvas, 'getContext').mockReturnValue({
+                    clearRect: vi.fn(),
+                    drawImage: vi.fn(),
+                } as unknown as CanvasRenderingContext2D);
+            }
+
+            vi.stubGlobal(
+                'fetch',
+                vi.fn(async (url: string) => ({
+                    ok: true,
+                    headers: new Headers({ 'content-type': 'application/octet-stream' }),
+                    arrayBuffer: async () => {
+                        if (url.endsWith('GAME.PAK')) {
+                            throw new TypeError('stream interrupted');
+                        }
+                        return new Uint8Array(0).buffer;
+                    },
+                })),
+            );
+
+            const overlays: BottleOverlayKind[] = [];
+            const game = defineGamePackage({
+                id: 'dropped-body-test',
+                title: 'Dropped Body Test',
+                version: '1.0',
+                resources: {
+                    map: 'WORLD.MAP',
+                    archive: 'GAME.PAK',
+                    intro: 'TITLE.SCR',
+                    activity: 'BRIDGE.SCN',
+                    archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
+                },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            await expect(
+                runBrowserPresentation({
+                    game,
+                    mountTargets: {
+                        mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                        canvas: document.getElementById('fg') as HTMLCanvasElement,
+                        dataErrorOverlay: document.getElementById('err-overlay'),
+                        dataErrorCard: document.getElementById('err-card'),
+                        dataErrorDetail: document.getElementById('err-detail'),
+                        onOverlayChange: (overlay) => overlays.push(overlay),
+                    },
+                    setupSettingsUI: () => ({ open: vi.fn() }),
+                }),
+            ).resolves.toBeUndefined();
+
+            expect(overlays).toEqual(['data-error']);
+            expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+            expect(errSpy).toHaveBeenCalledWith('[bottle-dgds:dropped-body-test]', 'GAME.PAK', '');
+        } finally {
+            warnSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it('rejects and removes all start-screen listeners when signal aborts while waiting or beforehand', async () => {
+        const { overlay, playButton, mountTargets } = page();
+        const audioManager = manager('running');
+        const settings = { open: vi.fn(), refreshLayout: vi.fn() };
+        const controller = new AbortController();
+
+        const startPromise = waitForStart(
+            options(audioManager, mountTargets, {
+                settings,
+                signal: controller.signal,
+            }),
+        );
+        expect(overlay.classList.contains('visible')).toBe(true);
+
+        controller.abort(new DOMException('Cancelled', 'AbortError'));
+        await expect(startPromise).rejects.toThrow('Cancelled');
+        expect(overlay.classList.contains('visible')).toBe(false);
+
+        // Listeners must be detached after abort so later clicks do nothing.
+        (mountTargets.startSettingsButton as HTMLElement).click();
+        (mountTargets.startHelpButton as HTMLElement).click();
+        playButton.click();
+        expect(settings.open).not.toHaveBeenCalled();
+        expect(mountTargets.startHelp!.classList.contains('visible')).toBe(false);
+
+        const preAborted = new AbortController();
+        preAborted.abort(new Error('Already aborted'));
+        await expect(
+            waitForStart(options(audioManager, mountTargets, { settings, signal: preAborted.signal })),
+        ).rejects.toThrow('Already aborted');
+    });
+
+    it('showDataError renders onProgress safely without innerHTML, deletes data-is-extracting on failures, and resets filePicker', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst"><input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const card = document.getElementById('err-card')!;
+            const inst = document.getElementById('err-inst')!;
+            const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+            const game = defineGamePackage({
+                id: 'data-error-hardening-test',
+                title: 'Data Error Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'TITLE.SCR', activity: 'BRIDGE.SCN' },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            showDataError({
+                game,
+                mountTargets: {
+                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                    canvas: document.getElementById('fg') as HTMLCanvasElement,
+                    dataErrorOverlay: document.getElementById('err-overlay'),
+                    dataErrorCard: card,
+                    dataErrorDetail: document.getElementById('err-detail'),
+                    dataErrorInstruction: inst,
+                    uploadInstruction: inst,
+                    filePicker,
+                },
+                missing: ['WORLD.MAP'],
+            });
+
+            // 1. Unsupported drop clears data-is-extracting attribute completely (not '')
+            const badExtFile = new File([new Uint8Array([1])], 'notes.txt', { type: 'text/plain' });
+            const badDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            badDrop.dataTransfer = { getData: () => '', files: [badExtFile] };
+            window.dispatchEvent(badDrop);
+            await Promise.resolve();
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+            expect('isExtracting' in card.dataset).toBe(false);
+
+            // 2. Rejected file.arrayBuffer() recovers cleanly and clears data-is-extracting
+            const brokenFile = new File([new Uint8Array([1, 2])], 'broken.zip', { type: 'application/zip' });
+            Object.defineProperty(brokenFile, 'arrayBuffer', {
+                value: async () => {
+                    throw new Error('Disk read failed');
+                },
+            });
+            Object.defineProperty(filePicker, 'files', {
+                configurable: true,
+                get: () => [brokenFile],
+            });
+            filePicker.dispatchEvent(new Event('change'));
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Error: Disk read failed');
+            });
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+            expect(inst.style.color).toBe('rgb(224, 112, 112)');
+            expect(inst.contains(filePicker)).toBe(true);
+            expect(filePicker.value).toBe('');
+
+            // 3. HTML-like onProgress string renders as literal text (no <img> injected) and clears error color
+            let observedColorDuringProgress = 'unset';
+            let observedImgCount = -1;
+            let observedTextDuringProgress = '';
+            extractSpy.mockImplementationOnce(async ({ onProgress }) => {
+                onProgress?.('<img src=x onerror=alert(1)>');
+                observedColorDuringProgress = inst.style.color;
+                observedImgCount = inst.querySelectorAll('img').length;
+                observedTextDuringProgress = inst.textContent ?? '';
+                throw new Error('Bad archive');
+            });
+            const xssFile = new File([new Uint8Array([1, 2])], 'payload.zip', { type: 'application/zip' });
+            Object.defineProperty(xssFile, 'arrayBuffer', {
+                value: async () => new Uint8Array([1, 2]).buffer,
+            });
+            Object.defineProperty(filePicker, 'files', {
+                configurable: true,
+                get: () => [xssFile],
+            });
+            filePicker.dispatchEvent(new Event('change'));
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Error: Bad archive');
+            });
+            expect(observedTextDuringProgress).toContain('<img src=x onerror=alert(1)>');
+            expect(observedImgCount).toBe(0);
+            expect(observedColorDuringProgress).toBe('');
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+        } finally {
+            extractSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it('cancels in-flight showDataError import and pending reload when cleared or replaced', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst">Replacement instructions<input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const card = document.getElementById('err-card')!;
+            const inst = document.getElementById('err-inst')!;
+            const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+            const game = defineGamePackage({
+                id: 'stale-import-test',
+                title: 'Stale Import Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'TITLE.SCR', activity: 'BRIDGE.SCN' },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+            const mountTargets: BottleMountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+                dataErrorOverlay: document.getElementById('err-overlay'),
+                dataErrorCard: card,
+                dataErrorDetail: document.getElementById('err-detail'),
+                dataErrorInstruction: inst,
+                uploadInstruction: inst,
+                filePicker,
+            };
+
+            // 1. In-flight file.arrayBuffer() rejects after replacement -> replacement UI and lock stay intact
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'] });
+            let rejectStaleRead!: (reason?: unknown) => void;
+            const staleFile = new File([new Uint8Array([1, 2])], 'stale.zip', { type: 'application/zip' });
+            Object.defineProperty(staleFile, 'arrayBuffer', {
+                value: () =>
+                    new Promise<ArrayBuffer>((_resolve, reject) => {
+                        rejectStaleRead = reject;
+                    }),
+            });
+            Object.defineProperty(filePicker, 'files', {
+                configurable: true,
+                get: () => [staleFile],
+            });
+            filePicker.dispatchEvent(new Event('change'));
+            expect(card.dataset.isExtracting).toBe('true');
+
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'] });
+            expect(card.hasAttribute('data-is-extracting')).toBe(false);
+            inst.firstChild!.textContent = 'Current instructions';
+            rejectStaleRead(new Error('late stale read failure'));
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(inst.textContent).toBe('Current instructions');
+
+            // 2. Successful extraction whose overlay is cleared before reload timer fires does not reload
+            vi.useFakeTimers();
+            const reloadMock = vi.fn();
+            const origLocation = window.location;
+            Object.defineProperty(window, 'location', {
+                configurable: true,
+                value: { ...origLocation, reload: reloadMock },
+            });
+            try {
+                let observedSignal: AbortSignal | undefined;
+                extractSpy.mockImplementationOnce(async ({ signal }) => {
+                    observedSignal = signal;
+                    return {};
+                });
+                const okFile = new File([new Uint8Array([1, 2])], 'ok.zip', { type: 'application/zip' });
+                Object.defineProperty(okFile, 'arrayBuffer', {
+                    value: async () => new Uint8Array([1, 2]).buffer,
+                });
+                Object.defineProperty(filePicker, 'files', {
+                    configurable: true,
+                    get: () => [okFile],
+                });
+                filePicker.dispatchEvent(new Event('change'));
+                await vi.waitFor(() => {
+                    expect(inst.textContent).toContain('Reloading...');
+                });
+                expect(observedSignal?.aborted).toBe(false);
+                clearDataErrorListeners();
+                expect(observedSignal?.aborted).toBe(true);
+                await vi.advanceTimersByTimeAsync(1000);
+                expect(reloadMock).not.toHaveBeenCalled();
+            } finally {
+                Object.defineProperty(window, 'location', { configurable: true, value: origLocation });
+                vi.useRealTimers();
+            }
+        } finally {
+            extractSpy.mockRestore();
+            errSpy.mockRestore();
+        }
+    });
+
+    it('aborts cleanly without reporting playback when onOverlayChange("none") aborts synchronously in waitForStart', async () => {
+        // 1. Manual Play click path
+        {
+            const { overlay, playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    signal: controller.signal,
+                    onOverlayChange: (kind: BottleOverlayKind) => {
+                        if (kind === 'none') controller.abort(new DOMException('Aborted on start', 'AbortError'));
+                    },
+                    onPlaybackChange: (playing: boolean) => playbackStates.push(playing),
+                }),
+            );
+            playButton.click();
+
+            await expect(startPromise).rejects.toThrow('Aborted on start');
+            expect(playbackStates).toEqual([]);
+            expect(overlay.classList.contains('visible')).toBe(false);
+        }
+
+        // 2. autoStart path
+        {
+            const { mountTargets } = page();
+            const audioManager = manager('running');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    autoStart: true,
+                    signal: controller.signal,
+                    onOverlayChange: (kind: BottleOverlayKind) => {
+                        if (kind === 'none') controller.abort(new DOMException('Aborted autoStart', 'AbortError'));
+                    },
+                    onPlaybackChange: (playing: boolean) => playbackStates.push(playing),
+                }),
+            );
+
+            await expect(startPromise).rejects.toThrow('Aborted autoStart');
+            expect(playbackStates).toEqual([]);
+            expect(audioManager.stopAll).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('finishes fallible start preparation before notifying playback and rolls back published true on abort', async () => {
+        // 1. autoStart: onPlaybackChange(true) aborts synchronously -> publishes [true, false], stops audio, detaches gesture listeners
+        {
+            const { mountTargets } = page();
+            const audioManager = manager('suspended');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    autoStart: true,
+                    signal: controller.signal,
+                    onPlaybackChange: (playing: boolean) => {
+                        playbackStates.push(playing);
+                        if (playing) controller.abort(new DOMException('Aborted on auto playback', 'AbortError'));
+                    },
+                }),
+            );
+
+            await expect(startPromise).rejects.toThrow('Aborted on auto playback');
+            expect(playbackStates).toEqual([true, false]);
+            expect(audioManager.stopAll).toHaveBeenCalledOnce();
+
+            window.dispatchEvent(new Event('keydown'));
+            expect(audioManager.context.resume).not.toHaveBeenCalled();
+        }
+
+        // 2. Manual Play: refreshLayout throws -> rejects without ever notifying playback
+        {
+            const { playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    settings: {
+                        open: vi.fn(),
+                        refreshLayout: vi.fn(() => {
+                            throw new Error('Layout failed');
+                        }),
+                    },
+                    onPlaybackChange: (playing: boolean) => playbackStates.push(playing),
+                }),
+            );
+            playButton.click();
+
+            await expect(startPromise).rejects.toThrow('Layout failed');
+            expect(playbackStates).toEqual([]);
+        }
+
+        // 3. Manual Play: onPlaybackChange(true) aborts synchronously -> publishes [true, false] and stops audio
+        {
+            const { playButton, mountTargets } = page();
+            const audioManager = manager('running');
+            const controller = new AbortController();
+            const playbackStates: boolean[] = [];
+
+            const startPromise = waitForStart(
+                options(audioManager, mountTargets, {
+                    signal: controller.signal,
+                    onPlaybackChange: (playing: boolean) => {
+                        playbackStates.push(playing);
+                        if (playing) controller.abort(new DOMException('Aborted on manual playback', 'AbortError'));
+                    },
+                }),
+            );
+            playButton.click();
+
+            await expect(startPromise).rejects.toThrow('Aborted on manual playback');
+            expect(playbackStates).toEqual([true, false]);
+            expect(audioManager.stopAll).toHaveBeenCalledOnce();
         }
     });
 });

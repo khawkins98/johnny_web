@@ -1,91 +1,86 @@
 import {
-    SAVE_BACKGROUND,
     FREE_SHAPE,
     PURGE,
     UPDATE,
     SET_DELAY,
     SLOT_IMAGE,
-    SLOT_PALETTE,
-    TTM_UNKNOWN_0,
-    SET_SCENE,
     SET_BACKGROUND,
     GOTO,
     SET_COLORS,
     SET_FRAME1,
     SET_TIMER,
     SET_CLIP_REGION,
-    FADE_OUT,
-    FADE_IN,
     STORE_AREA,
     SAVE_IMAGE_REGION,
-    TTM_UNKNOWN_4,
     GET_REGION,
     PUT_REGION,
     DRAW_LINE,
     DRAW_RECT,
     DRAW_BUBBLE,
     DRAW_SPRITE,
-    DRAW_SPRITE1,
     DRAW_SPRITE_FLIP,
-    DRAW_SPRITE3,
     DRAW_GETPUT,
-    DRAW_SCREEN,
-    LOAD_SAMPLE,
-    SELECT_SAMPLE,
-    DESELECT_SAMPLE,
     PLAY_SAMPLE,
-    STOP_SAMPLE,
     LOAD_SCREEN,
     LOAD_IMAGE,
-    LOAD_PALETTE,
 } from './ttm-opcodes.ts';
 import type { TtmOpcodeState } from './ttm-opcodes.ts';
 
-export type TtmOpcodeCallback = (state: TtmOpcodeState, ...params: Array<number | string>) => void;
+type TtmOpcodeCallback = (state: TtmOpcodeState, ...params: Array<number | string>) => void;
 
-export interface TtmDispatchEntry {
+interface TtmDispatchEntry {
     readonly opcode: number;
     readonly callback: TtmOpcodeCallback;
 }
 
+const noop: TtmOpcodeCallback = () => {};
+
+const entry = <TArgs extends Array<number | string>>(
+    opcode: number,
+    callback: (state: TtmOpcodeState, ...args: TArgs) => void,
+): TtmDispatchEntry => ({
+    opcode,
+    callback: callback as TtmOpcodeCallback,
+});
+
 export const TTMDispatch: readonly TtmDispatchEntry[] = [
-    { opcode: 0x0020, callback: SAVE_BACKGROUND as unknown as TtmOpcodeCallback },
-    { opcode: 0x0080, callback: FREE_SHAPE as unknown as TtmOpcodeCallback },
-    { opcode: 0x0110, callback: PURGE as unknown as TtmOpcodeCallback },
-    { opcode: 0x0ff0, callback: UPDATE as unknown as TtmOpcodeCallback },
-    { opcode: 0x1020, callback: SET_DELAY as unknown as TtmOpcodeCallback },
-    { opcode: 0x1050, callback: SLOT_IMAGE as unknown as TtmOpcodeCallback },
-    { opcode: 0x1060, callback: SLOT_PALETTE as unknown as TtmOpcodeCallback },
-    { opcode: 0x1100, callback: TTM_UNKNOWN_0 as unknown as TtmOpcodeCallback },
-    { opcode: 0x1110, callback: SET_SCENE as unknown as TtmOpcodeCallback },
-    { opcode: 0x1120, callback: SET_BACKGROUND as unknown as TtmOpcodeCallback },
-    { opcode: 0x1200, callback: GOTO as unknown as TtmOpcodeCallback },
-    { opcode: 0x2000, callback: SET_COLORS as unknown as TtmOpcodeCallback },
-    { opcode: 0x2010, callback: SET_FRAME1 as unknown as TtmOpcodeCallback },
-    { opcode: 0x2020, callback: SET_TIMER as unknown as TtmOpcodeCallback },
-    { opcode: 0x4000, callback: SET_CLIP_REGION as unknown as TtmOpcodeCallback },
-    { opcode: 0x4110, callback: FADE_OUT as unknown as TtmOpcodeCallback },
-    { opcode: 0x4120, callback: FADE_IN as unknown as TtmOpcodeCallback },
-    { opcode: 0x4200, callback: STORE_AREA as unknown as TtmOpcodeCallback },
-    { opcode: 0x4210, callback: SAVE_IMAGE_REGION as unknown as TtmOpcodeCallback },
-    { opcode: 0xa000, callback: TTM_UNKNOWN_4 as unknown as TtmOpcodeCallback },
-    { opcode: 0xa050, callback: GET_REGION as unknown as TtmOpcodeCallback },
-    { opcode: 0xa060, callback: PUT_REGION as unknown as TtmOpcodeCallback },
-    { opcode: 0xa0a0, callback: DRAW_LINE as unknown as TtmOpcodeCallback },
-    { opcode: 0xa100, callback: DRAW_RECT as unknown as TtmOpcodeCallback },
-    { opcode: 0xa400, callback: DRAW_BUBBLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xa500, callback: DRAW_SPRITE as unknown as TtmOpcodeCallback },
-    { opcode: 0xa510, callback: DRAW_SPRITE1 as unknown as TtmOpcodeCallback },
-    { opcode: 0xa520, callback: DRAW_SPRITE_FLIP as unknown as TtmOpcodeCallback },
-    { opcode: 0xa530, callback: DRAW_SPRITE3 as unknown as TtmOpcodeCallback },
-    { opcode: 0xa600, callback: DRAW_GETPUT as unknown as TtmOpcodeCallback },
-    { opcode: 0xb600, callback: DRAW_SCREEN as unknown as TtmOpcodeCallback },
-    { opcode: 0xc020, callback: LOAD_SAMPLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xc030, callback: SELECT_SAMPLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xc040, callback: DESELECT_SAMPLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xc050, callback: PLAY_SAMPLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xc060, callback: STOP_SAMPLE as unknown as TtmOpcodeCallback },
-    { opcode: 0xf010, callback: LOAD_SCREEN as unknown as TtmOpcodeCallback },
-    { opcode: 0xf020, callback: LOAD_IMAGE as unknown as TtmOpcodeCallback },
-    { opcode: 0xf050, callback: LOAD_PALETTE as unknown as TtmOpcodeCallback },
+    entry(0x0020, noop), // SAVE_BACKGROUND
+    entry(0x0080, FREE_SHAPE),
+    entry(0x0110, PURGE),
+    entry(0x0ff0, UPDATE),
+    entry(0x1020, SET_DELAY),
+    entry(0x1050, SLOT_IMAGE),
+    entry(0x1060, noop), // SLOT_PALETTE
+    entry(0x1100, noop), // TTM_UNKNOWN_0
+    entry(0x1110, noop), // SET_SCENE
+    entry(0x1120, SET_BACKGROUND),
+    entry(0x1200, GOTO),
+    entry(0x2000, SET_COLORS),
+    entry(0x2010, SET_FRAME1),
+    entry(0x2020, SET_TIMER),
+    entry(0x4000, SET_CLIP_REGION),
+    entry(0x4110, noop), // FADE_OUT
+    entry(0x4120, noop), // FADE_IN
+    entry(0x4200, STORE_AREA),
+    entry(0x4210, SAVE_IMAGE_REGION),
+    entry(0xa000, noop), // TTM_UNKNOWN_4
+    entry(0xa050, GET_REGION),
+    entry(0xa060, PUT_REGION),
+    entry(0xa0a0, DRAW_LINE),
+    entry(0xa100, DRAW_RECT),
+    entry(0xa400, DRAW_BUBBLE),
+    entry(0xa500, DRAW_SPRITE),
+    entry(0xa510, noop), // DRAW_SPRITE1
+    entry(0xa520, DRAW_SPRITE_FLIP),
+    entry(0xa530, noop), // DRAW_SPRITE3
+    entry(0xa600, DRAW_GETPUT),
+    entry(0xb600, noop), // DRAW_SCREEN
+    entry(0xc020, noop), // LOAD_SAMPLE
+    entry(0xc030, noop), // SELECT_SAMPLE
+    entry(0xc040, noop), // DESELECT_SAMPLE
+    entry(0xc050, PLAY_SAMPLE),
+    entry(0xc060, noop), // STOP_SAMPLE
+    entry(0xf010, LOAD_SCREEN),
+    entry(0xf020, LOAD_IMAGE),
+    entry(0xf050, noop), // LOAD_PALETTE
 ];

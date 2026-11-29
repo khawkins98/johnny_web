@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryStorage, createPreferencesStore } from '../../../state/preferences-store.ts';
-import { createClockNotice, describeClockConditions, type TimelineStatus } from '../clock-notice.ts';
+import { createClockNotice, describeClockConditions, type ClockNoticeStatus } from '../clock-notice.ts';
 
 describe('clock-notice', () => {
     beforeEach(() => {
@@ -98,7 +98,7 @@ describe('clock-notice', () => {
         const preferences = createPreferencesStore({ storage: createMemoryStorage() });
         const startRun = vi.fn();
         const onReturnToMap = vi.fn();
-        let currentStatus: TimelineStatus | null = {
+        let currentStatus: ClockNoticeStatus | null = {
             storyDay: 2,
             band: 'early',
             preview: true,
@@ -183,7 +183,7 @@ describe('clock-notice', () => {
     it('destroy() removes DOM element and cancels pending microtask reopen', async () => {
         const preferences = createPreferencesStore({ storage: createMemoryStorage() });
         const onReturnToMap = vi.fn();
-        const currentStatus: TimelineStatus = {
+        const currentStatus: ClockNoticeStatus = {
             storyDay: 2,
             band: 'early',
             preview: true,
@@ -210,7 +210,7 @@ describe('clock-notice', () => {
     it('cancels already-queued microtask reopen when clearResume() or markVisit() runs before drain', async () => {
         const preferences = createPreferencesStore({ storage: createMemoryStorage() });
         const onReturnToMap = vi.fn();
-        const currentStatus: TimelineStatus = {
+        const currentStatus: ClockNoticeStatus = {
             storyDay: 2,
             band: 'early',
             preview: true,
@@ -265,7 +265,7 @@ describe('clock-notice', () => {
         notice.update({ storyDay: 2, band: 'early', preview: true, active: null });
         document.getElementById('timeline-go-back')!.click();
 
-        const liveStatus: TimelineStatus = { storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } };
+        const liveStatus: ClockNoticeStatus = { storyDay: 2, band: null, active: { script: 'FISHY.ADS', tagId: 5 } };
         notice.update(liveStatus);
         notice.update(liveStatus);
 

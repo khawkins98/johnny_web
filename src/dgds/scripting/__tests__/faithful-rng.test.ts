@@ -7,6 +7,7 @@ import {
     extractFaithfulSeed,
     faithfulRandomFromArchive,
     FAITHFUL_RNG_SEED_OFFSET,
+    selectWeightedBucket,
 } from '../faithful-rng.ts';
 import type { FaithfulRngDraw } from '../faithful-rng.ts';
 import { TTMDispatch } from '../script-dispatch.ts';
@@ -151,6 +152,47 @@ describe.skipIf(!hasData)('faithful RNG stream (validated against the binary)', 
         expect(createFaithfulRng(tableForFirst(656)).weightedBucket([1])).toBe(0);
         expect(createFaithfulRng(tableForFirst(19650)).weightedBucket([10, 20])).toBe(2);
         expect(createFaithfulRng(tableForFirst(65535)).weightedBucket([10, 20, 30, 20, 10, 10])).toBe(0);
+    });
+});
+
+describe('selectWeightedBucket', () => {
+    it('applies 655-per-weight inclusive thresholds including sparse weights', () => {
+        expect(selectWeightedBucket(655, [1])).toBe(1);
+        expect(selectWeightedBucket(656, [1])).toBe(0);
+        expect(selectWeightedBucket(19650, [10, 20])).toBe(2);
+        expect(selectWeightedBucket(65535, [10, 20, 30, 20, 10, 10])).toBe(0);
+        expect(selectWeightedBucket(0, [undefined as unknown as number, 1])).toBe(1);
+        expect(selectWeightedBucket(1, [undefined as unknown as number, 1])).toBe(2);
+
+        const table = new Uint16Array(56);
+        table[0] = 655;
+        expect(createFaithfulRng({ i: 0, j: 1, table }).weightedBucket([1])).toBe(1);
+    });
+
+    it('rejects out-of-range lag indices and all-zero seed tables in extractFaithfulSeed', () => {
+        const valid = new Uint8Array(FAITHFUL_RNG_SEED_OFFSET + 4 + 56 * 2);
+        const view = new DataView(valid.buffer);
+        view.setUint16(FAITHFUL_RNG_SEED_OFFSET, 24, true); // j
+        view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 2, 55, true); // i
+        view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 4 + 55 * 2, 0xda2d, true);
+        view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 4 + 24 * 2, 0x0fde, true);
+        const extracted = extractFaithfulSeed(valid);
+        expect(extracted.i).toBe(55);
+        expect(extracted.j).toBe(24);
+        expect(createFaithfulRng(extracted).nextWord()).toBe((0xda2d + 0x0fde) & 0xffff);
+
+        const badIndices = new Uint8Array(valid.length);
+        const badView = new DataView(badIndices.buffer);
+        badView.setUint16(FAITHFUL_RNG_SEED_OFFSET, 58449, true);
+        badView.setUint16(FAITHFUL_RNG_SEED_OFFSET + 2, 22079, true);
+        badView.setUint16(FAITHFUL_RNG_SEED_OFFSET + 4, 1, true);
+        expect(() => extractFaithfulSeed(badIndices)).toThrow(RangeError);
+
+        const zeroTable = new Uint8Array(valid.length);
+        const zeroView = new DataView(zeroTable.buffer);
+        zeroView.setUint16(FAITHFUL_RNG_SEED_OFFSET, 24, true);
+        zeroView.setUint16(FAITHFUL_RNG_SEED_OFFSET + 2, 55, true);
+        expect(() => extractFaithfulSeed(zeroTable)).toThrow(RangeError);
     });
 });
 

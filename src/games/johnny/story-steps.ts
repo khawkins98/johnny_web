@@ -35,7 +35,7 @@ export interface DescribedGag extends GagRef {
 
 export type GagFactsResult<T extends GagRef = GagRef> = T | (T & DescribedGag);
 
-export interface GagFamilyGroup {
+interface GagFamilyGroup {
     readonly id: string;
     readonly label: string;
     readonly gags: DescribedGag[];
@@ -242,10 +242,6 @@ export const restrictionLabel = (gag: GagTimingFields | null | undefined): strin
     gag?.keyDay || gag?.tideMin == null || gag?.tideMax == null || (gag.tideMin === 0 && gag.tideMax === TIDE_PHASES)
         ? ''
         : describeTideWindow(gag.tideMin, gag.tideMax);
-
-/** How many gags each time band allows on `day`, keyed by band id. */
-export const gagCountsByBand = (day: number): Record<string, number> =>
-    Object.fromEntries(TIDE_BANDS.map((band) => [band.id, gagsFor(day, band).length]));
 
 /**
  * The live visit in order: played, live, then planned gags. Back-to-back idle

@@ -8,13 +8,13 @@ import {
 
 export { DEFAULT_START_TIME };
 
-export interface StoryProgressOptions {
+interface StoryProgressOptions {
     storage?: StorageAdapter | StartTimeStorage | null;
     preferences?: PreferencesStore;
     now?: () => Date;
 }
 
-export interface StoryProgress {
+interface StoryProgress {
     getEffectiveStartTime: () => number;
     getStartTime: () => number | null;
     setStartTimeForPhase: (phase: number) => number;

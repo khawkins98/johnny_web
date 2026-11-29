@@ -3,7 +3,7 @@
  */
 import { getString } from '../utils/string.ts';
 import { decompress } from '../compression.ts';
-import { TTMCommandType } from '../data/scripting.ts';
+import { TTMCommandByOpcode } from '../data/scripting.ts';
 import type { ResourceEntry } from '../resource.ts';
 
 export interface TtmTag {
@@ -33,6 +33,7 @@ export interface LoadedTtmResource {
     ttiUnknown01: number;
     ttiUnknown02: number;
     tags: TtmTag[];
+    /** Read via `DataView` (`byteOffset`/`byteLength`); uncompressed blocks alias the shared archive `ArrayBuffer`. */
     buffer: DataView;
     scripts: TtmCommand[];
     scenes: TtmScene[];
@@ -42,7 +43,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
     let offset = 0;
     const type = getString(entry.data, offset, 3);
     if (type !== 'VER') {
-        throw `Invalid Type ${type}: expecting header type VER`;
+        throw new Error(`Invalid Type ${type}: expecting header type VER`);
     }
     const versionSize = entry.data.getUint32(offset + 4, true);
     /* const version = */ getString(entry.data, offset + 8, versionSize); // 4.09
@@ -51,7 +52,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
 
     let block = getString(entry.data, offset, 3);
     if (block !== 'PAG') {
-        throw `Invalid Type ${block}: expecting block type PAG`;
+        throw new Error(`Invalid Type ${block}: expecting block type PAG`);
     }
     offset += 4;
     const numPages = entry.data.getUint32(offset, true);
@@ -60,21 +61,29 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
 
     block = getString(entry.data, offset, 3);
     if (block !== 'TT3') {
-        throw `Invalid Type ${block}: expecting block type TT3`;
+        throw new Error(`Invalid Type ${block}: expecting block type TT3`);
     }
     let blockSize = entry.data.getUint32(offset + 4, true);
     const compressionType = entry.data.getUint8(offset + 8);
     const uncompressedSize = entry.data.getUint32(offset + 9, true);
     offset += 13;
     blockSize -= 5; // take type and size out of the block
-    const compressedData = new DataView(entry.buffer.slice(offset, offset + blockSize));
+    let data: DataView;
+    if (compressionType === 0) {
+        const available =
+            blockSize <= 0 || offset < 0 || offset >= entry.data.byteLength
+                ? 0
+                : Math.min(blockSize, entry.data.byteLength - offset);
+        data = new DataView(entry.data.buffer, entry.data.byteOffset + offset, available);
+    } else {
+        const decompressed = decompress(compressionType, entry.data, offset, blockSize);
+        data = new DataView(new Uint8Array(decompressed).buffer);
+    }
     offset += blockSize;
-    const decompressed = decompress(compressionType, compressedData, 0, compressedData.byteLength);
-    const data = new DataView(new Int8Array(decompressed).buffer);
 
     block = getString(entry.data, offset, 3);
     if (block !== 'TTI') {
-        throw `Invalid Type ${block}: expecting block type TTI`;
+        throw new Error(`Invalid Type ${block}: expecting block type TTI`);
     }
     offset += 4;
     const ttiUnknown01 = entry.data.getUint16(offset, true);
@@ -83,7 +92,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
 
     block = getString(entry.data, offset, 3);
     if (block !== 'TAG') {
-        throw `Invalid Type ${block}: expecting block type TAG`;
+        throw new Error(`Invalid Type ${block}: expecting block type TAG`);
     }
     offset += 4;
     /* const tagSize = */ entry.data.getUint32(offset, true);
@@ -153,7 +162,7 @@ export const loadTTMResourceEntry = (entry: ResourceEntry): LoadedTtmResource =>
             }
         }
 
-        const cmdType = TTMCommandType.find((ct) => ct.opcode === command.opcode);
+        const cmdType = TTMCommandByOpcode.get(command.opcode);
         command.line = '';
         if (cmdType !== undefined) {
             command.line += `${cmdType.command} `;

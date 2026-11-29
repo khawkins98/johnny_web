@@ -1,6 +1,6 @@
-export type StageHashChangeHandler = (hash: string) => void;
+type StageHashChangeHandler = (hash: string) => void;
 
-export interface UrlSyncLocationLike {
+interface UrlSyncLocationLike {
     readonly href: string;
     readonly pathname: string;
     readonly search: string;
@@ -8,7 +8,7 @@ export interface UrlSyncLocationLike {
     readonly origin?: string;
 }
 
-export interface UrlSyncHistoryLike {
+interface UrlSyncHistoryLike {
     readonly state: unknown;
     replaceState(data: unknown, unused: string, url?: string | URL | null): void;
 }
@@ -31,7 +31,7 @@ export interface UrlSyncService {
     destroy(): void;
 }
 
-const SAVER_PARAM = 'saver';
+export const SAVER_PARAM = 'saver';
 const RESET_PARAM = 'reset';
 const OFF_VALUES = new Set(['0', 'off', 'false']);
 
@@ -44,7 +44,7 @@ const parseWindowUrl = (win: UrlSyncWindowLike): URL | null => {
 };
 
 export function createUrlSyncService({
-    win = typeof window !== 'undefined' ? (window as unknown as UrlSyncWindowLike) : null,
+    win = typeof window !== 'undefined' ? window : null,
 }: {
     win?: UrlSyncWindowLike | null;
 } = {}): UrlSyncService {

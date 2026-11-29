@@ -50,7 +50,7 @@ export interface TtmOpcodeState extends FrameOperationStateLike {
     storyRandom?: { modulo: (divisor: number, site?: string) => number } | null;
     resourceProvider?: ResourceProvider;
     game?: {
-        resources?: { aliases?: Record<string, string> };
+        resources?: { aliases?: Readonly<Record<string, string>> };
         background?: BackgroundProfile;
     } | null;
     bkgScreen?: LoadedScrResource | LoadedBmpResource | null;
@@ -66,8 +66,6 @@ export interface TtmOpcodeState extends FrameOperationStateLike {
     getTraceTick?: () => number;
     tick?: number;
 }
-
-export const SAVE_BACKGROUND = (_state: TtmOpcodeState): void => {};
 
 export const FREE_SHAPE = (state: TtmOpcodeState): void => {
     if (state.res && state.slot !== undefined) {
@@ -97,10 +95,6 @@ export const SET_DELAY = (state: TtmOpcodeState, delay: number): void => {
 export const SLOT_IMAGE = (state: TtmOpcodeState, slot: number): void => {
     state.slot = slot;
 };
-
-export const SLOT_PALETTE = (_state: TtmOpcodeState): void => {};
-export const TTM_UNKNOWN_0 = (_state: TtmOpcodeState): void => {};
-export const SET_SCENE = (_state: TtmOpcodeState): void => {};
 
 export const SET_BACKGROUND = (state: TtmOpcodeState, index: number): void => {
     state.saveIndex = index;
@@ -160,9 +154,6 @@ export const SET_CLIP_REGION = (state: TtmOpcodeState, x1: number, y1: number, x
     };
 };
 
-export const FADE_OUT = (_state: TtmOpcodeState): void => {};
-export const FADE_IN = (_state: TtmOpcodeState): void => {};
-
 export const STORE_AREA = (state: TtmOpcodeState, x: number, y: number, width: number, height: number): void => {
     const rect = { x, y, width, height };
     emitFrameOperation(state, {
@@ -186,14 +177,6 @@ export const SAVE_IMAGE_REGION = (state: TtmOpcodeState, x: number, y: number, w
         rect,
     });
 };
-
-export const TTM_UNKNOWN_4 = (
-    _state: TtmOpcodeState,
-    _x: number,
-    _y: number,
-    _width: number,
-    _height: number,
-): void => {};
 
 export const GET_REGION = (state: TtmOpcodeState, x: number, y: number, width: number, height: number): void => {
     const rect = { x, y, width, height };
@@ -244,19 +227,21 @@ export const DRAW_BUBBLE = (state: TtmOpcodeState, x: number, y: number, width: 
     });
 };
 
-export const DRAW_SPRITE = (
+const drawSprite = (
     state: TtmOpcodeState,
     offsetX: number,
     offsetY: number,
     index: number,
     slot: number,
+    flipX: boolean,
 ): void => {
     const resEntry = state.res?.[slot];
     if (resEntry === undefined) return;
     const image = resEntry.images?.[index];
     if (image === undefined) return;
+    const opName = flipX ? 'DRAW_SPRITE_FLIP' : 'DRAW_SPRITE';
     verboseLog(
-        `DRAW_SPRITE ${sceneLabel(state.scenesRes, state.sceneIdx ?? 0, state.tagId ?? 0)} frame=${index} slot=${slot} at (${offsetX},${offsetY})`,
+        `${opName} ${sceneLabel(state.scenesRes, state.sceneIdx ?? 0, state.tagId ?? 0)} frame=${index} slot=${slot} at (${offsetX},${offsetY})`,
     );
     emitFrameOperation(state, {
         type: FrameOperationType.DRAW_SPRITE,
@@ -265,7 +250,7 @@ export const DRAW_SPRITE = (
         x: offsetX,
         y: offsetY,
         clip: state.clip ? { ...state.clip } : undefined,
-        flipX: false,
+        flipX,
     });
     state.layerRevision = (state.layerRevision || 0) + 1;
     traceEvent(state, 'draw-sprite', {
@@ -275,10 +260,18 @@ export const DRAW_SPRITE = (
         y: offsetY,
         width: image.width,
         height: image.height,
-        flipX: false,
+        flipX,
         revision: state.layerRevision,
     });
 };
+
+export const DRAW_SPRITE = (
+    state: TtmOpcodeState,
+    offsetX: number,
+    offsetY: number,
+    index: number,
+    slot: number,
+): void => drawSprite(state, offsetX, offsetY, index, slot, false);
 
 export const DRAW_SPRITE_FLIP = (
     state: TtmOpcodeState,
@@ -286,47 +279,11 @@ export const DRAW_SPRITE_FLIP = (
     offsetY: number,
     index: number,
     slot: number,
-): void => {
-    const resEntry = state.res?.[slot];
-    if (resEntry === undefined) return;
-    const image = resEntry.images?.[index];
-    if (image === undefined) return;
-    verboseLog(
-        `DRAW_SPRITE_FLIP ${sceneLabel(state.scenesRes, state.sceneIdx ?? 0, state.tagId ?? 0)} frame=${index} slot=${slot} at (${offsetX},${offsetY})`,
-    );
-    emitFrameOperation(state, {
-        type: FrameOperationType.DRAW_SPRITE,
-        frame: index,
-        slot,
-        x: offsetX,
-        y: offsetY,
-        clip: state.clip ? { ...state.clip } : undefined,
-        flipX: true,
-    });
-    state.layerRevision = (state.layerRevision || 0) + 1;
-    traceEvent(state, 'draw-sprite', {
-        frame: index,
-        slot,
-        x: offsetX,
-        y: offsetY,
-        width: image.width,
-        height: image.height,
-        flipX: true,
-        revision: state.layerRevision,
-    });
-};
-
-export const DRAW_SPRITE1 = (_state: TtmOpcodeState): void => {};
-export const DRAW_SPRITE3 = (_state: TtmOpcodeState): void => {};
+): void => drawSprite(state, offsetX, offsetY, index, slot, true);
 
 export const DRAW_GETPUT = (state: TtmOpcodeState, index: number): void => {
     beginSceneFrame(state, index);
 };
-
-export const DRAW_SCREEN = (_state: TtmOpcodeState): void => {};
-export const LOAD_SAMPLE = (_state: TtmOpcodeState): void => {};
-export const SELECT_SAMPLE = (_state: TtmOpcodeState): void => {};
-export const DESELECT_SAMPLE = (_state: TtmOpcodeState): void => {};
 
 export const PLAY_SAMPLE = (state: TtmOpcodeState, index: number): void => {
     emitPlaySample(state, index);
@@ -335,8 +292,6 @@ export const PLAY_SAMPLE = (state: TtmOpcodeState, index: number): void => {
         sample: index,
     });
 };
-
-export const STOP_SAMPLE = (_state: TtmOpcodeState): void => {};
 
 export const LOAD_SCREEN = (state: TtmOpcodeState, name: string): void => {
     if (!state.resourceProvider || !state.random) return;
@@ -358,5 +313,3 @@ export const LOAD_IMAGE = (state: TtmOpcodeState, name: string): void => {
         state.res[state.slot] = resource as LoadedBmpResource;
     }
 };
-
-export const LOAD_PALETTE = (_state: TtmOpcodeState): void => {};

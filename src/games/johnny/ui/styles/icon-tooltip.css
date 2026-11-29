@@ -1,5 +1,41 @@
-#settings-cog::after,
-#scene-flow-cog::after {
+.jc-floating-cog {
+    position: fixed;
+    top: 14px;
+    z-index: 1800;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    box-shadow:
+        0 0 0 2px rgba(139, 90, 43, 0.72),
+        0 5px 14px rgba(0, 0, 0, 0.34),
+        inset 0 1px rgba(255, 255, 255, 0.48);
+    cursor: pointer;
+    font-family: sans-serif;
+    line-height: 44px;
+    opacity: 0;
+    scale: 0.25;
+    filter: blur(4px);
+    pointer-events: none;
+    transition-property: opacity, scale, filter, background-color;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+.jc-floating-cog.is-visible {
+    opacity: 1;
+    scale: 1;
+    filter: blur(0);
+    pointer-events: auto;
+}
+.jc-floating-cog.is-visible:active {
+    scale: 0.96;
+}
+.jc-floating-cog:focus-visible {
+    outline: 3px solid rgba(244, 228, 200, 0.86);
+    outline-offset: 3px;
+}
+.jc-floating-cog::after {
     content: attr(data-tooltip) '  [' attr(data-shortcut) ']';
     position: absolute;
     top: calc(100% + 9px);
@@ -21,17 +57,14 @@
     transition-property: opacity, transform, visibility;
     transition-duration: 120ms;
 }
-#settings-cog.is-visible:hover::after,
-#settings-cog.is-visible:focus-visible::after,
-#scene-flow-cog.is-visible:hover::after,
-#scene-flow-cog.is-visible:focus-visible::after {
+.jc-floating-cog.is-visible:hover::after,
+.jc-floating-cog.is-visible:focus-visible::after {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
 }
 @media (prefers-reduced-motion: reduce) {
-    #settings-cog::after,
-    #scene-flow-cog::after {
+    .jc-floating-cog::after {
         transition-duration: 0ms;
     }
 }

@@ -1,4 +1,4 @@
-export interface BackgroundAnimationState {
+interface BackgroundAnimationState {
     cloudElapsed: number;
     cloudX: number;
     cloudOriginX: number;
@@ -12,7 +12,7 @@ export interface BackgroundAnimationState {
     waveRegions?: number[];
 }
 
-export interface BackgroundAnimationSource {
+interface BackgroundAnimationSource {
     cloudElapsed?: number;
     cloudX?: number;
     cloudY?: number;
@@ -20,11 +20,11 @@ export interface BackgroundAnimationSource {
     waveFrame?: number;
 }
 
-export interface StorageReader {
+interface StorageReader {
     getItem: (key: string) => string | null;
 }
 
-export interface BrowserPresentationPolicyOptions {
+interface BrowserPresentationPolicyOptions {
     storage?: StorageReader | null;
     now?: () => number;
     currentHour?: () => number;

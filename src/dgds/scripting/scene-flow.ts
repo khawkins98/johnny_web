@@ -5,21 +5,21 @@
 import type { AdsCommand, AdsResourceRef, AdsTag } from '../resources/ads.ts';
 import type { TtmTag } from '../resources/ttm.ts';
 
-export interface SceneFlowOpLike {
+interface SceneFlowOpLike {
     opcode: number;
     params?: readonly number[];
     line?: string | null;
 }
 
-export interface AdsSlot {
+interface AdsSlot {
     index: number;
     chunkStart: number;
     chunkEnd: number;
 }
 
-export type SceneFlowGuardKind = 'start' | 'after' | 'while' | 'ifNotRunning';
+type SceneFlowGuardKind = 'start' | 'after' | 'while' | 'ifNotRunning';
 
-export interface SceneFlowGuardRef {
+interface SceneFlowGuardRef {
     kind: SceneFlowGuardKind;
     slot: number;
     tag: number;
@@ -49,11 +49,11 @@ export interface SceneFlowBranchNode {
     fallThrough: boolean;
 }
 
-export interface SceneFlowStep extends SceneFlowBranchNode {
+interface SceneFlowStep extends SceneFlowBranchNode {
     arms: SceneFlowBranchNode[];
 }
 
-export interface SceneFlowNode {
+interface SceneFlowNode {
     key: string;
     name: string;
 }
@@ -65,7 +65,7 @@ export interface SceneFlowModel {
     nodes: SceneFlowNode[];
 }
 
-export interface SceneFlowOutlineStep {
+interface SceneFlowOutlineStep {
     guardText: string;
     random: boolean;
     targets: string[];

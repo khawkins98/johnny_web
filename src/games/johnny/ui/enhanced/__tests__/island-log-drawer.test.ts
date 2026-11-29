@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TIDE_BANDS } from '../../../story-steps.ts';
-import { createIslandLogDrawer } from '../island-log-drawer.ts';
-import type { DebugSequenceStatus, EnhancedSequenceTools } from '../island-log-drawer.ts';
+import { createIslandLogDrawer, type IslandLogSequenceTools, type IslandLogStatus } from '../island-log-drawer.ts';
 
 describe('island-log-drawer', () => {
     beforeEach(() => {
@@ -18,9 +17,9 @@ describe('island-log-drawer', () => {
         const hud = document.createElement('section');
         hud.id = 'enhanced-hud';
         document.body.appendChild(hud);
-        let notify!: (status: DebugSequenceStatus | null) => void;
+        let notify!: (status: IslandLogStatus | null) => void;
         const unsubscribe = vi.fn();
-        const sequenceTools: EnhancedSequenceTools = {
+        const sequenceTools: IslandLogSequenceTools = {
             getStoryDay: () => 1,
             setStoryDay: vi.fn((d) => d),
             startRun: vi.fn(),

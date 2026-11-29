@@ -14,6 +14,19 @@ export const cacheSpriteCanvas = (image: object, canvas: HTMLCanvasElement | nul
     return canvas;
 };
 
+const putImagePixels = (image: SpriteImageLike, ctx: CanvasRenderingContext2D): void => {
+    const img = ctx.createImageData(image.width, image.height);
+    for (let p = 0; p < image.pixels.length; p += 1) {
+        const px = image.pixels[p];
+        if (!px) continue;
+        img.data[p * 4] = px.r;
+        img.data[p * 4 + 1] = px.g;
+        img.data[p * 4 + 2] = px.b;
+        img.data[p * 4 + 3] = px.a;
+    }
+    ctx.putImageData(img, 0, 0);
+};
+
 /**
  * Pre-build and cache an offscreen canvas for a sprite image.
  * Called once per unique image object; subsequent calls return the cached canvas.
@@ -29,41 +42,17 @@ export const buildSpriteCanvas = (image: SpriteImageLike): HTMLCanvasElement | n
         spriteCanvasCache.set(image, null);
         return null;
     }
-    const img = ctx.createImageData(image.width, image.height);
-    for (let p = 0; p < image.pixels.length; p += 1) {
-        const px = image.pixels[p];
-        if (!px) continue;
-        img.data[p * 4] = px.r;
-        img.data[p * 4 + 1] = px.g;
-        img.data[p * 4 + 2] = px.b;
-        img.data[p * 4 + 3] = px.a;
-    }
-    ctx.putImageData(img, 0, 0);
+    putImagePixels(image, ctx);
     spriteCanvasCache.set(image, c);
     return c;
 };
 
-const drawImage = (image: SpriteImageLike, context: CanvasRenderingContext2D, posX: number, posY: number): void => {
-    const img = context.createImageData(image.width, image.height);
-    for (let p = 0; p < image.pixels.length; p += 1) {
-        const px = image.pixels[p];
-        if (!px) continue;
-        img.data[p * 4 + 0] = px.r;
-        img.data[p * 4 + 1] = px.g;
-        img.data[p * 4 + 2] = px.b;
-        img.data[p * 4 + 3] = px.a;
-    }
-
-    context.putImageData(img, posX, posY);
-};
-
 export const drawScreen = (data: { images: readonly SpriteImageLike[] }, context: CanvasRenderingContext2D): void => {
+    context.canvas.width = 640;
+    context.canvas.height = 480;
     context.fillStyle = 'black';
     context.fillRect(0, 0, 640, 480);
 
-    context.canvas.width = 640;
-    context.canvas.height = 480;
-
     const first = data.images[0];
-    if (first) drawImage(first, context, 0, 0);
+    if (first) putImagePixels(first, context);
 };

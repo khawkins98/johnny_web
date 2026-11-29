@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDebugRunCoordinator, type DebugSequenceStatus } from '../debug-run-coordinator.ts';
+import { createDebugRunCoordinator } from '../debug-run-coordinator.ts';
+import type { StorySequenceStatus } from '../game-package.ts';
 
 describe('debug run coordinator', () => {
     const create = () => {
         const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
         const planFrom = vi.fn();
         const returnToLive = vi.fn();
-        const status = vi.fn<() => DebugSequenceStatus | null>(() => ({
+        const status = vi.fn<() => StorySequenceStatus | null>(() => ({
             storyDay: 4,
             next: { script: 'ACTIVITY.ADS', tagId: 2 },
         }));
         const clearRun = vi.fn(() => status.mockReturnValue(null));
-        let publishStatus!: (status: DebugSequenceStatus | null) => void;
-        const subscribeStatus = vi.fn((listener: (status: DebugSequenceStatus | null) => void) => {
+        let publishStatus!: (status: StorySequenceStatus | null) => void;
+        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
             publishStatus = listener;
             return vi.fn();
         });
@@ -78,7 +79,7 @@ describe('debug run coordinator', () => {
         expect(holdPlace).toHaveBeenCalledWith('preview');
         coordinator.activate(coordinator.takeOverride()!);
         expect(coordinator.status()).toMatchObject({ storyDay: 3, band: 'early', preview: true });
-        const statuses: Array<DebugSequenceStatus | null> = [];
+        const statuses: Array<StorySequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => statuses.push(status));
         stopRuntime.mockClear();
         expect(coordinator.keep()).toBe(true);
@@ -260,8 +261,8 @@ describe('debug run coordinator', () => {
     });
 
     it('updates keptSelection before synchronous keepVisit status cascades and clears it on request()', () => {
-        let publishToCoordinator: (status: DebugSequenceStatus | null) => void = () => {};
-        let liveStatus: DebugSequenceStatus = { storyDay: 1 };
+        let publishToCoordinator: (status: StorySequenceStatus | null) => void = () => {};
+        let liveStatus: StorySequenceStatus = { storyDay: 1 };
         const previewSelection = {
             script: 'VISITOR.ADS',
             tagId: 2,
@@ -290,7 +291,7 @@ describe('debug run coordinator', () => {
         coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
         coordinator.activate(coordinator.takeOverride()!);
 
-        const emitted: Array<DebugSequenceStatus | null> = [];
+        const emitted: Array<StorySequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => emitted.push(status));
         emitted.length = 0;
 
@@ -303,5 +304,79 @@ describe('debug run coordinator', () => {
         coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
         coordinator.activate(coordinator.takeOverride()!);
         expect(coordinator.status()).toMatchObject({ preview: true, band: 'night' });
+    });
+
+    it('unsubscribes upstream status, aborts active attempt, and neutralizes mutators on destroy()', () => {
+        const upstreamUnsubscribe = vi.fn();
+        let publishFromUpstream: (status: StorySequenceStatus | null) => void = () => {};
+        const upstreamStatus = vi.fn<() => StorySequenceStatus | null>(() => ({ storyDay: 1, band: 'night' }));
+        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
+            publishFromUpstream = listener;
+            return upstreamUnsubscribe;
+        });
+        const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
+        const planFrom = vi.fn();
+        const returnToLive = vi.fn();
+        const holdPlace = vi.fn();
+        const keepVisit = vi.fn();
+        const clearRun = vi.fn();
+        const stopRuntime = vi.fn();
+        const stopAudio = vi.fn();
+        const coordinator = createDebugRunCoordinator({
+            sequenceTools: {
+                preview,
+                planFrom,
+                returnToLive,
+                holdPlace,
+                keepVisit,
+                clearRun,
+                status: upstreamStatus,
+                subscribeStatus,
+            },
+            stopRuntime,
+            stopAudio,
+        })!;
+
+        const downstreamListener = vi.fn();
+        coordinator.subscribeStatus(downstreamListener);
+        downstreamListener.mockClear();
+        upstreamStatus.mockClear();
+        const attempt = coordinator.beginAttempt();
+
+        coordinator.destroy();
+        coordinator.destroy();
+
+        expect(upstreamUnsubscribe).toHaveBeenCalledOnce();
+        expect(attempt.signal.aborted).toBe(true);
+        expect(attempt.signal.reason).toBe('destroy');
+
+        // Upstream publications after teardown neither query status nor reach downstream listeners.
+        publishFromUpstream({ storyDay: 2 });
+        expect(upstreamStatus).not.toHaveBeenCalled();
+        expect(downstreamListener).not.toHaveBeenCalled();
+
+        // Stale coordinator mutators do not stop runtime/audio or mutate shared sequenceTools.
+        expect(coordinator.request({ mode: 'preview', script: 'ACTIVITY.ADS', tagId: 1, storyDay: 2 })).toBeNull();
+        expect(coordinator.keep()).toBe(false);
+        coordinator.reset();
+        coordinator.activate({ script: 'FISHING.ADS', tagId: 3, preview: true });
+        const postDestroyAttempt = coordinator.beginAttempt();
+        expect(postDestroyAttempt.signal.aborted).toBe(true);
+        expect(postDestroyAttempt.signal.reason).toBe('destroy');
+        expect(stopRuntime).not.toHaveBeenCalled();
+        expect(stopAudio).not.toHaveBeenCalled();
+        expect(preview).not.toHaveBeenCalled();
+        expect(planFrom).not.toHaveBeenCalled();
+        expect(returnToLive).not.toHaveBeenCalled();
+        expect(holdPlace).not.toHaveBeenCalled();
+        expect(keepVisit).not.toHaveBeenCalled();
+        expect(clearRun).not.toHaveBeenCalled();
+        expect(upstreamStatus).not.toHaveBeenCalled();
+        expect(downstreamListener).not.toHaveBeenCalled();
+
+        // New subscriptions after destroy do not retain listeners either.
+        const lateListener = vi.fn();
+        coordinator.subscribeStatus(lateListener);
+        expect(lateListener).not.toHaveBeenCalled();
     });
 });

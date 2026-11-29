@@ -131,7 +131,7 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
 }
 .island-map-day:focus-visible > img,
 .island-map-thing:focus-visible > img {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 3px;
     border-radius: 8px;
 }
@@ -142,14 +142,14 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     top: 26.5%;
     transform: translate(-50%, -50%);
     letter-spacing: -0.03em;
-    color: #234e52;
+    color: var(--island-ink);
     font:
         700 clamp(11px, 1.15vw, 16px) / 1 'Trebuchet MS',
         Arial,
         sans-serif;
 }
 .island-map-day.is-flagged .island-map-daynum {
-    color: #fff9dc;
+    color: var(--island-paper);
 }
 .island-map-footprints {
     flex: none;
@@ -202,7 +202,7 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
 }
 .island-map-hint {
     margin: 0 0 6px;
-    color: #234e52;
+    color: var(--island-ink);
     font:
         13px/1.4 'Trebuchet MS',
         Arial,
@@ -298,10 +298,10 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     margin-top: 1px;
     padding: 0.08em 0.5em;
     white-space: nowrap;
-    border: 2px solid #22553b;
+    border: 2px solid var(--island-green);
     border-radius: 7px 4px;
-    background: #fff9dc;
-    color: #234e52;
+    background: var(--island-paper);
+    color: var(--island-ink);
     font:
         700 clamp(10px, 1.22cqw, 15px) / 1.35 'Trebuchet MS',
         Arial,
@@ -315,7 +315,7 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     position: relative;
     min-height: 420px;
     padding: 11% 23% 27% 13%;
-    color: #234e52;
+    color: var(--island-ink);
     background: var(--island-logbook) center / 100% 100% no-repeat;
     font: 21px/1.3 var(--island-hand-font);
 }
@@ -333,10 +333,10 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
 .island-map-panel h3 {
     margin: 0 0 2px;
     font: 700 30px/1.1 var(--island-hand-font);
-    color: #22553b;
+    color: var(--island-green);
 }
 .island-map-panel h3:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 3px;
 }
 .island-map-panel p {
@@ -389,7 +389,7 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     text-decoration: underline;
 }
 .island-diary-entry:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 1px;
 }
 .island-diary-entry[data-role='seen'] {
@@ -400,11 +400,11 @@ body #scene-flow-modal.is-map-home #scene-flow-title {
     position: absolute;
     left: 4px;
     font-weight: 700;
-    color: #22553b;
+    color: var(--island-green);
 }
 /* Circled, as in a diary: this one is happening now. */
 .island-diary-entry[data-role='live'] {
-    border: 2.5px solid #22553b;
+    border: 2.5px solid var(--island-green);
     border-radius: 50% 46% 52% 48% / 60% 55% 62% 58%;
     padding-left: 14px;
     margin-left: 10px;

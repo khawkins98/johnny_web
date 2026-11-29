@@ -10,11 +10,24 @@ vi.mock('../../../../dgds/hosts/browser-process.ts', () => ({
 }));
 
 import { createJohnnyUIState, type JohnnyUIState } from '../../state/ui-events.ts';
-import { createPreferencesStore } from '../../state/preferences-store.ts';
+import { createPreferencesStore, resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { setupEnhancedUI, SHELF_SETTING_KEY, TV_TAB_SETTING_KEY } from '../enhanced.ts';
 import { setupSettingsUI } from '../settings.ts';
 import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
+
+beforeEach(() => {
+    document.body.className = '';
+    localStorage.clear();
+    resetSharedPreferencesStore();
+});
+
+afterEach(() => {
+    browserPlayback.reset();
+    document.body.className = '';
+    localStorage.clear();
+    resetSharedPreferencesStore();
+});
 
 describe('enhanced playback HUD', () => {
     beforeEach(() => {
@@ -678,6 +691,7 @@ describe('receding shelf', () => {
         ui!.destroy();
 
         localStorage.clear();
+        resetSharedPreferencesStore();
         const uiState = createJohnnyUIState();
         const preferences = createPreferencesStore();
         setupSettingsUI({ uiState, preferences });

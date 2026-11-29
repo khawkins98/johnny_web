@@ -2,7 +2,7 @@ export const AudioOperationType = Object.freeze({
     PLAY_SAMPLE: 'play-sample',
 } as const);
 
-export type AudioOperationTypeValue = (typeof AudioOperationType)[keyof typeof AudioOperationType];
+type AudioOperationTypeValue = (typeof AudioOperationType)[keyof typeof AudioOperationType];
 
 export interface AudioOperation {
     readonly type: AudioOperationTypeValue;
@@ -12,7 +12,7 @@ export interface AudioOperation {
     readonly tagId: number | null;
 }
 
-export interface AudioOperationStateLike {
+interface AudioOperationStateLike {
     getTraceTick?: () => number;
     tick?: number | null;
     sceneIdx?: number | null;

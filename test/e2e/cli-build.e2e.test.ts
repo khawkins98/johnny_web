@@ -216,6 +216,27 @@ describe('F1: CLI extract & dump contracts', () => {
             expect(res.stderr).toMatch(/ENOENT/i);
             expect(fs.existsSync(path.join(REPO_ROOT, 'dumps'))).toBe(false);
         });
+
+        it('[cli] F1-T2-06: extract rejects extra positional arguments, rejects unknown flags, and honors -- terminator', async () => {
+            const extra = await runNode(['src/extract.ts', 'first.zip', 'second.zip']);
+            expect(extra.exitCode).toBe(1);
+            expect(extra.stderr).toContain('Unexpected extra argument: second.zip');
+            expect(extra.stderr).toContain('Usage:');
+
+            const extraAfterDash = await runNode(['src/extract.ts', '--', 'first.zip', 'second.zip']);
+            expect(extraAfterDash.exitCode).toBe(1);
+            expect(extraAfterDash.stderr).toContain('Unexpected extra argument: second.zip');
+            expect(extraAfterDash.stderr).toContain('Usage:');
+
+            const bogus = await runNode(['src/extract.ts', '--bogus']);
+            expect(bogus.exitCode).toBe(1);
+            expect(bogus.stderr).toContain('Unknown option: --bogus');
+            expect(bogus.stderr).toContain('Usage:');
+
+            const dashFile = await runNode(['src/extract.ts', '--', '-backup.zip']);
+            expect(dashFile.exitCode).toBe(1);
+            expect(dashFile.stderr).toContain('File not found: -backup.zip');
+        });
     });
 });
 

@@ -11,6 +11,12 @@ const mocks = vi.hoisted(() => ({
         mocks.callOrder.push(`loadFile:${name}`);
         return undefined;
     }),
+    loadFiles: vi.fn<(names: readonly string[]) => Promise<Array<ArrayBuffer | undefined>>>(
+        async (names: readonly string[]) => {
+            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            return names.map(() => undefined);
+        },
+    ),
     loadResources: vi.fn(),
     startProcess: vi.fn(),
     stopProcess: vi.fn(() => true),
@@ -19,7 +25,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../bottle/idb.ts', () => ({
     getDB: mocks.getDB,
     loadFile: mocks.loadFile,
+    loadFiles: mocks.loadFiles,
     saveFile: vi.fn(async () => {}),
+    saveFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../../../dgds/resource.ts', () => ({
@@ -101,6 +109,20 @@ describe('Johnny Castaway composition root', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.callOrder.length = 0;
+        mocks.loadFile.mockReset();
+        mocks.loadFile.mockImplementation(async (name: string) => {
+            mocks.callOrder.push(`loadFile:${name}`);
+            return undefined;
+        });
+        mocks.loadFiles.mockReset();
+        mocks.loadFiles.mockImplementation(async (names: readonly string[]) => {
+            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            return names.map(() => undefined);
+        });
+        mocks.loadResources.mockReset();
+        mocks.startProcess.mockReset();
+        mocks.stopProcess.mockReset();
+        mocks.stopProcess.mockReturnValue(true);
         mountJohnnyDom();
     });
 
@@ -144,7 +166,7 @@ describe('Johnny Castaway composition root', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
@@ -204,7 +226,7 @@ describe('Johnny Castaway composition root', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
@@ -255,7 +277,7 @@ describe('Johnny Castaway composition root', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
@@ -313,7 +335,7 @@ describe('Johnny Castaway composition root', () => {
         vi.stubGlobal('cancelAnimationFrame', vi.fn());
 
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],

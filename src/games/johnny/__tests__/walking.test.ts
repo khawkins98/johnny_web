@@ -273,6 +273,34 @@ describe('Johnny host walking', () => {
         expect(context.clearRect).toHaveBeenLastCalledWith(0, 0, 640, 480);
     });
 
+    it('does not record an extra frame after cancellation when an injected wait resolves', async () => {
+        const archiveBuffer = new ArrayBuffer(0x188ea + 488 * 6);
+        const context = { clearRect: vi.fn() };
+        const controller = new AbortController();
+        const events: string[] = [];
+
+        const walkPromise = runJohnnyWalk({
+            walk: { fromSpot: 0, fromHeading: 6, toSpot: 1, toHeading: 7 },
+            titleState: { x: 0, y: 0 },
+            archiveBuffer,
+            resourceProvider: { resolve: () => ({ images: [] }) } as never,
+            context: context as never,
+            wait: () => Promise.resolve(true),
+            signal: controller.signal,
+            random: () => 0,
+            record: (type, payload) => events.push(`${type}:${payload.index}`),
+        });
+
+        await Promise.resolve();
+        controller.abort();
+        events.push('aborted');
+
+        const completed = await walkPromise;
+        expect(completed).toBe(false);
+        expect(events).toEqual(['walk-frame:0', 'walk-frame:1', 'aborted']);
+        expect(context.clearRect).toHaveBeenLastCalledWith(0, 0, 640, 480);
+    });
+
     it('retains the previous frame when a walking sprite is fully transparent', async () => {
         const archiveBuffer = new ArrayBuffer(0x188ea + 488 * 6);
         const view = new DataView(archiveBuffer);

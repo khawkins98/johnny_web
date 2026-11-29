@@ -1,6 +1,6 @@
 .story-steps {
     margin: 4px 0 12px;
-    color: #234e52;
+    color: var(--island-ink);
     font:
         14px/1.45 'Trebuchet MS',
         Arial,
@@ -10,9 +10,9 @@
     border-radius: 7px 4px;
     min-height: 42px;
     padding: 4px 14px;
-    border: 2px solid #22553b;
+    border: 2px solid var(--island-green);
     background: #f2cc91;
-    color: #234e52;
+    color: var(--island-ink);
     font:
         700 14px/1.35 'Trebuchet MS',
         Arial,
@@ -49,7 +49,7 @@
     transform: translateY(-4px);
 }
 .story-steps-card:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 3px;
 }
 .story-steps-card .story-steps-badge {
@@ -59,8 +59,8 @@
     transform: translateX(-50%);
     padding: 2px 6px;
     background: #f2cc91;
-    color: #234e52;
-    border: 2px solid #22553b;
+    color: var(--island-ink);
+    border: 2px solid var(--island-green);
     font-size: 12px;
 }
 .story-steps-hero {
@@ -76,7 +76,7 @@
     list-style: none;
     margin: 6px 0 12px;
     padding: 0;
-    color: #234e52;
+    color: var(--island-ink);
 }
 .story-steps-hero li {
     margin: 3px 0;
@@ -94,7 +94,7 @@
     font:
         700 28px/1.15 Georgia,
         serif;
-    color: #22553b;
+    color: var(--island-green);
     overflow-wrap: anywhere;
 }
 .story-steps-play:hover:not(:disabled) {
@@ -125,7 +125,7 @@
     background: none;
     padding: 0;
     min-height: 40px;
-    color: #22553b;
+    color: var(--island-green);
     cursor: pointer;
     font:
         700 14px/1.35 'Trebuchet MS',
@@ -135,7 +135,7 @@
 }
 .story-steps-link:focus-visible,
 .story-steps-chip:focus-visible {
-    outline: 3px solid #e99a32;
+    outline: 3px solid var(--island-orange);
     outline-offset: 2px;
 }
 .story-steps-chips {
@@ -147,10 +147,10 @@
 .story-steps-chip {
     min-height: 40px;
     padding: 4px 14px;
-    border: 2px solid #22553b;
+    border: 2px solid var(--island-green);
     border-radius: 999px;
-    background: #fff9dc;
-    color: #234e52;
+    background: var(--island-paper);
+    color: var(--island-ink);
     font:
         700 13px/1.35 'Trebuchet MS',
         Arial,
@@ -159,7 +159,7 @@
 }
 .story-steps-chip[aria-pressed='true'] {
     background: #2f6f5e;
-    color: #fff9dc;
+    color: var(--island-paper);
 }
 .story-steps-chip:disabled {
     opacity: 0.45;

@@ -1,7 +1,7 @@
-import { browserPlayback } from './browser-playback.ts';
 /**
  * Browser host for an instance-owned DGDS runtime.
  */
+import { browserPlayback } from './browser-playback.ts';
 import { createSoftwareSurface } from '../scripting/surface.ts';
 import { createTraceRecorder } from '../scripting/trace.ts';
 import type { TraceRecorder } from '../scripting/trace.ts';
@@ -14,7 +14,6 @@ import { DGDS_TICK_MS } from '../scripting/timing.ts';
 import { DgdsRuntime } from '../scripting/runtime.ts';
 import type { DgdsRuntimeInitialState, DgdsRuntimeState } from '../scripting/runtime.ts';
 import { createBrowserScheduler } from './browser-scheduler.ts';
-import type { BrowserScheduler } from './browser-scheduler.ts';
 import { consumeBrowserAudio } from './browser-audio.ts';
 import type { BrowserAudioManagerLike } from './browser-audio.ts';
 import { createBrowserFramePresenter } from './browser-frame-presenter.ts';
@@ -29,7 +28,6 @@ import { createPreviewRouteStepper } from './preview-route-stepper.ts';
 import type { ChildScenePreviewRoute } from './preview-route-stepper.ts';
 
 let activeRuntime: DgdsRuntime | null = null;
-let activeScheduler: BrowserScheduler | null = null;
 let activeFramePresenter: BrowserFramePresenter | null = null;
 let activeStop: ((reason?: string) => boolean) | null = null;
 let diagnosticTrace: TraceRecorder | null = null;
@@ -109,7 +107,7 @@ setLogging({
     sink: (entry) => browserLogger.emitDgds(entry),
 });
 
-export interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
+interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
     audioManager?: BrowserAudioManagerLike | null;
     onComplete?: (result: { reason: string }) => void;
     context: CanvasRenderingContext2D;
@@ -183,7 +181,6 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
     }
 
     const scheduler = createBrowserScheduler({ isPaused: () => browserPlayback.paused });
-    activeScheduler = scheduler;
     let finished = false;
     const finish = (reason = 'stopped'): boolean => {
         if (finished) return false;
@@ -198,8 +195,7 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
             });
             void persistDiagnosticTrace();
         }
-        if (activeScheduler === scheduler) {
-            activeScheduler = null;
+        if (activeStop === finish) {
             activeStop = null;
         }
         if (reason !== 'completed' && activeRuntime === runtime) {

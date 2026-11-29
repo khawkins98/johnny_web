@@ -17,9 +17,9 @@ export const TagFlag = Object.freeze({
     WOKEN: 4,
 } as const);
 
-export type TagFlagValue = (typeof TagFlag)[keyof typeof TagFlag];
+type TagFlagValue = (typeof TagFlag)[keyof typeof TagFlag];
 
-export interface AdsProgramTag {
+interface AdsProgramTag {
     index: number;
     id: number | undefined;
     script: readonly AdsCommand[];

@@ -1,0 +1,310 @@
+import { createAudioManager, type BrowserAudioManager } from '../dgds/hosts/browser-audio-manager.ts';
+import { browserLogger } from '../dgds/hosts/browser-logger.ts';
+import type {
+    BottleMountTargets,
+    BottleOverlayKind,
+    BottleStorageAdapter,
+    GamePackageDefinition,
+} from './game-package.ts';
+
+export interface BrowserPresentationSettingsHandle {
+    open: () => void;
+    refreshLayout?: () => void;
+    destroy?: () => void;
+}
+
+interface WaitForStartOptions {
+    mountTargets?: BottleMountTargets | null;
+    settings: BrowserPresentationSettingsHandle;
+    existingAudioManager?: BrowserAudioManager | null;
+    game: GamePackageDefinition;
+    isSoundEnabled?: () => boolean;
+    storage?: BottleStorageAdapter | null;
+    soundSettingKey?: string;
+    onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    onPlaybackChange?: (playing: boolean) => void;
+    archiveBuffer?: ArrayBuffer | null;
+    baseUrl?: string;
+    autoStart?: boolean;
+    signal?: AbortSignal;
+}
+
+export const resolvePresentationCallbacks = ({
+    mountTargets,
+    storage,
+    isSoundEnabled,
+    soundSettingKey,
+    onOverlayChange,
+    onPlaybackChange,
+    onStageHashChange,
+    initialStageHash,
+}: {
+    mountTargets?: BottleMountTargets | null;
+    storage?: BottleStorageAdapter | null;
+    isSoundEnabled?: () => boolean;
+    soundSettingKey?: string;
+    onOverlayChange?: (overlay: BottleOverlayKind) => void;
+    onPlaybackChange?: (playing: boolean) => void;
+    onStageHashChange?: (hash: string) => void;
+    initialStageHash?: string;
+}) => {
+    const resolvedStorage = storage !== undefined ? storage : (mountTargets?.storage ?? null);
+    const notifyOverlay = onOverlayChange ?? mountTargets?.onOverlayChange ?? mountTargets?.titleShell?.onOverlayChange;
+    const notifyPlayback =
+        onPlaybackChange ?? mountTargets?.onPlaybackChange ?? mountTargets?.titleShell?.onPlaybackChange;
+    const resolvedOnStageHashChange = onStageHashChange ?? mountTargets?.onStageHashChange ?? null;
+    const resolvedInitialStageHash = initialStageHash ?? mountTargets?.initialStageHash;
+    const resolvedIsSoundEnabled =
+        isSoundEnabled ??
+        mountTargets?.isSoundEnabled ??
+        (resolvedStorage && soundSettingKey ? () => resolvedStorage.getItem(soundSettingKey) !== 'off' : () => true);
+
+    return {
+        resolvedStorage,
+        notifyOverlay,
+        notifyPlayback,
+        resolvedOnStageHashChange,
+        resolvedInitialStageHash,
+        resolvedIsSoundEnabled,
+    };
+};
+
+/**
+ * Show the start overlay and resolve with a fresh AudioManager once the user
+ * clicks. AudioContext must be constructed synchronously inside the click
+ * handler — creating it after an await loses the user-activation context.
+ *
+ * With `autoStart` there is no overlay and no click, so the browser keeps the
+ * new AudioContext suspended: playback begins silent and sound joins at the
+ * first click or key press.
+ *
+ * Rejects with `signal.reason` (or an `AbortError` `DOMException`) if `signal`
+ * aborts before playback starts; callers aborting mid-wait should catch it.
+ */
+export function waitForStart({
+    mountTargets = null,
+    settings,
+    existingAudioManager = null,
+    game,
+    isSoundEnabled,
+    storage,
+    soundSettingKey,
+    onOverlayChange,
+    onPlaybackChange,
+    archiveBuffer,
+    baseUrl,
+    autoStart = false,
+    signal,
+}: WaitForStartOptions): Promise<{ audioManager: BrowserAudioManager | null }> {
+    const { notifyOverlay, notifyPlayback, resolvedIsSoundEnabled } = resolvePresentationCallbacks({
+        mountTargets,
+        // Preserve waitForStart's null-coalescing fallback to mountTargets.storage.
+        storage: storage ?? undefined,
+        isSoundEnabled,
+        soundSettingKey,
+        onOverlayChange,
+        onPlaybackChange,
+    });
+
+    return new Promise((resolve, reject) => {
+        const abortError = () => signal?.reason ?? new DOMException('Aborted', 'AbortError');
+        let settled = false;
+        const rejectIfAborted = (): boolean => {
+            if (!signal?.aborted) return false;
+            if (!settled) {
+                settled = true;
+                reject(abortError());
+            }
+            return true;
+        };
+
+        if (rejectIfAborted()) {
+            return;
+        }
+
+        const audioManagerForStart = (): BrowserAudioManager | null => {
+            let enabled = true;
+            try {
+                enabled = Boolean(resolvedIsSoundEnabled());
+            } catch (err) {
+                browserLogger.warn('[DGDS] Sound preference unavailable, defaulting to enabled:', err);
+            }
+            if (existingAudioManager) {
+                existingAudioManager.setEnabled(enabled);
+                return existingAudioManager;
+            }
+            try {
+                const nextAudioManager = createAudioManager({
+                    soundFxVolume: 0.5,
+                    enabled,
+                    sampleCatalog: game.audio!,
+                    archiveBuffer,
+                    baseUrl,
+                });
+                nextAudioManager.setEnabled(enabled);
+                return nextAudioManager;
+            } catch (err) {
+                browserLogger.warn('[DGDS] Audio unavailable, continuing muted:', err);
+                return null;
+            }
+        };
+
+        const rollbackStart = (
+            audioManager: BrowserAudioManager | null,
+            playbackPublished: boolean,
+            stopGestureResume?: () => void,
+        ) => {
+            stopGestureResume?.();
+            audioManager?.stopAll?.();
+            if (!playbackPublished) return;
+            try {
+                notifyPlayback?.(false);
+            } catch (err) {
+                browserLogger.warn('[DGDS] Failed to roll back playback notification:', err);
+            }
+        };
+
+        if (autoStart) {
+            let audioManager: BrowserAudioManager | null = null;
+            let stopGestureResume: (() => void) | undefined;
+            let playbackPublished = false;
+            try {
+                audioManager = audioManagerForStart();
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                notifyOverlay?.('none');
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                stopGestureResume = resumeAudioOnFirstGesture(audioManager, signal);
+                playbackPublished = true;
+                notifyPlayback?.(true);
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                    return;
+                }
+                settled = true;
+                resolve({ audioManager });
+            } catch (err) {
+                rollbackStart(audioManager, playbackPublished, stopGestureResume);
+                if (!settled) {
+                    settled = true;
+                    reject(err);
+                }
+            }
+            return;
+        }
+
+        const overlay = mountTargets?.startOverlay ?? null;
+        const playBtn = mountTargets?.startPlayButton ?? null;
+        const pictureBtn = mountTargets?.startPictureButton ?? null;
+        const helpBtn = mountTargets?.startHelpButton ?? null;
+        const help = mountTargets?.startHelp ?? null;
+        const settingsBtn = mountTargets?.startSettingsButton ?? null;
+
+        const startAbort = new AbortController();
+        const onAbort = () => {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            if (!settled) {
+                settled = true;
+                reject(abortError());
+            }
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        overlay?.classList.add('visible');
+        notifyOverlay?.('title');
+        if (rejectIfAborted()) {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            return;
+        }
+        settings.refreshLayout?.();
+        if (rejectIfAborted()) {
+            startAbort.abort();
+            overlay?.classList.remove('visible');
+            return;
+        }
+        help?.classList.remove('visible');
+        helpBtn?.setAttribute('aria-expanded', 'false');
+
+        const openSettings = () => settings.open();
+        const toggleHelp = () => {
+            if (!help) return;
+            const visible = help.classList.toggle('visible');
+            helpBtn?.setAttribute('aria-expanded', String(visible));
+        };
+        settingsBtn?.addEventListener('click', openSettings, { signal: startAbort.signal });
+        helpBtn?.addEventListener('click', toggleHelp, { signal: startAbort.signal });
+
+        const start = () => {
+            startAbort.abort();
+            let audioManager: BrowserAudioManager | null = null;
+            let playbackPublished = false;
+            try {
+                overlay?.classList.remove('visible');
+                notifyOverlay?.('none');
+                if (rejectIfAborted()) return;
+                settings.refreshLayout?.();
+                if (rejectIfAborted()) return;
+                audioManager = audioManagerForStart();
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished);
+                    return;
+                }
+                playbackPublished = true;
+                notifyPlayback?.(true);
+                if (rejectIfAborted()) {
+                    rollbackStart(audioManager, playbackPublished);
+                    return;
+                }
+                settled = true;
+                signal?.removeEventListener('abort', onAbort);
+                resolve({ audioManager });
+            } catch (err) {
+                rollbackStart(audioManager, playbackPublished);
+                if (!settled) {
+                    settled = true;
+                    signal?.removeEventListener('abort', onAbort);
+                    reject(err);
+                }
+            }
+        };
+        playBtn?.addEventListener('click', start, { signal: startAbort.signal });
+        pictureBtn?.addEventListener('click', start, { signal: startAbort.signal });
+    });
+}
+
+/**
+ * An AudioContext made without a click stays suspended until the page is interacted
+ * with. Resume it at the first click or key press, dropping any sample queued while it
+ * was silent so an old sound does not play late.
+ *
+ * Not every key press counts: browsers do not accept Esc (the key that leaves saver mode)
+ * as an interaction, and the resume it asks for is left waiting. So keep listening until
+ * the context has really started.
+ */
+function resumeAudioOnFirstGesture(audioManager: BrowserAudioManager | null, signal?: AbortSignal): () => void {
+    if (signal?.aborted || audioManager?.context?.state !== 'suspended') return () => {};
+    const listenerAbort = new AbortController();
+    const stopListening = () => {
+        signal?.removeEventListener('abort', stopListening);
+        listenerAbort.abort();
+    };
+    signal?.addEventListener('abort', stopListening, { once: true });
+    const settle = () => {
+        if (audioManager.context!.state !== 'suspended') stopListening();
+    };
+    const resume = () => {
+        if (audioManager.context!.state !== 'suspended') return stopListening();
+        audioManager.stopAll?.();
+        Promise.resolve(audioManager.context!.resume?.()).then(settle, () => {});
+    };
+    window.addEventListener('pointerdown', resume, { capture: true, signal: listenerAbort.signal });
+    window.addEventListener('keydown', resume, { capture: true, signal: listenerAbort.signal });
+    return stopListening;
+}

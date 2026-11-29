@@ -1,7 +1,7 @@
 import * as fflate from 'fflate';
 import { explode } from 'node-pkware/simple';
 
-export interface TscompCompressedEntry {
+interface TscompCompressedEntry {
     readonly archiveName: string;
     readonly outputName: string;
 }
@@ -13,7 +13,7 @@ export interface TscompArchiveSpec {
     readonly compressedEntries: readonly TscompCompressedEntry[];
 }
 
-export interface ExtractTscompHooks {
+interface ExtractTscompHooks {
     readonly onProgress?: (stage: string) => void;
     readonly onHashWarning?: (expected: string, actual: string) => void;
 }

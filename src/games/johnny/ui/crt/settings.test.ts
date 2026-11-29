@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
+import { resetSharedPreferencesStore } from '../../state/preferences-store.ts';
 import { setupCrtSettings } from './settings.ts';
 
 const renderer = vi.hoisted(() => ({ notify: null as ((text: string) => void) | null }));
@@ -12,12 +13,14 @@ vi.mock('./presentation.ts', () => ({
 afterEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
+    resetSharedPreferencesStore();
     document.body.replaceChildren();
 });
 
 it('keeps a failed-save warning through asynchronous renderer status, then clears it after a successful save', () => {
     document.body.innerHTML = '<div id="root"></div><section id="settings"></section>';
     localStorage.clear();
+    resetSharedPreferencesStore();
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
         throw Error('quota');
     });

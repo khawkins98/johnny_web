@@ -18,9 +18,10 @@
     flex-direction: column;
     gap: 10px;
     width: 400px;
+    box-sizing: border-box;
     min-width: 320px;
     min-height: 240px;
-    max-height: 80vh;
+    max-height: min(80vh, calc(100vh - 170px));
     resize: both;
     overflow: auto;
     scrollbar-gutter: stable;
@@ -132,6 +133,7 @@
     box-shadow: inset 0 0 0 1px rgba(74, 53, 32, 0.16);
     font-variant-numeric: tabular-nums;
     text-wrap: pretty;
+    white-space: pre-line;
 }
 
 #debug-menu .debug-saved-section {

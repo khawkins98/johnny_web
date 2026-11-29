@@ -5,21 +5,21 @@ import { isTextInput, isTyping } from '../../../dgds/hosts/dom-input.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from '../state/preferences-store.ts';
 import { createJohnnyUIState, type JohnnyUIState } from '../state/ui-events.ts';
 import { TIDE_BANDS, bandForPhase } from '../story-steps.ts';
-import { createIslandLogDrawer, type EnhancedSequenceTools } from './enhanced/island-log-drawer.ts';
+import { createIslandLogDrawer, type IslandLogSequenceTools } from './enhanced/island-log-drawer.ts';
 import { createPlaybackShelf, SHELF_SETTING_KEY } from './enhanced/playback-shelf.ts';
 import { createTvCabinet, PLAYBACK_RATES, TV_TAB_SETTING_KEY } from './enhanced/tv-cabinet.ts';
 
 export { SHELF_SETTING_KEY, TV_TAB_SETTING_KEY };
-export type { EnhancedSequenceTools };
+export type { IslandLogSequenceTools };
 
-export interface EnhancedSettingsHandle {
+interface EnhancedSettingsHandle {
     open: () => void;
     openPicture?: () => void;
     cyclePicturePreset?: () => string;
     refreshLayout?: () => void;
 }
 
-export interface EnhancedUIHandle {
+interface EnhancedUIHandle {
     hud: HTMLElement;
     setHudVisible: (value: boolean) => void;
     setRailOpen: (value: boolean) => void;
@@ -27,9 +27,9 @@ export interface EnhancedUIHandle {
     destroy: () => void;
 }
 
-export interface SetupEnhancedUIOptions {
+interface SetupEnhancedUIOptions {
     settings?: EnhancedSettingsHandle | null;
-    sequenceTools?: EnhancedSequenceTools | null;
+    sequenceTools?: IslandLogSequenceTools | null;
     sceneFlow?: { open: () => void } | null;
     resolveEntry?: (name: string) => unknown;
     preferences?: PreferencesStore;
@@ -182,7 +182,7 @@ export function setupEnhancedUI({
             previousTime = null;
             renderStatus();
         }
-        tvCabinet.positionScreenOverlays();
+        if (!document.hidden) tvCabinet.positionScreenOverlays();
         animationFrame = requestAnimationFrame(render);
     }
 

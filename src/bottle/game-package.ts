@@ -1,5 +1,5 @@
 import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
-import type { PreviewRouteStep } from '../dgds/scripting/runtime.ts';
+import type { DgdsGameBackgroundProfile, PreviewRouteStep } from '../dgds/scripting/runtime.ts';
 
 const deepFreeze = <T>(value: T): T => {
     if (!value || typeof value !== 'object') return value;
@@ -7,39 +7,43 @@ const deepFreeze = <T>(value: T): T => {
     return Object.isFrozen(value) ? value : Object.freeze(value);
 };
 
-function requireString(value: unknown, path: string): asserts value is string {
+export function requireStringField(
+    value: unknown,
+    path: string,
+    subject = 'Bottle game package',
+): asserts value is string {
     if (typeof value !== 'string' || value.length === 0) {
-        throw new TypeError(`Bottle game package requires ${path}`);
+        throw new TypeError(`${subject} requires ${path}`);
     }
 }
 
-export interface GameArchiveCompressedEntry {
+interface GameArchiveCompressedEntry {
     readonly archiveName: string;
     readonly outputName: string;
 }
 
-export interface GameArchiveInstallSpec {
+interface GameArchiveInstallSpec {
     readonly expectedZipSha256?: string;
     readonly rawEntries?: readonly string[];
     readonly compressedEntries?: readonly GameArchiveCompressedEntry[];
 }
 
-export interface GameResourcesSpec {
+interface GameResourcesSpec {
     readonly map: string;
     readonly archive: string;
     readonly intro?: string;
     readonly activity?: string;
-    readonly aliases?: Record<string, string>;
+    readonly aliases?: Readonly<Record<string, string>>;
     readonly archiveSpec?: GameArchiveInstallSpec;
 }
 
-export interface GameAudioSpec {
+interface GameAudioSpec {
     readonly archive: string;
     readonly sampleOffsets: readonly number[];
     readonly baseRate?: number;
 }
 
-export interface GameDebugSpec {
+interface GameDebugSpec {
     readonly dayCount?: number;
     readonly scriptExtensions?: readonly string[];
 }
@@ -49,7 +53,7 @@ export interface GamePackageDefinition {
     readonly title: string;
     readonly version: string;
     readonly resources: GameResourcesSpec;
-    readonly background?: Record<string, unknown>;
+    readonly background?: DgdsGameBackgroundProfile;
     readonly audio?: GameAudioSpec;
     readonly debug?: GameDebugSpec;
 }
@@ -62,7 +66,7 @@ export interface BottleStorageAdapter {
 
 export type BottleOverlayKind = 'none' | 'title' | 'data-error';
 
-export interface BottleTitleShell {
+interface BottleTitleShell {
     readonly onOverlayChange?: (overlay: BottleOverlayKind) => void;
     readonly onPlaybackChange?: (playing: boolean) => void;
 }
@@ -128,12 +132,12 @@ export const createBottleSessionController = <TSelection = StorySequenceSelectio
     };
 };
 
-export interface StorySequenceActiveRef {
+interface StorySequenceActiveRef {
     readonly script: string;
     readonly tagId: number;
 }
 
-export interface StorySequenceTitleState {
+interface StorySequenceTitleState {
     readonly storyDay?: number;
     readonly band?: string | null;
     readonly lowTide?: boolean;
@@ -157,7 +161,7 @@ export interface StorySequenceSelection {
     readonly transition?: number | null;
 }
 
-export interface StorySequenceSnapshotItem extends StorySequenceSelection {
+interface StorySequenceSnapshotItem extends StorySequenceSelection {
     readonly script: string;
     readonly tagId: number;
     readonly sequence?: { readonly index?: number };
@@ -184,7 +188,7 @@ export interface StorySequenceStatus {
     readonly resume?: StorySequenceStatus | null;
 }
 
-export interface StorySequenceSceneDescription {
+interface StorySequenceSceneDescription {
     readonly script?: string;
     readonly tagId?: number;
     readonly fixedDay?: number | null;
@@ -240,10 +244,10 @@ export const defineGamePackage = <T extends GamePackageDefinition>(definition: T
         throw new TypeError('Bottle game package must be an object');
     }
 
-    requireString(definition.id, 'id');
-    requireString(definition.title, 'title');
-    requireString(definition.version, 'version');
-    requireString(definition.resources?.map, 'resources.map');
-    requireString(definition.resources?.archive, 'resources.archive');
+    requireStringField(definition.id, 'id');
+    requireStringField(definition.title, 'title');
+    requireStringField(definition.version, 'version');
+    requireStringField(definition.resources?.map, 'resources.map');
+    requireStringField(definition.resources?.archive, 'resources.archive');
     return deepFreeze(definition);
 };

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FAITHFUL_RNG_SEED_OFFSET } from '../../dgds/scripting/faithful-rng.ts';
+import type { FaithfulRng } from '../../dgds/scripting/faithful-rng.ts';
 import {
     defineGamePackage,
     type BottleMountTargets,
@@ -17,6 +19,12 @@ const mocks = vi.hoisted(() => ({
         mocks.callOrder.push(`loadFile:${name}`);
         return undefined;
     }),
+    loadFiles: vi.fn<(names: readonly string[]) => Promise<Array<ArrayBuffer | undefined>>>(
+        async (names: readonly string[]) => {
+            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            return names.map(() => undefined);
+        },
+    ),
     extractArchiveToIndexedDB: vi.fn(async () => ({})),
     loadResources: vi.fn(),
     drawScreen: vi.fn(),
@@ -34,7 +42,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../idb.ts', () => ({
     getDB: mocks.getDB,
     loadFile: mocks.loadFile,
+    loadFiles: mocks.loadFiles,
     saveFile: vi.fn(async () => {}),
+    saveFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../extractor.ts', () => ({
@@ -188,6 +198,10 @@ describe('non-Johnny Bottle game package integration', () => {
             mocks.callOrder.push(`loadFile:${name}`);
             return undefined;
         });
+        mocks.loadFiles.mockImplementation(async (names: readonly string[]) => {
+            mocks.callOrder.push(`loadFiles:${names.join(',')}`);
+            return names.map(() => undefined);
+        });
         vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
             fn: TimerHandler,
             delay?: number,
@@ -223,12 +237,7 @@ describe('non-Johnny Bottle game package integration', () => {
             setupSettingsUI: () => ({ open: vi.fn() }),
         });
 
-        expect(mocks.callOrder).toEqual([
-            'getDB:true',
-            'loadFile:WORLD.MAP',
-            'loadFile:GAME.PAK',
-            'loadFile:AUDIO.SND',
-        ]);
+        expect(mocks.callOrder).toEqual(['getDB:true', 'loadFiles:WORLD.MAP,GAME.PAK,AUDIO.SND']);
         expect(overlays).toEqual(['data-error']);
         expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
         expect((window as unknown as Record<string, unknown>).__bottleDropWired).toBeUndefined();
@@ -258,7 +267,7 @@ describe('non-Johnny Bottle game package integration', () => {
         const replaceStateSpy = vi.spyOn(window.history, 'replaceState');
 
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [
@@ -309,7 +318,7 @@ describe('non-Johnny Bottle game package integration', () => {
         expect([...daySelect.options].map((option) => option.value)).toEqual(['1', '2', '3', '4', '5']);
 
         const startDebugBtn = [...document.querySelectorAll('#debug-menu button')].find(
-            (btn) => (btn as HTMLButtonElement).innerText === 'Start Debug Run',
+            (btn) => (btn as HTMLButtonElement).textContent === 'Start Debug Run',
         ) as HTMLButtonElement;
         startDebugBtn.click();
         expect(stageHashes).toEqual(['#stage=BRIDGE.SCN:1&day=2&mode=sequence']);
@@ -378,7 +387,7 @@ describe('non-Johnny Bottle game package integration', () => {
     it('wires DebugUIHandle.open() to setupSettingsUI onOpenDebugPanel and destroys handles on presentation exit', async () => {
         const { mountTargets, overlays } = createMountDom();
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
@@ -430,7 +439,7 @@ describe('non-Johnny Bottle game package integration', () => {
     it('cleans up debugUI and sceneFlow in finally when setupSettingsUI or setupSceneFlowUI throws during initialization', async () => {
         const { mountTargets } = createMountDom();
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
@@ -487,7 +496,7 @@ describe('non-Johnny Bottle game package integration', () => {
     it('surfaces data-error overlay when the intro screen resource is missing or empty', async () => {
         const { mountTargets, overlays } = createMountDom();
         const buf = new Uint8Array([1, 2, 3]).buffer;
-        mocks.loadFile.mockResolvedValue(buf);
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
                 entries: [],
@@ -506,5 +515,133 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(overlays).toEqual(['data-error']);
         expect(document.getElementById('sq-err')!.classList.contains('visible')).toBe(true);
         expect(document.getElementById('sq-detail')!.textContent).toContain('TITLE.SCR');
+    });
+
+    it('seeds ?faithfulRng=on from audio archive (sndBuf), not resource archive (arcBuf), and ignores all-zero tables', async () => {
+        const makeSeedBuf = (i: number, j: number, wordI: number, wordJ: number): ArrayBuffer => {
+            const bytes = new Uint8Array(FAITHFUL_RNG_SEED_OFFSET + 4 + 56 * 2);
+            const view = new DataView(bytes.buffer);
+            view.setUint16(FAITHFUL_RNG_SEED_OFFSET, j, true);
+            view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 2, i, true);
+            view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 4 + i * 2, wordI, true);
+            view.setUint16(FAITHFUL_RNG_SEED_OFFSET + 4 + j * 2, wordJ, true);
+            return bytes.buffer;
+        };
+
+        const mapBuf = new Uint8Array([1, 2, 3]).buffer;
+        const arcBuf = makeSeedBuf(55, 24, 1000, 234); // firstWord = 1234 (wrong file)
+        const sndBuf = makeSeedBuf(55, 24, 5000, 678); // firstWord = 5678 (right file)
+        const zeroSndBuf = new ArrayBuffer(FAITHFUL_RNG_SEED_OFFSET + 4 + 56 * 2);
+
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const prevUrl = window.location.pathname + window.location.search + window.location.hash;
+        window.history.replaceState(null, '', '/?faithfulRng=on');
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            // 1. Valid distinct seeds: reads sndBuf (5678), never arcBuf (1234).
+            {
+                const { mountTargets } = createMountDom();
+                mocks.loadFiles.mockResolvedValueOnce([mapBuf, arcBuf, sndBuf]);
+                mocks.startProcess.mockImplementationOnce(() => {
+                    throw new Error('end rng test 1');
+                });
+                let configuredRng: FaithfulRng | null = null;
+                await expect(
+                    runBrowserPresentation({
+                        game: spaceQuestMini,
+                        mountTargets,
+                        autoStart: () => true,
+                        configureStoryRandom: (rng) => {
+                            configuredRng = rng;
+                        },
+                        setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+                    }),
+                ).rejects.toThrow('end rng test 1');
+
+                expect(configuredRng).not.toBeNull();
+                expect(mocks.startProcess).toHaveBeenLastCalledWith(
+                    expect.objectContaining({ storyRandom: configuredRng }),
+                );
+                expect(configuredRng!.nextWord()).toBe(5678);
+            }
+
+            // 2. All-zero sndBuf table: fails validation even when arcBuf holds a valid seed.
+            {
+                const { mountTargets } = createMountDom();
+                mocks.loadFiles.mockResolvedValueOnce([mapBuf, arcBuf, zeroSndBuf]);
+                mocks.startProcess.mockImplementationOnce(() => {
+                    throw new Error('end rng test 2');
+                });
+                const configureStoryRandom = vi.fn();
+                await expect(
+                    runBrowserPresentation({
+                        game: spaceQuestMini,
+                        mountTargets,
+                        autoStart: () => true,
+                        configureStoryRandom,
+                        setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+                    }),
+                ).rejects.toThrow('end rng test 2');
+
+                expect(configureStoryRandom).not.toHaveBeenCalled();
+                expect(warnSpy).toHaveBeenCalledWith(
+                    expect.stringContaining('Faithful RNG unavailable'),
+                    expect.any(RangeError),
+                );
+            }
+        } finally {
+            warnSpy.mockRestore();
+            window.history.replaceState(null, '', prevUrl || '/');
+        }
+    });
+
+    it('unsubscribes debugSequence upstream status when runBrowserPresentation exits', async () => {
+        const { mountTargets } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        const unsubscribeSpy = vi.fn();
+        let publishUpstream: ((status: { storyDay: number } | null) => void) | undefined;
+        const debugSequence = {
+            preview: vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true })),
+            planFrom: vi.fn(),
+            status: vi.fn(() => ({ storyDay: 1 })),
+            subscribeStatus: vi.fn((listener: (status: { storyDay: number } | null) => void) => {
+                publishUpstream = listener;
+                return unsubscribeSpy;
+            }),
+        };
+
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('presentation exit');
+        });
+
+        await expect(
+            runBrowserPresentation({
+                game: spaceQuestMini,
+                mountTargets,
+                autoStart: () => true,
+                debugSequence,
+                setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+            }),
+        ).rejects.toThrow('presentation exit');
+
+        expect(debugSequence.subscribeStatus).toHaveBeenCalledOnce();
+        expect(unsubscribeSpy).toHaveBeenCalledOnce();
+        debugSequence.status.mockClear();
+        publishUpstream?.({ storyDay: 2 });
+        expect(debugSequence.status).not.toHaveBeenCalled();
     });
 });

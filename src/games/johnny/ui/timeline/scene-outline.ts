@@ -6,10 +6,27 @@ import {
 } from '../../../../dgds/scripting/scene-flow.ts';
 import type { AdsScene, LoadedAdsResource } from '../../../../dgds/resources/ads.ts';
 import type { TtmTag } from '../../../../dgds/resources/ttm.ts';
-import type { DgdsTitleState, PreviewRouteStep } from '../../../../dgds/scripting/runtime.ts';
+import type { PreviewRouteStep } from '../../../../dgds/scripting/runtime.ts';
 import type { GagRef } from '../../story-steps.ts';
 import { buildSceneFlowMap } from '../scene-flow-graph.ts';
-import type { TimelineRunRequest, TimelineStatus } from './clock-notice.ts';
+import type { PreviewTitleStateProvider } from '../preview-runtime.ts';
+
+export interface ChildSceneRunRequest {
+    mode: 'preview-child';
+    script: string;
+    tagId: number;
+    storyDay: number;
+    band?: string | null;
+    slot: number;
+    childTag: number;
+    route?: readonly PreviewRouteStep[];
+}
+
+export interface SceneOutlineSequenceTools extends PreviewTitleStateProvider {
+    status?: () => { readonly storyDay?: number } | null;
+    getStoryDay?: () => number;
+    startRun?: (request: ChildSceneRunRequest) => unknown;
+}
 
 const REPO_URL = 'https://github.com/khawkins98/johnny_web';
 // The git ref the "see the source / docs" links point at. `main` is correct once
@@ -20,32 +37,21 @@ const DOCS_BASE = `${REPO_URL}/blob/${DOCS_REF}/docs/scene-flows`;
 const EXTRACTOR_URL = `${REPO_URL}/blob/${DOCS_REF}/src/dgds/scripting/scene-flow.ts`;
 const METHODOLOGY_URL = `${REPO_URL}/blob/${DOCS_REF}/tools/faithfulness-oracle/METHODOLOGY.md`;
 
-export interface GagOutlineStep {
+interface GagOutlineStep {
     guardText: string;
     random: boolean;
     adds: Array<{ key: string; name: string }>;
     stops: Array<{ key: string; name: string }>;
 }
 
-export interface SceneOutlineSequenceTools {
-    status?: () => TimelineStatus | null;
-    startRun?: (request: TimelineRunRequest) => unknown;
-    preview?: (
-        script: string,
-        tagId: number,
-        options?: { storyDay?: number; band?: string | null },
-    ) => { titleState?: DgdsTitleState | Record<string, unknown> | null } | null;
-    getStoryDay?: () => number;
-}
-
-export interface SceneOutlineOptions {
+interface SceneOutlineOptions {
     resolveEntry: (name: string) => unknown;
     sequenceTools?: SceneOutlineSequenceTools | null;
     isPanelOpen: () => boolean;
     onAfterPlayChild?: () => void;
 }
 
-export interface SceneOutlineRenderParams {
+interface SceneOutlineRenderParams {
     detail: HTMLElement;
     linksHost: HTMLElement;
     target: GagRef;
@@ -53,7 +59,7 @@ export interface SceneOutlineRenderParams {
     band?: string | null;
 }
 
-export interface SceneOutlineHandle {
+interface SceneOutlineHandle {
     renderDetail: (params: SceneOutlineRenderParams) => 'rendered' | 'pose' | 'missing';
     cancelPreview: () => void;
     resetSelection: () => void;
@@ -190,7 +196,16 @@ export function createSceneOutline({
         band: string | null | undefined,
         restoreKey: string | null = null,
     ): void => {
-        const label = buildSceneFlowLabelResolver(ads, resolveEntry as never, labelCache);
+        const label = buildSceneFlowLabelResolver(
+            ads,
+            (name) => {
+                const entry = resolveEntry(name);
+                return entry && typeof entry === 'object' && 'tags' in entry
+                    ? (entry as { tags?: readonly TtmTag[] })
+                    : null;
+            },
+            labelCache,
+        );
         const flow = extractSceneFlow(scene, { label });
         const graph = buildSceneFlowMap(flow);
         const steps = extractGagOutlineSteps(flow);

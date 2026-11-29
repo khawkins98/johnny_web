@@ -7,7 +7,6 @@ import {
     bandForPhase,
     describeTideWindow,
     describeWhenItPlays,
-    gagCountsByBand,
     gagFacts,
     gagsFor,
     keySceneFor,
@@ -69,12 +68,6 @@ describe('gagsFor', () => {
         const gags = gagsFor(1, bandById('late')!).filter((gag) => !gag.keyDay);
         expect(gags.some((gag) => gag.script === 'POSE' || gag.script === 'STAND.ADS')).toBe(false);
         expect(gags.map((gag) => gag.weight)).toEqual([...gags.map((gag) => gag.weight)].sort((a, b) => b - a));
-    });
-
-    it('counts gags per band', () => {
-        const counts = gagCountsByBand(1);
-        expect(Object.keys(counts)).toEqual(['early', 'late', 'night']);
-        expect(counts.early).toBe(gagsFor(1, bandById('early')!).length);
     });
 
     it('finds key scenes for days that have one', () => {

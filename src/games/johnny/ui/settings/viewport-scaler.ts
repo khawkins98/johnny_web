@@ -12,17 +12,17 @@ import {
 import type { ScaleMode } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
 
-export interface ViewportScalingOptions {
+interface ViewportScalingOptions {
     crtActive?: boolean;
     requestResample?: (wanted: boolean) => void;
 }
 
-export interface ViewportScalerOptions {
+interface ViewportScalerOptions {
     getScaleMode: () => ScaleMode;
     uiState: JohnnyUIState;
 }
 
-export interface ViewportScalerHandle {
+interface ViewportScalerHandle {
     applyLayout: (mode?: ScaleMode) => void;
     setCrtActive: (active: boolean) => void;
     setResampleHandler: (handler: (wanted: boolean) => void) => void;
