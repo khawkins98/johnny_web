@@ -246,8 +246,8 @@ export function waitForStart({
         let titleOverlayPublished = false;
         try {
             overlay?.classList.add('visible');
-            notifyOverlay?.('title');
             titleOverlayPublished = true;
+            notifyOverlay?.('title');
             if (rejectIfAborted()) {
                 abortStartOverlay();
                 return;

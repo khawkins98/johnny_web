@@ -1495,11 +1495,12 @@ describe('starting playback', () => {
         expect(audioManager.context.resume).not.toHaveBeenCalled();
     });
 
-    it('cleans up start overlay visibility and listeners when initial setup throws', async () => {
+    it('cleans up start overlay visibility, title store state, and listeners when initial setup throws', async () => {
         for (const failurePoint of ['onOverlayChange', 'refreshLayout'] as const) {
             const { overlay, playButton, mountTargets } = page();
             const audioManager = manager('running');
             const overlays: BottleOverlayKind[] = [];
+            let committedOverlay: BottleOverlayKind = 'none';
             const settings = { open: vi.fn(), refreshLayout: vi.fn() };
             const boom = new Error(`boom at ${failurePoint}`);
 
@@ -1514,14 +1515,16 @@ describe('starting playback', () => {
                     options(audioManager, mountTargets, {
                         settings,
                         onOverlayChange: (kind: BottleOverlayKind) => {
+                            committedOverlay = kind;
                             overlays.push(kind);
-                            if (failurePoint === 'onOverlayChange') throw boom;
+                            if (failurePoint === 'onOverlayChange' && kind === 'title') throw boom;
                         },
                     }),
                 ),
             ).rejects.toThrow(boom);
 
-            expect(overlays).toEqual(failurePoint === 'refreshLayout' ? ['title', 'none'] : ['title']);
+            expect(overlays).toEqual(['title', 'none']);
+            expect(committedOverlay).toBe('none');
             expect(overlay.classList.contains('visible')).toBe(false);
             (mountTargets.startSettingsButton as HTMLElement).click();
             (mountTargets.startHelpButton as HTMLElement).click();
@@ -1582,5 +1585,111 @@ describe('starting playback', () => {
         expect(inst.style.color).toBe('');
         expect(inst.contains(filePicker)).toBe(true);
         expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(false);
+    });
+
+    it('fails fast on first failed startup fetch, aborts and cancels peers, and keeps drop listeners active', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB').mockResolvedValue({});
+        try {
+            document.body.innerHTML = `
+                <canvas id="bg"></canvas>
+                <canvas id="fg"></canvas>
+                <div id="err-overlay">
+                    <div id="err-card">
+                        <p id="err-detail"></p>
+                        <div id="err-inst">Drop archive<input id="err-picker" type="file" /></div>
+                    </div>
+                </div>`;
+            const overlays: BottleOverlayKind[] = [];
+            const cancelPakBody = vi.fn(async () => {});
+            let audioSignal: AbortSignal | undefined;
+            let resolveAudio!: (res: Response) => void;
+            const audioPending = new Promise<Response>((resolve) => {
+                resolveAudio = resolve;
+            });
+
+            vi.stubGlobal(
+                'fetch',
+                vi.fn((url: unknown, init?: RequestInit) => {
+                    const href = String(url);
+                    if (href.endsWith('GAME.PAK')) {
+                        return Promise.resolve({
+                            ok: true,
+                            headers: new Headers(),
+                            body: { locked: false, cancel: cancelPakBody },
+                            arrayBuffer: vi.fn(async () => new ArrayBuffer(0)),
+                        } as unknown as Response);
+                    }
+                    if (href.endsWith('WORLD.MAP')) {
+                        return Promise.resolve({
+                            ok: false,
+                            status: 404,
+                            headers: new Headers(),
+                            body: null,
+                        } as unknown as Response);
+                    }
+                    audioSignal = init?.signal ?? undefined;
+                    return audioPending;
+                }),
+            );
+
+            const game = defineGamePackage({
+                id: 'fail-fast-fetch-test',
+                title: 'Fail Fast Fetch Test',
+                version: '1.0',
+                resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'INTRO.SCR', activity: 'BRIDGE.SCN' },
+                background: {},
+                audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+            });
+
+            const mountTargets: BottleMountTargets = {
+                mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                canvas: document.getElementById('fg') as HTMLCanvasElement,
+                dataErrorOverlay: document.getElementById('err-overlay'),
+                dataErrorCard: document.getElementById('err-card'),
+                dataErrorDetail: document.getElementById('err-detail'),
+                dataErrorInstruction: document.getElementById('err-inst'),
+                uploadInstruction: document.getElementById('err-inst'),
+                filePicker: document.getElementById('err-picker') as HTMLInputElement,
+            };
+
+            const loaded = await loadBrowserPresentationResources({
+                game,
+                mountTargets,
+                resetStorage: false,
+                baseUrl: '/data-root/',
+                onOverlayChange: (overlay) => overlays.push(overlay),
+            });
+
+            expect(loaded).toBeNull();
+            expect(overlays).toEqual(['data-error']);
+            expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(true);
+            expect(cancelPakBody).toHaveBeenCalledOnce();
+            expect(audioSignal?.aborted).toBe(true);
+            expect(errSpy).toHaveBeenCalledWith('[bottle-dgds:fail-fast-fetch-test]', 'WORLD.MAP', '');
+
+            // Late settlement of the stalled peer after batch abort still cancels its body cleanly without throwing.
+            const lateAudioCancel = vi.fn(async () => {});
+            resolveAudio({
+                ok: true,
+                headers: new Headers(),
+                body: { locked: false, cancel: lateAudioCancel },
+            } as unknown as Response);
+            await Promise.resolve();
+            expect(lateAudioCancel).toHaveBeenCalledOnce();
+
+            // Window import listeners stayed alive despite batch fetch abort.
+            const zipFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'late.zip', {
+                type: 'application/zip',
+            });
+            Object.defineProperty(zipFile, 'arrayBuffer', { value: async () => new Uint8Array([1, 2]).buffer });
+            const dropEvent = new Event('drop') as Event & { dataTransfer: unknown };
+            dropEvent.dataTransfer = { getData: () => '', files: [zipFile] };
+            window.dispatchEvent(dropEvent);
+            await vi.waitFor(() => expect(extractSpy).toHaveBeenCalledOnce());
+        } finally {
+            extractSpy.mockRestore();
+            errSpy.mockRestore();
+        }
     });
 });

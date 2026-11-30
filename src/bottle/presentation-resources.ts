@@ -245,43 +245,86 @@ export async function loadBrowserPresentationResources({
 
         // 2. Fallback to network fetch if not in IDB (all-or-nothing so a partial IDB cache never mixes generations)
         if (requiredFiles.some((name) => !fileBuffers.has(name))) {
-            const cancelSettledResponses = (results: readonly PromiseSettledResult<Response>[]): void => {
-                for (const result of results) {
-                    if (result.status !== 'fulfilled') continue;
-                    const body = result.value.body;
-                    if (body && typeof body.cancel === 'function') {
-                        void Promise.resolve(body.cancel()).catch(() => {});
-                    }
+            class MissingPackageFileError extends Error {
+                readonly fileName: string;
+                constructor(fileName: string) {
+                    super(`Missing or unreadable package file: ${fileName}`);
+                    this.fileName = fileName;
+                }
+            }
+
+            const batchController = new AbortController();
+            const onSessionAbort = () => batchController.abort(session.signal.reason);
+            if (session.signal.aborted) {
+                batchController.abort(session.signal.reason);
+            } else {
+                session.signal.addEventListener('abort', onSessionAbort, { once: true });
+            }
+
+            const openResponses = new Set<Response>();
+            const cancelResponseBody = (response: Response): void => {
+                const body = response.body;
+                if (body && !body.locked && typeof body.cancel === 'function') {
+                    void Promise.resolve(body.cancel()).catch(() => {});
                 }
             };
+            const cancelOpenResponses = (): void => {
+                for (const response of openResponses) {
+                    cancelResponseBody(response);
+                }
+                openResponses.clear();
+            };
             const isMissing = (r: Response) => !r.ok || r.headers.get('content-type')?.startsWith('text/html');
-            const fetchResults = await Promise.allSettled(
-                requiredFiles.map((name) => fetch(`${baseUrl}data/${name}`, { signal: session.signal })),
-            );
-            if (!isActive()) {
-                cancelSettledResponses(fetchResults);
-                return null;
-            }
-            const failedFetches = requiredFiles.filter((_name, index) => {
-                const result = fetchResults[index]!;
-                return result.status === 'rejected' || isMissing(result.value);
-            });
-            if (failedFetches.length) {
-                cancelSettledResponses(fetchResults);
-                return reportDataError({ missing: failedFetches });
-            }
 
-            const responses = fetchResults.map((result) => (result as PromiseFulfilledResult<Response>).value);
-            const bodyResults = await Promise.allSettled(responses.map((r) => r.arrayBuffer()));
-            if (!isActive()) return null;
-            const failedBodies = requiredFiles.filter((_name, index) => bodyResults[index]!.status === 'rejected');
-            if (failedBodies.length) {
-                return reportDataError({ missing: failedBodies });
-            }
+            try {
+                const responses = await Promise.all(
+                    requiredFiles.map(async (name): Promise<readonly [string, Response]> => {
+                        let response: Response;
+                        try {
+                            response = await fetch(`${baseUrl}data/${name}`, { signal: batchController.signal });
+                        } catch {
+                            throw new MissingPackageFileError(name);
+                        }
+                        if (batchController.signal.aborted || !isActive() || isMissing(response)) {
+                            cancelResponseBody(response);
+                            throw new MissingPackageFileError(name);
+                        }
+                        openResponses.add(response);
+                        return [name, response];
+                    }),
+                );
+                if (!isActive()) {
+                    cancelOpenResponses();
+                    return null;
+                }
 
-            requiredFiles.forEach((name, index) => {
-                fileBuffers.set(name, (bodyResults[index] as PromiseFulfilledResult<ArrayBuffer>).value);
-            });
+                const loadedEntries = await Promise.all(
+                    responses.map(async ([name, response]): Promise<readonly [string, ArrayBuffer]> => {
+                        try {
+                            const buffer = await response.arrayBuffer();
+                            return [name, buffer];
+                        } catch {
+                            throw new MissingPackageFileError(name);
+                        } finally {
+                            openResponses.delete(response);
+                        }
+                    }),
+                );
+                if (!isActive()) return null;
+
+                for (const [name, buffer] of loadedEntries) {
+                    fileBuffers.set(name, buffer);
+                }
+            } catch (err) {
+                batchController.abort();
+                cancelOpenResponses();
+                if (!isActive()) return null;
+                const failedName =
+                    err instanceof MissingPackageFileError ? err.fileName : (requiredFiles[0] ?? game.resources.map);
+                return reportDataError({ missing: [failedName] });
+            } finally {
+                session.signal.removeEventListener('abort', onSessionAbort);
+            }
         }
 
         const mapBuf = fileBuffers.get(game.resources.map)!;

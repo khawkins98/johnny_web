@@ -151,7 +151,15 @@ interface StartProcessOptions extends Partial<DgdsRuntimeInitialState> {
 
 export const stopProcess = (reason = 'stopped', owner?: object): boolean => {
     if (owner !== undefined && activeOwner !== owner) return false;
-    return activeStop?.(reason) ?? false;
+    if (activeStop) return activeStop(reason);
+    if (activeRuntime !== null || activeFramePresenter !== null) {
+        if (reason !== 'detach') activeFramePresenter?.clear();
+        activeRuntime = null;
+        activeFramePresenter = null;
+        activeOwner = null;
+        return true;
+    }
+    return false;
 };
 
 export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeState => {
@@ -233,12 +241,12 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         }
         if (activeStop === finish) {
             activeStop = null;
-            activeOwner = null;
         }
         if (reason !== 'completed' && activeRuntime === runtime) {
             framePresenter.clear();
             activeRuntime = null;
             activeFramePresenter = null;
+            activeOwner = null;
         }
         onComplete?.({ reason });
         return true;

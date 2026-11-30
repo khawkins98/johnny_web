@@ -1,5 +1,5 @@
 import { validateRiffSampleArchive } from '../audio-samples.ts';
-import { isSupportedResourceType, loadResourceEntry, loadResources } from '../resource.ts';
+import { isSupportedResourceType, loadResourceEntry, loadResources, type LoadedResource } from '../resource.ts';
 
 export interface PackageValidationSpec {
     readonly resources: {
@@ -67,33 +67,51 @@ export const validateExtractedPackageData = (
         throw new Error(`Invalid game data: missing archive entry ${spec.resources.archive} in ${spec.resources.map}.`);
     }
 
-    // Decode every supported entry up front so corrupt game resources never get committed.
+    // Decode every supported entry once and validate configured intro/activity assets in the same pass.
+    let introLoaded: LoadedResource | null | undefined;
+    let activityFound = false;
+    let activitySupported = false;
+    let activityLoaded: LoadedResource | null = null;
     for (const entry of archive.entries) {
-        if (!isSupportedResourceType(entry.type)) continue;
+        const isIntro = Boolean(
+            spec.resources.intro && introLoaded === undefined && entry.name === spec.resources.intro,
+        );
+        const isActivity = Boolean(spec.resources.activity && !activityFound && entry.name === spec.resources.activity);
+        if (isActivity) {
+            activityFound = true;
+            activitySupported = isSupportedResourceType(entry.type);
+        }
+        if (!isSupportedResourceType(entry.type)) {
+            if (isIntro) {
+                loadResourceEntry(entry);
+            }
+            continue;
+        }
+        let loaded: LoadedResource | null;
         try {
-            loadResourceEntry(entry);
+            loaded = loadResourceEntry(entry);
         } catch (err) {
             throw new Error(
                 `Corrupted game resource ${entry.name}: ${err instanceof Error ? err.message : String(err)}`,
                 { cause: err },
             );
         }
+        if (isIntro) introLoaded = loaded;
+        if (isActivity) activityLoaded = loaded;
     }
 
     if (spec.resources.intro) {
-        const intro = archive.loadEntry(spec.resources.intro);
-        const firstImage = intro && 'images' in intro ? intro.images[0] : undefined;
+        const firstImage = introLoaded && 'images' in introLoaded ? introLoaded.images[0] : undefined;
         if (!firstImage || firstImage.width <= 0 || firstImage.height <= 0) {
             throw new Error(`Invalid game data: missing or empty ${spec.resources.intro}.`);
         }
     }
 
     if (spec.resources.activity) {
-        const activityEntry = archive.getEntry(spec.resources.activity);
-        if (!activityEntry) {
+        if (!activityFound) {
             throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
         }
-        if (isSupportedResourceType(activityEntry.type) && !archive.loadEntry(spec.resources.activity)) {
+        if (activitySupported && !activityLoaded) {
             throw new Error(`Invalid game data: could not load ${spec.resources.activity}.`);
         }
     }

@@ -274,4 +274,51 @@ describe('browser process lifecycle', () => {
             }),
         ).toThrow(RangeError);
     });
+
+    it('retains owner on completed runtimes so only the owning mount can retire the retained frame presenter', () => {
+        const rafCallbacks: Array<(timestamp: number) => void> = [];
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((cb: (timestamp: number) => void) => {
+                rafCallbacks.push(cb);
+                return 31;
+            }),
+        );
+
+        const ownerA = {};
+        const ownerB = {};
+        const fgCtx = context();
+        const bgCtx = context();
+        const onComplete = vi.fn();
+
+        startProcess({
+            type: 'TTM',
+            owner: ownerA,
+            context: fgCtx,
+            mainContext: bgCtx,
+            data: null as never,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete,
+        });
+
+        for (let i = 0; i < 4; i += 1) {
+            rafCallbacks.at(-1)?.(100 + i * 20);
+        }
+        expect(onComplete).toHaveBeenCalledWith({ reason: 'completed' });
+        expect(__DEBUG__.getState()).not.toBeNull();
+
+        expect(stopProcess('teardown', ownerB)).toBe(false);
+        expect(__DEBUG__.getState()).not.toBeNull();
+
+        expect(stopProcess('teardown', ownerA)).toBe(true);
+        expect(__DEBUG__.getState()).toBeNull();
+
+        (fgCtx.clearRect as ReturnType<typeof vi.fn>).mockClear();
+        (bgCtx.clearRect as ReturnType<typeof vi.fn>).mockClear();
+        __DEBUG__.refreshBackground();
+        expect(fgCtx.clearRect).not.toHaveBeenCalled();
+        expect(bgCtx.clearRect).not.toHaveBeenCalled();
+    });
 });

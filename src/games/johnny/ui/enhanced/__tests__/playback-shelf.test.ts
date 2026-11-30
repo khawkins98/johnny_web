@@ -321,4 +321,49 @@ describe('playback-shelf', () => {
 
         shelf.destroy();
     });
+
+    it('clears shared body classes when superseded with no replacement shelf, while preserving classes owned by a newer shelf', () => {
+        const storage = createMemoryStorage({ [SHELF_SETTING_KEY]: 'receded' });
+        const uiState1 = createJohnnyUIState({ fullView: true });
+        const { shelf: first } = mountShelf({
+            preferences: createPreferencesStore({ storage }),
+            uiState: uiState1,
+            isCurrentMount: () => false,
+        });
+
+        expect(document.body.classList.contains('jc-full-view')).toBe(true);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+
+        // No replacement shelf exists yet -> destroying `first` still clears document deck classes even though `isCurrentMount()` is false.
+        first.destroy();
+        expect(uiState1.getState().fullView).toBe(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+
+        // When a replacement shelf is already mounted on the same document, destroying the older shelf preserves the newer one's classes.
+        const uiStateA = createJohnnyUIState();
+        const { shelf: stale } = mountShelf({
+            preferences: createPreferencesStore({ storage }),
+            uiState: uiStateA,
+            isCurrentMount: () => false,
+        });
+        const uiStateB = createJohnnyUIState();
+        const { shelf: active } = mountShelf({
+            preferences: createPreferencesStore({ storage }),
+            uiState: uiStateB,
+            isCurrentMount: () => true,
+        });
+
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+
+        stale.destroy();
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+
+        active.destroy();
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+    });
 });

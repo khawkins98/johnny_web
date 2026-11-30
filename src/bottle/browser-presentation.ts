@@ -240,7 +240,7 @@ interface SelectionCycleContext<TSelection extends BrowserSelection> {
     readonly session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
     readonly debugRuns: ReturnType<typeof createDebugRunCoordinator>;
     readonly runtimeOwner: object;
-    readonly setRuntimeRunning: (running: boolean) => void;
+    readonly setOwnsRuntime: (owned: boolean) => void;
     readonly mountSignal: AbortSignal;
     readonly isActive: () => boolean;
 }
@@ -269,7 +269,7 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
         session,
         debugRuns,
         runtimeOwner,
-        setRuntimeRunning,
+        setOwnsRuntime,
         mountSignal,
         isActive,
     } = ctx;
@@ -368,7 +368,7 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
                     resolve({ reason: 'aborted' });
                     return;
                 }
-                setRuntimeRunning(true);
+                setOwnsRuntime(true);
                 try {
                     startProcess({
                         type: 'ADS',
@@ -395,12 +395,13 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
                         presentationPolicy,
                         surface: sharedRaster,
                         onComplete: (result) => {
-                            setRuntimeRunning(false);
+                            // Keep ownership while a completed runtime's final frame remains retained on screen.
+                            setOwnsRuntime(result?.reason === 'completed');
                             resolve(result);
                         },
                     });
                 } catch (err) {
-                    setRuntimeRunning(false);
+                    setOwnsRuntime(false);
                     reject(err);
                 }
             });
@@ -515,10 +516,10 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
 
     const mountSession = acquireMountSession(signal);
     const runtimeOwner = {};
-    let runtimeRunning = false;
+    let ownsRuntime = false;
     const stopOwnedRuntime = (reason = 'stopped'): boolean => {
-        if (!runtimeRunning) return false;
-        runtimeRunning = false;
+        if (!ownsRuntime) return false;
+        ownsRuntime = false;
         return stopProcess(reason, runtimeOwner);
     };
     let audioManager: BrowserAudioManager | null = null;
@@ -796,8 +797,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 session,
                 debugRuns,
                 runtimeOwner,
-                setRuntimeRunning: (running) => {
-                    runtimeRunning = running;
+                setOwnsRuntime: (owned) => {
+                    ownsRuntime = owned;
                 },
                 mountSignal: mountSession.signal,
                 isActive: mountSession.isOwner,

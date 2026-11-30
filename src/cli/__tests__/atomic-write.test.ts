@@ -545,37 +545,120 @@ describe('writeFilesAtomically', () => {
         expect(fs.readdirSync(outDir)).toEqual([]);
     });
 
-    it('sweeps orphaned .tmp and .bak files for a reclaimed dead PID only after committing a new write', () => {
-        const sandbox = createTempSandbox('atomic-write-orphan-sweep-');
+    it('restores surviving backups on dead swapping recovery without deleting unrelated .bak files or unreplaced targets', () => {
+        const sandbox = createTempSandbox('atomic-write-recover-subset-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-1-1';
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(
+            lockPath,
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [
+                    { name: 'A.BIN', existed: true },
+                    { name: 'B.BIN', existed: true },
+                ],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'orig-A');
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-1-B.BIN`), 'orig-B');
+        fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-0-A.BIN`), 'crashed-A');
+        fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-1-B.BIN`), 'crashed-B');
+        fs.writeFileSync(path.join(outDir, '.bak-999999-manual'), 'keep-manual');
+
+        // A partial follow-up writing only A.BIN must still restore B.BIN's surviving backup and preserve .bak-999999-manual.
+        writeFilesAtomically(outDir, { 'A.BIN': toBuf('gen2-A') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen2-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('orig-B');
+        expect(fs.readFileSync(path.join(outDir, '.bak-999999-manual'), 'utf8')).toBe('keep-manual');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['.bak-999999-manual', 'A.BIN', 'B.BIN']);
+    });
+
+    it('recovers abandoned backups during lock reclaim even when the retry later fails preflight', () => {
+        const sandbox = createTempSandbox('atomic-write-recover-preflight-');
         const outDir = sandbox.path('out');
         const blockingDir = path.join(outDir, 'A.BIN');
         fs.mkdirSync(blockingDir, { recursive: true });
 
+        const deadToken = '999999-2-1';
         const lockPath = path.join(outDir, '.extract.lock');
-        const orphanTmp = path.join(outDir, '.tmp-999999-1-0-A.BIN');
-        const orphanBak = path.join(outDir, '.bak-999999-1-0-A.BIN');
-        const otherOrphanTmp = path.join(outDir, '.tmp-888888-1-0-OTHER.BIN');
-        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
-        fs.writeFileSync(orphanTmp, 'dead-tmp');
-        fs.writeFileSync(orphanBak, 'dead-bak');
-        fs.writeFileSync(otherOrphanTmp, 'other-tmp');
+        fs.writeFileSync(
+            lockPath,
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [{ name: 'B.BIN', existed: true }],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-B.BIN`), 'orig-B');
+        fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-0-B.BIN`), 'crashed-B');
 
-        // A failed follow-up extraction (e.g. non-file target preflight error) must keep prior backups intact.
+        // Failed preflight still leaves B.BIN restored and all abandoned lock/staging artifacts removed.
         expect(() =>
-            writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: () => false }),
+            writeFilesAtomically(outDir, { 'A.BIN': toBuf('gen2-A') }, { isProcessAlive: () => false }),
         ).toThrow(/Cannot overwrite non-file destination/i);
-        expect(fs.existsSync(orphanBak)).toBe(true);
-        expect(fs.existsSync(orphanTmp)).toBe(true);
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('orig-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
 
-        // Once the destination is writable and the follow-up commits after reclaiming the dead PID, sweep orphans.
+        // Ordinary retry after removing obstruction needs no recreated stale lock and leaves a clean directory.
         fs.rmSync(blockingDir, { recursive: true, force: true });
-        fs.writeFileSync(lockPath, 'pid=999999\ntoken=dead\ncreatedAt=2026-01-01T00:00:00.000Z\n');
-        writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: () => false });
+        writeFilesAtomically(outDir, { 'A.BIN': toBuf('gen2-A') });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen2-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('orig-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
 
-        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('fresh-A');
-        expect(fs.existsSync(orphanTmp)).toBe(false);
-        expect(fs.existsSync(orphanBak)).toBe(false);
-        expect(fs.existsSync(otherOrphanTmp)).toBe(true);
-        expect(fs.readdirSync(outDir).sort()).toEqual(['.tmp-888888-1-0-OTHER.BIN', 'A.BIN']);
+    it('cleans leftover committed transaction backups without reverting committed target files', () => {
+        const sandbox = createTempSandbox('atomic-write-recover-committed-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-3-1';
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'gen1-A');
+        fs.writeFileSync(path.join(outDir, 'B.BIN'), 'gen1-B');
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-1-B.BIN`), 'orig-B');
+        fs.writeFileSync(
+            path.join(outDir, '.extract.lock'),
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=committed\ntargets=${JSON.stringify(
+                [
+                    { name: 'A.BIN', existed: true },
+                    { name: 'B.BIN', existed: true },
+                ],
+            )}\n`,
+        );
+
+        writeFilesAtomically(outDir, { 'C.BIN': toBuf('gen2-C') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('gen1-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen1-B');
+        expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('gen2-C');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN', 'C.BIN']);
+    });
+
+    it('restores prior targets and deletes newly created partial files when crashing mid-publish', () => {
+        const sandbox = createTempSandbox('atomic-write-recover-newfile-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-4-1';
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'orig-A');
+        fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-0-A.BIN`), 'new-A');
+        fs.writeFileSync(path.join(outDir, 'NEW_B.BIN'), 'new-B');
+        fs.writeFileSync(
+            path.join(outDir, '.extract.lock'),
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [
+                    { name: 'A.BIN', existed: true },
+                    { name: 'NEW_B.BIN', existed: false },
+                ],
+            )}\n`,
+        );
+
+        writeFilesAtomically(outDir, { 'C.BIN': toBuf('clean-C') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('orig-A');
+        expect(fs.existsSync(path.join(outDir, 'NEW_B.BIN'))).toBe(false);
+        expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('clean-C');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'C.BIN']);
     });
 });

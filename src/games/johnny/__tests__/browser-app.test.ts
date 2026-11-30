@@ -604,4 +604,69 @@ describe('Johnny Castaway composition root', () => {
             vi.useRealTimers();
         }
     });
+
+    it('clears HUD body classes when a playing mount is superseded by a mount waiting on the interactive title screen', async () => {
+        window.history.replaceState(null, '', '/');
+        vi.stubGlobal('requestAnimationFrame', vi.fn());
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
+        mocks.loadResources.mockReturnValue({
+            getResource: () => ({
+                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        let completeMount1!: (res: { reason: string }) => void;
+        const mount1Started = new Promise<void>((resolve) => {
+            mocks.startProcess.mockImplementationOnce(
+                ({ onComplete }: { onComplete: (res: { reason: string }) => void }) => {
+                    completeMount1 = onComplete;
+                    resolve();
+                },
+            );
+        });
+
+        const uiState1 = createJohnnyUIState();
+        const mount1 = runJohnnyCastaway({
+            uiState: uiState1,
+            urlSync: createUrlSyncService(),
+            preferences: createPreferencesStore({ storage: createMemoryStorage({ 'jc-shelf': 'receded' }) }),
+        });
+
+        await vi.waitFor(() => expect(uiState1.getState().overlay).toBe('title'));
+        document.getElementById('start-play-btn')!.click();
+        await mount1Started;
+
+        expect(document.getElementById('enhanced-hud')).not.toBeNull();
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(true);
+
+        // Supersede Mount 1 with Mount 2 staying on the interactive title screen (no replacement HUD yet).
+        const uiState2 = createJohnnyUIState();
+        const mount2 = runJohnnyCastaway({
+            uiState: uiState2,
+            urlSync: createUrlSyncService(),
+            preferences: createPreferencesStore({ storage: createMemoryStorage() }),
+        });
+
+        await vi.waitFor(() => {
+            expect(uiState2.getState().overlay).toBe('title');
+            expect(document.getElementById('enhanced-hud')).toBeNull();
+        });
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
+
+        completeMount1({ reason: 'aborted' });
+        await expect(mount1).resolves.toBeUndefined();
+
+        mocks.startProcess.mockImplementationOnce(() => {
+            throw new Error('end test run');
+        });
+        document.getElementById('start-play-btn')!.click();
+        await expect(mount2).rejects.toThrow('end test run');
+    });
 });

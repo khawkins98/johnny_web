@@ -10,6 +10,11 @@ import { PLAYBACK_RATES } from './tv-cabinet.ts';
 export const SHELF_SETTING_KEY = 'jc-shelf';
 export const PEEK_LINGER_MS = 600;
 
+// Track which playback shelf owns shared `body` deck classes on a Document so a
+// superseded shelf still cleans up its classes when no replacement shelf exists,
+// while never stripping classes belonging to a newer shelf.
+const activeShelfByDocument = new WeakMap<Document, symbol>();
+
 interface PlaybackShelfOptions {
     hud: HTMLElement;
     preferences: PreferencesStore;
@@ -68,6 +73,11 @@ export function createPlaybackShelf({
     onSpeedChange,
     onSoundChange,
 }: PlaybackShelfOptions): PlaybackShelfHandle {
+    const doc = hud.ownerDocument ?? document;
+    const shelfOwner = Symbol('playback-shelf');
+    const isShelfOwner = (): boolean => activeShelfByDocument.get(doc) === shelfOwner;
+    activeShelfByDocument.set(doc, shelfOwner);
+
     const shelfEdge = document.createElement('div');
     shelfEdge.id = 'jc-shelf-edge';
     shelfEdge.setAttribute('aria-hidden', 'true');
@@ -139,7 +149,7 @@ export function createPlaybackShelf({
     // A saved hidden shelf starts hidden: set the mode before the first layout and skip the slide,
     // so Play does not show the shelf, slide it away and catch the pointer on the way.
     if (shelfReceded) {
-        document.body.classList.add('jc-shelf-receded');
+        if (isShelfOwner()) doc.body.classList.add('jc-shelf-receded');
         hud.classList.add('is-shelf-instant');
         instantFrame1 = requestAnimationFrame(() => {
             instantFrame1 = null;
@@ -221,7 +231,7 @@ export function createPlaybackShelf({
     dismiss.title = 'Hide the Island TV and shelf [H]';
 
     function applyFullView(value: boolean): void {
-        document.body.classList.toggle('jc-full-view', value);
+        if (isShelfOwner()) doc.body.classList.toggle('jc-full-view', value);
         setHudVisible(!value);
     }
 
@@ -284,7 +294,7 @@ export function createPlaybackShelf({
         } else if (!shelfReceded) {
             suppressPointerEnterUntilMove = false;
         }
-        document.body.classList.toggle('jc-shelf-receded', shelfReceded);
+        if (isShelfOwner()) doc.body.classList.toggle('jc-shelf-receded', shelfReceded);
         // While tucked, the tab is only on screen with a raised shelf, where it offers to keep it there.
         if (recede.firstElementChild) {
             recede.firstElementChild.textContent = shelfReceded ? 'Keep shelf · B' : 'Hide shelf · B';
@@ -417,7 +427,7 @@ export function createPlaybackShelf({
         hud.classList.toggle('is-hidden', !value);
         hud.inert = !value;
         hud.setAttribute('aria-hidden', String(!value));
-        document.body.classList.toggle('jc-deck-visible', value);
+        if (isShelfOwner()) doc.body.classList.toggle('jc-deck-visible', value);
         syncRestoreBar();
         const railOpen = getRailOpen();
         onSyncLogVisibility?.(value, railOpen);
@@ -478,7 +488,7 @@ export function createPlaybackShelf({
         }
         observer?.disconnect();
         unsubscribeFullView();
-        if (isCurrentMount()) {
+        if (isShelfOwner()) {
             uiState.setFullView(false);
         }
         clearTimeout(peekTimer);
@@ -497,8 +507,9 @@ export function createPlaybackShelf({
         restore.onclick = null;
         restoreClose.onclick = null;
         for (const b of deckButtons) b.onclick = null;
-        if (isCurrentMount()) {
-            document.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
+        if (isShelfOwner()) {
+            activeShelfByDocument.delete(doc);
+            doc.body.classList.remove('jc-deck-visible', 'jc-full-view', 'jc-shelf-receded');
         }
         restoreBar.remove();
         deck.remove();

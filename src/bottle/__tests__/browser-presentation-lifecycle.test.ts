@@ -1330,4 +1330,67 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
             warnSpy.mockRestore();
         }
     });
+
+    it('retires a completed runtime when its mount is superseded while pending in an interlude', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        const controller1 = new AbortController();
+        const controller2 = new AbortController();
+        let owner1: object | undefined;
+
+        mocks.startProcess.mockImplementationOnce(
+            ({ owner, onComplete }: { owner?: object; onComplete: (res: { reason: string }) => void }) => {
+                owner1 = owner;
+                onComplete({ reason: 'completed' });
+            },
+        );
+
+        let unblockTransition!: () => void;
+        let resolveTransitionEntered!: () => void;
+        const transitionEntered = new Promise<void>((resolve) => {
+            resolveTransitionEntered = resolve;
+        });
+
+        const mount1 = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: controller1.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            autoStart: () => true,
+            selectScene: () => ({ script: 'SCENE.ADS', tagId: 1, sequenceEnd: true }),
+            runSequenceTransition: () =>
+                new Promise<void>((res) => {
+                    unblockTransition = res;
+                    resolveTransitionEntered();
+                }),
+        });
+
+        await transitionEntered;
+        expect(owner1).toBeDefined();
+
+        mocks.stopProcess.mockClear();
+        let startCalls = 0;
+        const mount2 = runBrowserPresentation({
+            game: testGame,
+            mountTargets,
+            signal: controller2.signal,
+            setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+            onStartReady: () => {
+                startCalls += 1;
+            },
+            autoStart: () => false,
+        });
+
+        // Superseding Mount 1 synchronously stops/retires the retained completed runtime of owner1.
+        expect(mocks.stopProcess).toHaveBeenCalledWith('aborted', owner1);
+        await vi.waitFor(() => expect(startCalls).toBe(1));
+
+        unblockTransition();
+        await expect(mount1).resolves.toBeUndefined();
+
+        controller2.abort(new DOMException('Done', 'AbortError'));
+        await expect(mount2).rejects.toThrow('Done');
+    });
 });
