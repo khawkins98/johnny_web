@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
     closeSync,
     lstatSync,
@@ -24,6 +25,7 @@ export interface AtomicWriteFsOps {
     readonly openSync: (targetPath: PathLike, flags: string) => number;
     readonly writeSync: (fd: number, data: string) => number;
     readonly readFileSync: (targetPath: string, encoding: BufferEncoding) => string;
+    readonly readFileBytesSync: (targetPath: string) => Uint8Array;
     readonly readdirSync: (targetPath: string) => string[];
     readonly closeSync: (fd: number) => void;
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
@@ -50,6 +52,7 @@ const defaultFsOps: AtomicWriteFsOps = {
     openSync,
     writeSync,
     readFileSync,
+    readFileBytesSync: (targetPath) => readFileSync(targetPath),
     readdirSync,
     closeSync,
     lstatSync,
@@ -62,6 +65,8 @@ const defaultFsOps: AtomicWriteFsOps = {
 let nonceCounter = 0;
 const LOCK_FILENAME = '.extract.lock';
 const RECLAIM_LOCK_FILENAME = '.extract.lock.reclaim';
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const sha256Hex = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 interface StagedEntry {
     readonly name: string;
@@ -69,17 +74,22 @@ interface StagedEntry {
     readonly tmpPath: string;
     readonly backupPath: string;
     readonly data: ArrayBuffer;
-    readonly existed: boolean;
+    readonly sha256: string;
     staged: boolean;
     backedUp: boolean;
     published: boolean;
+    unlinked: boolean;
 }
 
-type TransactionPhase = 'swapping' | 'committed';
+const TRANSACTION_PHASES = ['backing-up', 'swapping', 'committed'] as const;
+type TransactionPhase = (typeof TRANSACTION_PHASES)[number];
+const isTransactionPhase = (value: string | undefined): value is TransactionPhase =>
+    value === 'backing-up' || value === 'swapping' || value === 'committed';
 
 interface TransactionTarget {
     readonly name: string;
     readonly existed: boolean;
+    readonly sha256?: string;
 }
 
 type LockMetadata =
@@ -138,8 +148,14 @@ const parseTransactionTargets = (rawTargets: string | undefined): readonly Trans
         const seenTargets = new Set<string>();
         for (const item of parsed) {
             if (typeof item !== 'object' || item === null) return null;
-            const candidate = item as { name?: unknown; existed?: unknown };
+            const candidate = item as { name?: unknown; existed?: unknown; sha256?: unknown };
             if (typeof candidate.name !== 'string' || typeof candidate.existed !== 'boolean') return null;
+            if (
+                candidate.sha256 !== undefined &&
+                (typeof candidate.sha256 !== 'string' || !SHA256_HEX_RE.test(candidate.sha256))
+            ) {
+                return null;
+            }
             let safeName: string;
             try {
                 safeName = sanitizeTargetName(candidate.name);
@@ -150,7 +166,11 @@ const parseTransactionTargets = (rawTargets: string | undefined): readonly Trans
             const targetKey = safeName.toLowerCase();
             if (seenTargets.has(targetKey)) return null;
             seenTargets.add(targetKey);
-            targets.push({ name: safeName, existed: candidate.existed });
+            targets.push(
+                candidate.sha256 !== undefined
+                    ? { name: safeName, existed: candidate.existed, sha256: candidate.sha256 }
+                    : { name: safeName, existed: candidate.existed },
+            );
         }
         return targets;
     } catch {
@@ -187,7 +207,7 @@ const parseLockMetadata = (content: string): LockMetadata | null => {
         return rawToken === undefined ? { kind: 'legacy', pid } : { kind: 'staging', pid, token: rawToken };
     }
 
-    if (rawToken === undefined || (rawPhase !== 'swapping' && rawPhase !== 'committed')) return null;
+    if (rawToken === undefined || !isTransactionPhase(rawPhase)) return null;
     const targets = parseTransactionTargets(rawTargets);
     if (!targets) return null;
     return { kind: 'transaction', pid, token: rawToken, phase: rawPhase, targets };
@@ -258,12 +278,22 @@ const invalidLockJournalError = (targetDir: string, lockPath: string, cause?: un
     );
 
 const cleanupLockPhaseArtifacts = (targetDir: string, token: string, ops: AtomicWriteFsOps): void => {
-    for (const phase of ['swapping', 'committed'] as const) {
+    for (const phase of TRANSACTION_PHASES) {
         try {
             ops.rmSync(path.join(targetDir, `.lock-phase-${token}-${phase}`), { force: true });
         } catch {
             // Best-effort cleanup of temp lock-phase files.
         }
+    }
+};
+
+const pathExists = (targetPath: string, ops: AtomicWriteFsOps): boolean => {
+    try {
+        ops.lstatSync(targetPath);
+        return true;
+    } catch (error) {
+        if (isMissingPathError(error)) return false;
+        throw error;
     }
 };
 
@@ -288,7 +318,7 @@ const recoverAbandonedTransaction = (
                 }
             }
         } catch {
-            // Best-effort directory scan; no target files were touched before `swapping`.
+            // Best-effort directory scan; no target files were touched before `backing-up`.
         }
         cleanupLockPhaseArtifacts(targetDir, token, ops);
         return;
@@ -308,23 +338,65 @@ const recoverAbandonedTransaction = (
                 }
             }
         }
+    } else if (phase === 'backing-up') {
+        for (let index = targets.length - 1; index >= 0; index -= 1) {
+            const target = targets[index]!;
+            const targetPath = path.join(targetDir, target.name);
+            const backupPath = path.join(targetDir, `.bak-${token}-${index}-${target.name}`);
+            try {
+                ops.renameSync(backupPath, targetPath);
+            } catch (error) {
+                if (!isMissingPathError(error)) throw error;
+            }
+        }
+        for (let index = 0; index < targets.length; index += 1) {
+            const target = targets[index]!;
+            try {
+                ops.rmSync(path.join(targetDir, `.tmp-${token}-${index}-${target.name}`), { force: true });
+            } catch {
+                // Best-effort cleanup of abandoned staging files.
+            }
+        }
     } else {
         let promotedAny = false;
         const effectiveTargets = targets.map((target, index) => {
             if (target.existed) return target;
+            const targetPath = path.join(targetDir, target.name);
             const backupPath = path.join(targetDir, `.bak-${token}-${index}-${target.name}`);
-            try {
-                ops.lstatSync(backupPath);
+            const tmpPath = path.join(targetDir, `.tmp-${token}-${index}-${target.name}`);
+            if (pathExists(backupPath, ops) || pathExists(tmpPath, ops)) {
                 promotedAny = true;
-                return { name: target.name, existed: true };
+                return { ...target, existed: true };
+            }
+
+            let targetStat: Pick<Stats, 'isFile'> | null = null;
+            try {
+                targetStat = ops.lstatSync(targetPath);
             } catch (error) {
                 if (!isMissingPathError(error)) throw error;
-                return target;
             }
+            if (!targetStat || !targetStat.isFile()) {
+                promotedAny = true;
+                return { ...target, existed: true };
+            }
+
+            if (target.sha256 !== undefined) {
+                let targetBytes: Uint8Array | null = null;
+                try {
+                    targetBytes = ops.readFileBytesSync(targetPath);
+                } catch (error) {
+                    if (!isMissingPathError(error)) throw error;
+                }
+                if (!targetBytes || sha256Hex(targetBytes) !== target.sha256) {
+                    promotedAny = true;
+                    return { ...target, existed: true };
+                }
+            }
+            return target;
         });
         if (promotedAny) {
-            // Persist `existed: true` before consuming backups so a second reclaim after an
-            // interrupted restore never unlinks the restored destination.
+            // Persist `existed: true` before consuming backups or unconsumed temp files so a second
+            // reclaim or externally created file is never deleted.
             updateLockPhase(targetDir, lockPath, token, 'swapping', effectiveTargets, ops, metadata.pid);
         }
 
@@ -340,6 +412,10 @@ const recoverAbandonedTransaction = (
                     ops.rmSync(targetPath, { force: true });
                 }
             }
+        }
+        if (effectiveTargets.some((target) => !target.existed)) {
+            const finalizedTargets = effectiveTargets.map((target) => ({ ...target, existed: true }));
+            updateLockPhase(targetDir, lockPath, token, 'swapping', finalizedTargets, ops, metadata.pid);
         }
         for (let index = 0; index < effectiveTargets.length; index += 1) {
             const target = effectiveTargets[index]!;
@@ -497,21 +573,26 @@ const releaseDirectoryLock = (
  * Write a complete set of extracted files into `targetDir` under an exclusive
  * directory lock (`.extract.lock`), serializing stale-lock recovery through
  * `.extract.lock.reclaim`. Preflights all destinations, stages payloads into
- * temp files, records `swapping`/`committed` transaction phases in `.extract.lock`,
- * backs up replaced targets, and rolls back on any in-process error.
+ * temp files, records `backing-up`/`swapping`/`committed` transaction phases and
+ * payload SHA-256 digests in `.extract.lock`, backs up replaced targets, and
+ * rolls back on any in-process error.
  *
  * Crash & fail-closed guarantees:
- * - Hard process termination (`SIGKILL` / process crash) mid-swap cannot run the
+ * - Hard process termination (`SIGKILL` / process crash) cannot run the
  *   in-process rollback handler and leaves `.extract.lock` with `phase` + `targets` +
  *   exact token; when a later run reclaims the dead lock under `.extract.lock.reclaim`,
- *   it restores backups (for `swapping`) or removes leftover backup/temp artifacts
- *   (for `committed`) before removing `.extract.lock`.
+ *   `backing-up` restores any `.bak-*` files without unlinking destinations,
+ *   `swapping` only unlinks a `!target.existed` destination when no backup or unconsumed
+ *   `.tmp-*` file exists and its file digest matches the transaction's SHA-256 (durably
+ *   persisting `existed: true` before consuming backups/temps and after unlinking), and
+ *   `committed` cleans leftover backup/temp artifacts before removing `.extract.lock`.
  * - Payloads, journal files, and the containing directory are written and renamed
  *   without `fsync`; recovery targets process termination on an intact filesystem
  *   rather than abrupt power loss or storage-reordered crashes.
  * - If an in-process rollback itself fails to restore every target, `.extract.lock`
- *   is intentionally kept in `phase=swapping` so the next run after process exit
- *   recovers surviving backups instead of admitting a writer onto mixed generations.
+ *   and unconsumed `.tmp-*` evidence are preserved (and `swapping` targets updated to
+ *   mark unpublished/unlinked entries `existed: true`) so the next run after process exit
+ *   recovers surviving backups without deleting unrelated destinations.
  * - Once `phase=committed` is published, post-commit `.bak-*` removal is best-effort
  *   (outside target filenames) and individual `.bak-*` unlink failures leave backups
  *   harmlessly outside the target filenames once `.extract.lock` is released.
@@ -549,13 +630,11 @@ export const writeFilesAtomically = (
             seenTargets.add(targetKey);
 
             // Preflight every destination before staging or modifying any file.
-            let existed = false;
             try {
                 const stat = ops.lstatSync(targetPath);
                 if (!stat.isFile()) {
                     throw new Error(`Cannot overwrite non-file destination: ${targetPath}`);
                 }
-                existed = true;
             } catch (error) {
                 if (!isMissingPathError(error)) throw error;
             }
@@ -566,14 +645,16 @@ export const writeFilesAtomically = (
                 tmpPath: path.join(targetDir, `.tmp-${lock.token}-${index}-${safeName}`),
                 backupPath: path.join(targetDir, `.bak-${lock.token}-${index}-${safeName}`),
                 data,
-                existed,
+                sha256: sha256Hex(new Uint8Array(data)),
                 staged: false,
                 backedUp: false,
                 published: false,
+                unlinked: false,
             });
             index += 1;
         }
 
+        let currentPhase: TransactionPhase | null = null;
         try {
             for (const entry of staged) {
                 // Mark before writing so partial temp files created before an I/O error are still unlinked.
@@ -581,11 +662,13 @@ export const writeFilesAtomically = (
                 ops.writeFileSync(entry.tmpPath, Buffer.from(entry.data));
             }
 
-            const transactionTargets: readonly TransactionTarget[] = staged.map(({ name, existed }) => ({
+            const backupTargets: readonly TransactionTarget[] = staged.map(({ name, sha256 }) => ({
                 name,
-                existed,
+                existed: true,
+                sha256,
             }));
-            updateLockPhase(targetDir, lockPath, lock.token, 'swapping', transactionTargets, ops);
+            updateLockPhase(targetDir, lockPath, lock.token, 'backing-up', backupTargets, ops);
+            currentPhase = 'backing-up';
 
             for (const entry of staged) {
                 try {
@@ -596,21 +679,21 @@ export const writeFilesAtomically = (
                 }
             }
 
-            const effectiveTargets: readonly TransactionTarget[] = staged.some(
-                (entry) => entry.backedUp !== entry.existed,
-            )
-                ? staged.map(({ name, backedUp }) => ({ name, existed: backedUp }))
-                : transactionTargets;
-            if (effectiveTargets !== transactionTargets) {
-                updateLockPhase(targetDir, lockPath, lock.token, 'swapping', effectiveTargets, ops);
-            }
+            const swapTargets: readonly TransactionTarget[] = staged.map(({ name, backedUp, sha256 }) => ({
+                name,
+                existed: backedUp,
+                sha256,
+            }));
+            updateLockPhase(targetDir, lockPath, lock.token, 'swapping', swapTargets, ops);
+            currentPhase = 'swapping';
 
             for (const entry of staged) {
                 ops.renameSync(entry.tmpPath, entry.targetPath);
                 entry.published = true;
             }
 
-            updateLockPhase(targetDir, lockPath, lock.token, 'committed', effectiveTargets, ops);
+            updateLockPhase(targetDir, lockPath, lock.token, 'committed', swapTargets, ops);
+            currentPhase = 'committed';
         } catch (error) {
             const rollbackErrors: string[] = [];
             for (let i = staged.length - 1; i >= 0; i -= 1) {
@@ -625,11 +708,34 @@ export const writeFilesAtomically = (
                 } else if (entry.published) {
                     try {
                         ops.rmSync(entry.targetPath, { force: true });
+                        entry.unlinked = true;
                     } catch (rollbackError) {
                         const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
                         rollbackErrors.push(`remove newly published ${entry.targetPath}: ${detail}`);
                     }
                 }
+            }
+            if (rollbackErrors.length > 0) {
+                keepLockForRecovery = true;
+                if (currentPhase === 'swapping') {
+                    try {
+                        const recoveryTargets: readonly TransactionTarget[] = staged.map(
+                            ({ name, backedUp, published, unlinked, sha256 }) => ({
+                                name,
+                                existed: backedUp || !published || unlinked,
+                                sha256,
+                            }),
+                        );
+                        updateLockPhase(targetDir, lockPath, lock.token, 'swapping', recoveryTargets, ops);
+                    } catch {
+                        // Keep existing swapping lock and unconsumed temp files for dead-lock recovery.
+                    }
+                }
+                const primaryMessage = error instanceof Error ? error.message : String(error);
+                throw new Error(
+                    `${primaryMessage}; rollback incomplete (${rollbackErrors.join('; ')}); keeping ${lockPath} for recovery`,
+                    { cause: error },
+                );
             }
             for (const entry of staged) {
                 if (!entry.staged) continue;
@@ -638,14 +744,6 @@ export const writeFilesAtomically = (
                 } catch {
                     // Best-effort cleanup of temp staging files
                 }
-            }
-            if (rollbackErrors.length > 0) {
-                keepLockForRecovery = true;
-                const primaryMessage = error instanceof Error ? error.message : String(error);
-                throw new Error(
-                    `${primaryMessage}; rollback incomplete (${rollbackErrors.join('; ')}); keeping ${lockPath} for recovery`,
-                    { cause: error },
-                );
             }
             throw error;
         }

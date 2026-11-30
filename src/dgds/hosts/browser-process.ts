@@ -34,6 +34,7 @@ let activeRuntime: DgdsRuntime | null = null;
 let activeFramePresenter: BrowserFramePresenter | null = null;
 let activeStop: ((reason?: string) => boolean) | null = null;
 let activeOwner: object | null = null;
+let startGeneration = 0;
 let diagnosticTrace: TraceRecorder | null = null;
 let diagnosticSession = 0;
 let diagnosticTraceId: string | null = null;
@@ -168,6 +169,8 @@ export const stopProcess = (reason = 'stopped', owner?: object): boolean => {
 };
 
 export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeState => {
+    // Newest startProcess invocation wins; a re-entrant start inside activeStop/setup supersedes this call.
+    const generation = ++startGeneration;
     activeStop?.('replaced');
 
     const {
@@ -199,6 +202,10 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         surfaceFactory,
         resourceProvider,
     });
+    if (generation !== startGeneration) {
+        onComplete?.({ reason: 'replaced' });
+        return runtime.state;
+    }
     if (stepperController && stepperController.routeLength > 1) {
         for (let ticks = 0; stepperController.index() < stepperController.routeLength - 1 && ticks < 12000; ticks++) {
             if (runtime.tick(DGDS_TICK_MS).completed) break;
@@ -244,6 +251,11 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         onComplete?.({ reason });
         return true;
     };
+
+    if (generation !== startGeneration) {
+        onComplete?.({ reason: 'replaced' });
+        return runtime.state;
+    }
 
     // Publish all active runtime slot bindings together after construction succeeds.
     activeRuntime = runtime;

@@ -1596,6 +1596,67 @@ describe('starting playback', () => {
         expect(document.getElementById('err-overlay')!.classList.contains('visible')).toBe(false);
     });
 
+    it('preserves a nested file picker inside a label without duplicating it across show/dismiss cycles', async () => {
+        document.body.innerHTML = `
+            <canvas id="bg"></canvas>
+            <canvas id="fg"></canvas>
+            <div id="err-overlay">
+                <div id="err-card">
+                    <p id="err-detail"></p>
+                    <div id="err-inst"><label id="err-label" for="err-picker"><span>Choose</span><input id="err-picker" type="file" /><em>now</em></label></div>
+                </div>
+            </div>`;
+        const inst = document.getElementById('err-inst')!;
+        const label = document.getElementById('err-label')!;
+        const filePicker = document.getElementById('err-picker') as HTMLInputElement;
+        const spanEl = label.firstElementChild!;
+        const emEl = label.lastElementChild!;
+        const mountTargets: BottleMountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+            dataErrorOverlay: document.getElementById('err-overlay'),
+            dataErrorCard: document.getElementById('err-card'),
+            dataErrorDetail: document.getElementById('err-detail'),
+            dataErrorInstruction: inst,
+            uploadInstruction: inst,
+            filePicker,
+        };
+        const game = defineGamePackage({
+            id: 'nested-picker-test',
+            title: 'Nested Picker Test',
+            version: '1.0',
+            resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'INTRO.SCR', activity: 'BRIDGE.SCN' },
+            background: {},
+            audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+        });
+
+        for (let cycle = 0; cycle < 2; cycle += 1) {
+            showDataError({ game, mountTargets, missing: ['WORLD.MAP'], detail: 'Missing game data' });
+            expect(document.querySelectorAll('#err-picker')).toHaveLength(1);
+            expect(document.getElementById('err-picker')).toBe(filePicker);
+            expect(filePicker.parentElement).toBe(label);
+
+            const unsupportedDrop = new Event('drop') as Event & { dataTransfer: unknown };
+            unsupportedDrop.dataTransfer = {
+                getData: () => '',
+                files: [new File([new Uint8Array([1, 2, 3])], 'notes.txt', { type: 'text/plain' })],
+            };
+            window.dispatchEvent(unsupportedDrop);
+
+            await vi.waitFor(() => {
+                expect(inst.textContent).toContain('Unsupported file');
+            });
+            expect(inst.contains(filePicker)).toBe(true);
+            expect(document.querySelectorAll('#err-picker')).toHaveLength(1);
+
+            dismissDataError(mountTargets);
+            expect(document.querySelectorAll('#err-picker')).toHaveLength(1);
+            expect(document.getElementById('err-picker')).toBe(filePicker);
+            expect(filePicker.parentElement).toBe(label);
+            expect(Array.from(label.childNodes)).toEqual([spanEl, filePicker, emEl]);
+        }
+    });
+
     it('fails fast on first failed startup fetch, aborts and cancels peers, and keeps drop listeners active', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB').mockResolvedValue({});

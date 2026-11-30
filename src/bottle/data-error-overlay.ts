@@ -5,28 +5,42 @@ import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } fro
 
 let activeDataError: { readonly win: Window; readonly teardown: () => void } | null = null;
 
-const defaultInstructionStates = new WeakMap<
-    HTMLElement,
-    { readonly nodes: readonly Node[]; readonly color: string; readonly hadPicker: boolean }
->();
+interface DefaultInstructionPickerAnchor {
+    readonly picker: HTMLInputElement;
+    readonly parent: Node;
+    readonly nextSibling: ChildNode | null;
+}
+
+interface DefaultInstructionState {
+    readonly nodes: readonly Node[];
+    readonly color: string;
+    readonly pickerAnchor: DefaultInstructionPickerAnchor | null;
+}
+
+const defaultInstructionStates = new WeakMap<HTMLElement, DefaultInstructionState>();
 
 const captureDefaultInstruction = (inst: HTMLElement, filePicker: HTMLInputElement | null): void => {
     if (defaultInstructionStates.has(inst)) return;
-    const hadPicker = Boolean(filePicker && inst.contains(filePicker));
-    const nodes = Array.from(inst.childNodes)
-        .filter((node) => node !== filePicker)
-        .map((node) => node.cloneNode(true));
-    defaultInstructionStates.set(inst, { nodes, color: inst.style.color, hadPicker });
+    const pickerAnchor: DefaultInstructionPickerAnchor | null =
+        filePicker && filePicker !== inst && inst.contains(filePicker) && filePicker.parentNode
+            ? { picker: filePicker, parent: filePicker.parentNode, nextSibling: filePicker.nextSibling }
+            : null;
+    defaultInstructionStates.set(inst, {
+        nodes: Array.from(inst.childNodes),
+        color: inst.style.color,
+        pickerAnchor,
+    });
 };
 
-const restoreDefaultInstruction = (inst: HTMLElement, filePicker: HTMLInputElement | null): void => {
+const restoreDefaultInstruction = (inst: HTMLElement): void => {
     const state = defaultInstructionStates.get(inst);
     if (!state) return;
-    const restored = state.nodes.map((node) => node.cloneNode(true));
-    if (state.hadPicker && filePicker) {
-        restored.push(filePicker);
+    if (state.pickerAnchor && state.pickerAnchor.parent !== inst) {
+        const { picker, parent, nextSibling } = state.pickerAnchor;
+        const anchor = nextSibling && nextSibling.parentNode === parent ? nextSibling : null;
+        parent.insertBefore(picker, anchor);
     }
-    inst.replaceChildren(...restored);
+    inst.replaceChildren(...state.nodes);
     inst.style.color = state.color;
 };
 
@@ -114,7 +128,7 @@ export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?:
         mountTargets.dataErrorDetail.textContent = '';
     }
     if (mountTargets?.dataErrorInstruction) {
-        restoreDefaultInstruction(mountTargets.dataErrorInstruction, mountTargets.filePicker ?? null);
+        restoreDefaultInstruction(mountTargets.dataErrorInstruction);
     }
     if (mountTargets?.uploadInstruction) {
         mountTargets.uploadInstruction.hidden = false;
@@ -174,7 +188,7 @@ export const showDataError = ({
     if (mountTargets.dataErrorInstruction) {
         const picker = mountTargets.filePicker ?? null;
         captureDefaultInstruction(mountTargets.dataErrorInstruction, picker);
-        restoreDefaultInstruction(mountTargets.dataErrorInstruction, picker);
+        restoreDefaultInstruction(mountTargets.dataErrorInstruction);
     }
 
     if (mountTargets.uploadInstruction) {
@@ -252,7 +266,7 @@ export const showDataError = ({
         if (signal.aborted) return;
         const inst = mountTargets.dataErrorInstruction ?? null;
         if (!inst) return;
-        const hadPicker = Boolean(filePicker && inst.contains(filePicker));
+        const hadPicker = Boolean(filePicker && filePicker !== inst && inst.contains(filePicker));
         const doc = inst.ownerDocument ?? document;
         const rendered = nodes.map((part) => (typeof part === 'string' ? doc.createTextNode(part) : part));
         if (hadPicker && filePicker) rendered.push(filePicker);

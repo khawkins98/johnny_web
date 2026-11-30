@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs, { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -717,6 +718,10 @@ describe('writeFilesAtomically', () => {
         const token = '999999-7-1';
         const cases: ReadonlyArray<{ label: string; content: string }> = [
             {
+                label: 'invalid sha256 digest in target',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN","existed":false,"sha256":"not-hex"}]\n`,
+            },
+            {
                 label: 'truncated target list without trailing newline',
                 content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN"`,
             },
@@ -880,5 +885,236 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('prior-A');
         expect(fs.readFileSync(path.join(outDir, 'UNRELATED.BIN'), 'utf8')).toBe('unrelated');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'UNRELATED.BIN']);
+    });
+
+    const crashWorkerAfterJournalRename = (
+        outDir: string,
+        entries: Record<string, string>,
+        phase: 'backing-up' | 'swapping',
+    ): Promise<void> => {
+        const atomicWriteUrl = new URL('../atomic-write.ts', import.meta.url).href;
+        return new Promise((resolve, reject) => {
+            let terminated = false;
+            const worker = new Worker(
+                `
+                import { renameSync } from 'node:fs';
+                import path from 'node:path';
+                import { parentPort, workerData } from 'node:worker_threads';
+                const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+                const sync = new Int32Array(new SharedArrayBuffer(4));
+                const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+                const files = Object.fromEntries(Object.entries(workerData.entries).map(([k, v]) => [k, enc(v)]));
+                writeFilesAtomically(workerData.outDir, files, {
+                    renameSync: (oldPath, newPath) => {
+                        renameSync(oldPath, newPath);
+                        if (
+                            path.basename(oldPath).startsWith('.lock-phase-') &&
+                            path.basename(oldPath).endsWith('-' + workerData.phase) &&
+                            path.basename(newPath) === '.extract.lock'
+                        ) {
+                            parentPort.postMessage({ kind: 'crashed' });
+                            Atomics.wait(sync, 0, 0, 10000);
+                        }
+                    },
+                });
+                `,
+                { eval: true, workerData: { atomicWriteUrl, outDir, entries, phase } },
+            );
+            worker.on('message', (msg: { kind?: string }) => {
+                if (msg?.kind === 'crashed') {
+                    terminated = true;
+                    void worker.terminate().then(() => resolve(), reject);
+                }
+            });
+            worker.on('error', reject);
+            worker.on('exit', (code) => {
+                if (!terminated && code !== 0) reject(new Error(`Worker exited unexpectedly with code ${code}`));
+            });
+        });
+    };
+
+    it('preserves manually recovered files across pre-backup crash and interrupted reclaim', async () => {
+        const sandbox = createTempSandbox('atomic-write-pre-backup-crash-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        await crashWorkerAfterJournalRename(outDir, { 'A.BIN': 'staged-A' }, 'backing-up');
+
+        const lockPath = path.join(outDir, '.extract.lock');
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('phase=backing-up');
+        expect(fs.existsSync(path.join(outDir, 'A.BIN'))).toBe(false);
+        expect(fs.readdirSync(outDir).some((name) => name.startsWith('.tmp-'))).toBe(true);
+
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'manual recovery');
+
+        // Reclaim #1 recovers backing-up (preserving manual A.BIN) and fails retiring `.extract.lock`.
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'B.BIN': toBuf('fresh-B') },
+                {
+                    isProcessAlive: () => false,
+                    renameSync: (oldPath, newPath) => {
+                        if (
+                            path.basename(oldPath) === '.extract.lock' &&
+                            path.basename(newPath).startsWith('.stale-lock-')
+                        ) {
+                            throw Object.assign(new Error('interrupted retiring stale lock'), { code: 'EIO' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            ),
+        ).toThrow('interrupted retiring stale lock');
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('manual recovery');
+        expect(fs.existsSync(lockPath)).toBe(true);
+
+        // Reclaim #2 succeeds without deleting `A.BIN` and writes `B.BIN`.
+        writeFilesAtomically(outDir, { 'B.BIN': toBuf('fresh-B') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('manual recovery');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('fresh-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('preserves manually written identical bytes after a pre-publish crash in phase=swapping and interrupted reclaim', async () => {
+        const sandbox = createTempSandbox('atomic-write-pre-publish-swapping-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        await crashWorkerAfterJournalRename(outDir, { 'A.BIN': 'same-payload' }, 'swapping');
+
+        const lockPath = path.join(outDir, '.extract.lock');
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('phase=swapping');
+        expect(fs.existsSync(path.join(outDir, 'A.BIN'))).toBe(false);
+        expect(fs.readdirSync(outDir).some((name) => name.startsWith('.tmp-'))).toBe(true);
+
+        // Manual destination happens to have the identical digest to the staged payload.
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'same-payload');
+
+        // Reclaim #1 sees unconsumed `.tmp-*`, promotes `existed: true` durably, cleans `.tmp-*`, and fails lock retirement.
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'B.BIN': toBuf('fresh-B') },
+                {
+                    isProcessAlive: () => false,
+                    renameSync: (oldPath, newPath) => {
+                        if (
+                            path.basename(oldPath) === '.extract.lock' &&
+                            path.basename(newPath).startsWith('.stale-lock-')
+                        ) {
+                            throw Object.assign(new Error('interrupted retiring stale lock'), { code: 'EIO' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            ),
+        ).toThrow('interrupted retiring stale lock');
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('same-payload');
+        expect(fs.readdirSync(outDir).some((name) => name.startsWith('.tmp-'))).toBe(false);
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('"existed":true');
+
+        // Reclaim #2 sees durable `existed: true` even without `.tmp-*` and preserves `A.BIN`.
+        writeFilesAtomically(outDir, { 'B.BIN': toBuf('fresh-B') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('same-payload');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('fresh-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
+
+    it('unlinks only confirmed-published partial targets mid-publish and protects post-reclaim replacements', () => {
+        const sandbox = createTempSandbox('atomic-write-mid-publish-digest-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-11-1';
+        const shaA = createHash('sha256').update('published-A').digest('hex');
+        const shaB = createHash('sha256').update('staged-B').digest('hex');
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(
+            lockPath,
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [
+                    { name: 'A.BIN', existed: false, sha256: shaA },
+                    { name: 'B.BIN', existed: false, sha256: shaB },
+                ],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'published-A');
+        fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-1-B.BIN`), 'staged-B');
+        fs.writeFileSync(path.join(outDir, 'B.BIN'), 'manual recovery');
+
+        // Reclaim #1 unlinks confirmed-published A.BIN, preserves unpublished B.BIN, persists existed=true for both, then interrupts.
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'C.BIN': toBuf('fresh-C') },
+                {
+                    isProcessAlive: () => false,
+                    renameSync: (oldPath, newPath) => {
+                        if (
+                            path.basename(oldPath) === '.extract.lock' &&
+                            path.basename(newPath).startsWith('.stale-lock-')
+                        ) {
+                            throw Object.assign(new Error('interrupted retiring stale lock'), { code: 'EIO' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            ),
+        ).toThrow('interrupted retiring stale lock');
+
+        expect(fs.existsSync(path.join(outDir, 'A.BIN'))).toBe(false);
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('manual recovery');
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('"name":"A.BIN","existed":true');
+
+        // Operator recreates A.BIN before Reclaim #2; durable existed=true protects it.
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'post-reclaim A');
+        writeFilesAtomically(outDir, { 'C.BIN': toBuf('fresh-C') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('post-reclaim A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('manual recovery');
+        expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('fresh-C');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN', 'C.BIN']);
+    });
+
+    it('preserves unconsumed temp evidence and unpublished targets across an incomplete in-process rollback', () => {
+        const sandbox = createTempSandbox('atomic-write-incomplete-rollback-unpublished-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'orig-A');
+
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                {
+                    'A.BIN': toBuf('new-A'),
+                    'B.BIN': toBuf('new-B'),
+                },
+                {
+                    renameSync: (oldPath, newPath) => {
+                        if (path.basename(oldPath).startsWith('.tmp-') && path.basename(newPath) === 'B.BIN') {
+                            throw Object.assign(new Error('publish B failed'), { code: 'EIO' });
+                        }
+                        if (path.basename(oldPath).startsWith('.bak-') && path.basename(newPath) === 'A.BIN') {
+                            throw Object.assign(new Error('restore A failed'), { code: 'EACCES' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            ),
+        ).toThrow(/rollback incomplete/i);
+
+        expect(fs.existsSync(path.join(outDir, '.extract.lock'))).toBe(true);
+        expect(fs.readdirSync(outDir).some((name) => name.startsWith('.tmp-') && name.endsWith('-B.BIN'))).toBe(true);
+
+        fs.writeFileSync(path.join(outDir, 'B.BIN'), 'manual B');
+
+        writeFilesAtomically(outDir, { 'C.BIN': toBuf('fresh-C') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('orig-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('manual B');
+        expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('fresh-C');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN', 'C.BIN']);
     });
 });

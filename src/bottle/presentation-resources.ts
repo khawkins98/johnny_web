@@ -373,28 +373,26 @@ export async function loadBrowserPresentationResources({
             });
         }
 
-        if (game.resources.activity) {
-            if (!resourceProvider.has(game.resources.activity)) {
-                return reportDataError({
-                    missing: [game.resources.activity],
-                    detail: `Could not parse game data: missing ${game.resources.activity}`,
-                });
-            }
-            let loadedActivity: unknown;
-            try {
-                loadedActivity = resourceProvider.resolve(game.resources.activity);
-            } catch (err) {
-                return reportDataError({
-                    missing: [game.resources.activity],
-                    detail: `Could not parse game data: ${(err as Error).message}`,
-                });
-            }
-            if (!isLoadedAdsResource(loadedActivity)) {
-                return reportDataError({
-                    missing: [game.resources.activity],
-                    detail: `Could not parse game data: ${game.resources.activity} is not a valid ADS activity script.`,
-                });
-            }
+        if (!resourceProvider.has(game.resources.activity)) {
+            return reportDataError({
+                missing: [game.resources.activity],
+                detail: `Could not parse game data: missing ${game.resources.activity}`,
+            });
+        }
+        let loadedActivity: unknown;
+        try {
+            loadedActivity = resourceProvider.resolve(game.resources.activity);
+        } catch (err) {
+            return reportDataError({
+                missing: [game.resources.activity],
+                detail: `Could not parse game data: ${(err as Error).message}`,
+            });
+        }
+        if (!isLoadedAdsResource(loadedActivity)) {
+            return reportDataError({
+                missing: [game.resources.activity],
+                detail: `Could not parse game data: ${game.resources.activity} is not a valid ADS activity script.`,
+            });
         }
 
         // Title presentation only: remove unused black surround, preserving every

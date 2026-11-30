@@ -110,4 +110,91 @@ describe('browser-process diagnostic trace initialization', () => {
             );
         }
     });
+
+    it('keeps only the newest scheduler alive when activeStop synchronously starts another process', async () => {
+        window.history.replaceState(null, '', '/');
+        let nextFrameId = 1;
+        const pendingFrames = new Map<number, FrameRequestCallback>();
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn((cb: FrameRequestCallback) => {
+                const id = nextFrameId++;
+                pendingFrames.set(id, cb);
+                return id;
+            }),
+        );
+        vi.stubGlobal(
+            'cancelAnimationFrame',
+            vi.fn((id: number) => {
+                pendingFrames.delete(id);
+            }),
+        );
+
+        const { __DEBUG__, startProcess, stopProcess } = await import('../browser-process.ts');
+
+        const makeCtx = () =>
+            ({
+                clearRect: vi.fn(),
+                createImageData: vi.fn(),
+                putImageData: vi.fn(),
+            }) as unknown as CanvasRenderingContext2D;
+        const fgCtx = makeCtx();
+        const bgCtx = makeCtx();
+        const adsData = { name: 'test', resources: [], scenes: [] } as never;
+
+        const ownerA = {};
+        const ownerB = {};
+        const ownerC = {};
+        let startedB = false;
+        const onCompleteB = vi.fn();
+        const onCompleteC = vi.fn();
+
+        startProcess({
+            type: 'ADS',
+            owner: ownerA,
+            context: fgCtx,
+            mainContext: bgCtx,
+            data: adsData,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete: ({ reason }) => {
+                if (reason === 'replaced' && !startedB) {
+                    startedB = true;
+                    startProcess({
+                        type: 'ADS',
+                        owner: ownerB,
+                        context: fgCtx,
+                        mainContext: bgCtx,
+                        data: adsData,
+                        entries: [],
+                        game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                        random: () => 0,
+                        onComplete: onCompleteB,
+                    });
+                }
+            },
+        });
+        expect(pendingFrames.size).toBe(1);
+
+        startProcess({
+            type: 'ADS',
+            owner: ownerC,
+            context: fgCtx,
+            mainContext: bgCtx,
+            data: adsData,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete: onCompleteC,
+        });
+
+        expect(onCompleteC).toHaveBeenCalledWith({ reason: 'replaced' });
+        expect(onCompleteB).not.toHaveBeenCalled();
+        expect(pendingFrames.size).toBe(1);
+        expect(stopProcess('stopped', ownerC)).toBe(false);
+        expect(stopProcess('stopped', ownerB)).toBe(true);
+        expect(pendingFrames.size).toBe(0);
+        expect(__DEBUG__.getState()).toBeNull();
+    });
 });
