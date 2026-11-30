@@ -7,24 +7,27 @@ import { WM_TIMER_MS } from '../scripting/timing.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
-import type { BackgroundRenderState, DgdsGameConfig, DgdsTitleState } from '../scripting/runtime.ts';
+import type {
+    BackgroundRenderState,
+    DgdsAnimatedLayerCadence,
+    DgdsGameConfig,
+    DgdsTitleState,
+} from '../scripting/runtime.ts';
 
 export type { BackgroundRenderState } from '../scripting/runtime.ts';
 
-const WAVE_REGION_COUNTERS = Object.freeze([0, 1, 2, 0] as const);
-
-const advanceWaveCounters = ([a, b, c]: [number, number, number]): [number, number, number] => {
-    if (a === c) a++;
-    else if (b === a) c++;
-    else b++;
-    return [a > 2 ? 0 : a, b > 2 ? 0 : b, c > 2 ? 0 : c];
-};
-
-const BAKED_WAVE_COUNTERS = Object.freeze(advanceWaveCounters([2, 2, 2]));
-const WAVE_COUNTDOWN_TICKS = 4;
 const GAME_TICK_MS = 16;
-const waveClockAt = (elapsedMs: number): number =>
+const animationClockAt = (elapsedMs: number): number =>
     Math.floor((Math.floor(elapsedMs / WM_TIMER_MS) * WM_TIMER_MS) / GAME_TICK_MS);
+
+/** Default cadence: every animated layer advances one frame per step. */
+const DEFAULT_ANIMATED_LAYER_CADENCE = Object.freeze<DgdsAnimatedLayerCadence>({
+    stepTicks: 4,
+    reset: (layers) => layers.map(() => 0),
+    step: (counters, layers) =>
+        layers.map((layer, index) => ((counters[index] ?? 0) + 1) % Math.max(1, layer.frames.length)),
+    layerCounter: (counters, index) => counters[index] ?? 0,
+});
 
 export interface BackgroundRendererState {
     readonly game?: DgdsGameConfig | null;
@@ -33,7 +36,6 @@ export interface BackgroundRendererState {
     readonly bkgScreen?: LoadedScrResource | LoadedBmpResource | null;
     readonly bkgOcean?: readonly LoadedScrResource[];
     readonly bkgRes?: LoadedBmpResource | null;
-    readonly bkgRaft?: LoadedBmpResource | null;
     readonly dayOceanIndex?: number;
     readonly cloudIdx?: number | null;
 }
@@ -68,14 +70,18 @@ export const resolveBackgroundRenderState = (
     return game?.background?.resolveState?.(source) ?? defaultRenderState(source);
 };
 
+/**
+ * Draw the background for `state`. Callers that already resolved this state's
+ * title state for the same frame pass it as `view` so `resolveState` runs once.
+ */
 export const drawBackground = (
     state: BackgroundRendererState,
     context: CanvasRenderingContext2D,
     policy: BrowserPresentationPolicy,
+    view: BackgroundRenderState = resolveBackgroundRenderState(state.game, state.titleState),
 ): BackgroundPresentationReport => {
     if (!policy) throw new TypeError('Background renderer requires a presentation policy');
     const profile = state.game?.background;
-    const view = resolveBackgroundRenderState(state.game, state.titleState);
     const now = policy.now();
     const presentation: BackgroundPresentationReport = {
         layoutId: null,
@@ -121,9 +127,10 @@ export const drawBackground = (
         const cloudsSettingKey = profile?.settings?.driftingSprites;
         const cloudsOn = cloudsSettingKey ? policy.setting(cloudsSettingKey, 'off') === 'on' : false;
         presentation.cloudsOn = cloudsOn;
-        const wavesSettingKey = profile?.settings?.animatedLayers;
-        const wavesOn =
-            (wavesSettingKey ? policy.setting(wavesSettingKey, 'on') === 'on' : true) && view.animatedLayers !== false;
+        const animatedSettingKey = profile?.settings?.animatedLayers;
+        const animatedLayersOn =
+            (animatedSettingKey ? policy.setting(animatedSettingKey, 'on') === 'on' : true) &&
+            view.animatedLayers !== false;
 
         if (cloudsOn) {
             if (!animation.cloudElapsed) {
@@ -173,8 +180,8 @@ export const drawBackground = (
             }
         }
 
-        const variantName = view.variant ?? '';
-        const variant = view.variant !== undefined ? profile?.tides?.[view.variant] : undefined;
+        const variantKey = view.variant ?? '';
+        const variant = view.variant !== undefined ? profile?.variants?.[view.variant] : undefined;
         const propFrame = view.propFrame ?? 0;
         const propPosition = view.variant !== undefined ? profile?.prop?.positions[view.variant] : undefined;
         if (profile?.prop && propPosition && propFrame > 0) {
@@ -187,26 +194,29 @@ export const drawBackground = (
             blit(layer.source, layer.frame, posX + layer.x, posY + layer.y);
         }
 
-        const waves = variant?.waves || profile?.animatedLayers || [];
-        if (animation.waveTide !== variantName || animation.waveRegions?.length !== waves.length) {
-            animation.waveTide = variantName;
-            animation.waveCounters = [...BAKED_WAVE_COUNTERS];
+        // Per-presentation animation state lives on the policy's background
+        // record (its wave* field names predate the generic cadence hook).
+        const animatedLayers = variant?.animatedLayers || profile?.animatedLayers || [];
+        const cadence = profile?.animatedLayerCadence ?? DEFAULT_ANIMATED_LAYER_CADENCE;
+        if (animation.waveTide !== variantKey || animation.waveRegions?.length !== animatedLayers.length) {
+            animation.waveTide = variantKey;
+            animation.waveCounters = [...cadence.reset(animatedLayers)];
             animation.waveStart = now;
             animation.waveStepClock = 0;
         }
-        const waveClock = waveClockAt(now - (animation.waveStart ?? 0));
-        if (!wavesOn) {
-            animation.waveCounters = [...BAKED_WAVE_COUNTERS];
-        } else if (waveClock - (animation.waveStepClock ?? 0) >= WAVE_COUNTDOWN_TICKS) {
-            const cur = animation.waveCounters ?? [...BAKED_WAVE_COUNTERS];
-            animation.waveCounters = advanceWaveCounters([cur[0] ?? 0, cur[1] ?? 0, cur[2] ?? 0]);
-            animation.waveStepClock = waveClock;
+        const animationClock = animationClockAt(now - (animation.waveStart ?? 0));
+        if (!animatedLayersOn) {
+            animation.waveCounters = [...cadence.reset(animatedLayers)];
+        } else if (animationClock - (animation.waveStepClock ?? 0) >= cadence.stepTicks) {
+            const current = animation.waveCounters ?? cadence.reset(animatedLayers);
+            animation.waveCounters = [...cadence.step(current, animatedLayers)];
+            animation.waveStepClock = animationClock;
         }
-        const counters = animation.waveCounters ?? [...BAKED_WAVE_COUNTERS];
-        animation.waveRegions = waves.map((_, index) => counters[WAVE_REGION_COUNTERS[index] ?? 0] ?? 0);
-        waves.forEach((layer, index) => {
-            const regionCounter = animation.waveRegions?.[index] ?? 0;
-            const frame = layer.frames[regionCounter % layer.frames.length] ?? 0;
+        const counters = animation.waveCounters ?? cadence.reset(animatedLayers);
+        animation.waveRegions = animatedLayers.map((_, index) => cadence.layerCounter(counters, index));
+        animatedLayers.forEach((layer, index) => {
+            const layerCounter = animation.waveRegions?.[index] ?? 0;
+            const frame = layer.frames[layerCounter % layer.frames.length] ?? 0;
             blit(layer.source, frame, posX + layer.x, posY + layer.y);
         });
     }

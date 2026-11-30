@@ -1,7 +1,7 @@
 import { composeTtmFrame } from '../scripting/composition.ts';
 import { getCompositionRevision } from './composition-signature.ts';
 import { drawBackground, resolveBackgroundRenderState } from './background-renderer.ts';
-import type { BackgroundPresentationReport } from './background-renderer.ts';
+import type { BackgroundPresentationReport, BackgroundRenderState } from './background-renderer.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
@@ -57,10 +57,18 @@ export const createBrowserFramePresenter = ({
     };
     const backgroundState = (state: DgdsRuntimeState): DgdsRuntimeState | TtmRuntimeState =>
         state.scenes.find((scene) => scene?.state?.bkgScreen)?.state ?? state;
-    const presentBackground = (state: DgdsRuntimeState) => {
+    // `runtimeView` is the runtime's own resolved title state for this frame; it
+    // is reused only when the runtime itself supplies the background. A child
+    // TTM background source resolves its own title state.
+    const presentBackground = (state: DgdsRuntimeState, runtimeView?: BackgroundRenderState) => {
         mainContext.clearRect(0, 0, 640, 480);
         const source = backgroundState(state);
-        const presentation = drawBackground(source, mainContext, presentationPolicy);
+        const presentation = drawBackground(
+            source,
+            mainContext,
+            presentationPolicy,
+            source === state && runtimeView ? runtimeView : undefined,
+        );
         backgroundDecorator?.(source, mainContext);
         return presentation;
     };
@@ -80,8 +88,12 @@ export const createBrowserFramePresenter = ({
     const present = (state: DgdsRuntimeState, directive: DgdsPresentationDirective) => {
         const cleared = Boolean(directive.clearForeground && !directive.compose);
         if (cleared) clear();
+        // Resolve the runtime title state at most once per presented frame.
+        let runtimeView: BackgroundRenderState | undefined;
+        const resolveRuntimeView = (): BackgroundRenderState =>
+            (runtimeView ??= resolveBackgroundRenderState(state.game, state.titleState));
         if (directive.backgroundOnly) {
-            const background = drawBackground(state, mainContext, presentationPolicy);
+            const background = drawBackground(state, mainContext, presentationPolicy, resolveRuntimeView());
             backgroundDecorator?.(state, mainContext);
             state.trace?.record('browser-background', { tick: state.tick ?? null, ...background });
         }
@@ -111,7 +123,7 @@ export const createBrowserFramePresenter = ({
             }
             lastCompositionRevision = compositionRevision;
         }
-        const background = presentBackground(state);
+        const background = presentBackground(state, resolveRuntimeView());
 
         state.trace?.record('browser-presentation', {
             tick: state.tick ?? null,
@@ -124,9 +136,7 @@ export const createBrowserFramePresenter = ({
             compositionRevision,
             pixels: state.trace.pixelHashes ? (state.surface.fingerprint?.() ?? null) : undefined,
             fading,
-            cloudCount:
-                resolveBackgroundRenderState(state.game, state.titleState).driftingSprites?.length ??
-                (state.cloudIdx == null ? 0 : 1),
+            cloudCount: resolveRuntimeView().driftingSprites?.length ?? (state.cloudIdx == null ? 0 : 1),
             background,
         });
 

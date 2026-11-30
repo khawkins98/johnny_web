@@ -12,7 +12,7 @@ export interface RunAttempt {
     readonly signal: AbortSignal;
 }
 
-interface RunCoordinator {
+export interface RunCoordinator {
     request: (req: SequenceRunRequest) => SequenceSelection | null;
     keep: () => boolean;
     reset: () => void;

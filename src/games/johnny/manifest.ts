@@ -6,6 +6,24 @@
  */
 import { defineGamePackage } from '../../bottle/game-package.ts';
 import { resolveJohnnyBackgroundState } from './title-state.ts';
+import { johnnyWaveCadence } from './wave-cadence.ts';
+
+const HIGH_TIDE_STATIC_LAYERS = Object.freeze([]);
+const HIGH_TIDE_WAVES = Object.freeze([
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([3, 4, 5]), x: -18, y: 306 }),
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([6, 7, 8]), x: 76, y: 319 }),
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([9, 10, 11]), x: 230, y: 303 }),
+]);
+const LOW_TIDE_STATIC_LAYERS = Object.freeze([
+    Object.freeze({ source: 'bkgRes', frame: 1, x: -39, y: 303 }),
+    Object.freeze({ source: 'bkgRes', frame: 2, x: -138, y: 328 }),
+]);
+const LOW_TIDE_WAVES = Object.freeze([
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([30, 31, 32]), x: -55, y: 323 }),
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([33, 34, 35]), x: 79, y: 356 }),
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([36, 37, 38]), x: 270, y: 323 }),
+    Object.freeze({ source: 'bkgRes', frames: Object.freeze([39, 40, 41]), x: -159, y: 340 }),
+]);
 
 export const johnnyCastaway = defineGamePackage({
     id: 'johnny-castaway',
@@ -76,28 +94,16 @@ export const johnnyCastaway = defineGamePackage({
             }),
         }),
         // Tide variants, keyed by the resolved BackgroundRenderState.variant.
-        tides: Object.freeze({
-            high: Object.freeze({
-                staticLayers: Object.freeze([]),
-                waves: Object.freeze([
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([3, 4, 5]), x: -18, y: 306 }),
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([6, 7, 8]), x: 76, y: 319 }),
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([9, 10, 11]), x: 230, y: 303 }),
-                ]),
-            }),
-            low: Object.freeze({
-                staticLayers: Object.freeze([
-                    Object.freeze({ source: 'bkgRes', frame: 1, x: -39, y: 303 }),
-                    Object.freeze({ source: 'bkgRes', frame: 2, x: -138, y: 328 }),
-                ]),
-                waves: Object.freeze([
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([30, 31, 32]), x: -55, y: 323 }),
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([33, 34, 35]), x: 79, y: 356 }),
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([36, 37, 38]), x: 270, y: 323 }),
-                    Object.freeze({ source: 'bkgRes', frames: Object.freeze([39, 40, 41]), x: -159, y: 340 }),
-                ]),
-            }),
+        variants: Object.freeze({
+            high: Object.freeze({ staticLayers: HIGH_TIDE_STATIC_LAYERS, animatedLayers: HIGH_TIDE_WAVES }),
+            low: Object.freeze({ staticLayers: LOW_TIDE_STATIC_LAYERS, animatedLayers: LOW_TIDE_WAVES }),
         }),
+        // The same tide layers in the shape the faithfulness-oracle tools read.
+        tides: Object.freeze({
+            high: Object.freeze({ staticLayers: HIGH_TIDE_STATIC_LAYERS, waves: HIGH_TIDE_WAVES }),
+            low: Object.freeze({ staticLayers: LOW_TIDE_STATIC_LAYERS, waves: LOW_TIDE_WAVES }),
+        }),
+        animatedLayerCadence: johnnyWaveCadence,
         settings: Object.freeze({
             driftingSprites: 'jc-clouds',
             animatedLayers: 'jc-waves',

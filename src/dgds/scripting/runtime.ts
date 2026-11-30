@@ -105,23 +105,37 @@ export interface BackgroundRenderState {
     readonly presentationKey?: object;
 }
 
-interface DgdsGameBackgroundLayer {
+export interface DgdsGameBackgroundLayer {
     readonly source: string;
     readonly frame: number;
     readonly x: number;
     readonly y: number;
 }
 
-interface DgdsGameWaveLayer {
+export interface DgdsGameAnimatedLayer {
     readonly source: string;
     readonly frames: readonly number[];
     readonly x: number;
     readonly y: number;
 }
 
-interface DgdsGameLayoutVariant {
+/** Extra layers drawn for one layout variant (`BackgroundRenderState.variant`). */
+export interface DgdsGameLayoutVariant {
     readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
-    readonly waves?: readonly DgdsGameWaveLayer[];
+    readonly animatedLayers?: readonly DgdsGameAnimatedLayer[];
+}
+
+/**
+ * Frame schedule for animated layers. The renderer keeps one counter list per
+ * presentation, resets it when the variant or layer count changes, holds it on
+ * `reset` while animation is off, and calls `step` every `stepTicks` game ticks.
+ * Each layer draws `frames[layerCounter(counters, index) % frames.length]`.
+ */
+export interface DgdsAnimatedLayerCadence {
+    readonly stepTicks: number;
+    readonly reset: (layers: readonly DgdsGameAnimatedLayer[]) => readonly number[];
+    readonly step: (counters: readonly number[], layers: readonly DgdsGameAnimatedLayer[]) => readonly number[];
+    readonly layerCounter: (counters: readonly number[], layerIndex: number) => number;
 }
 
 export interface DgdsGameBackgroundProfile extends BackgroundProfile {
@@ -135,14 +149,17 @@ export interface DgdsGameBackgroundProfile extends BackgroundProfile {
     };
     readonly layouts?: Readonly<Record<number, { readonly x: number }>>;
     readonly layers?: readonly DgdsGameBackgroundLayer[];
-    readonly animatedLayers?: readonly DgdsGameWaveLayer[];
+    /** Animated layers drawn when the resolved variant supplies none. */
+    readonly animatedLayers?: readonly DgdsGameAnimatedLayer[];
     /** One prop sprite, positioned per layout variant. */
     readonly prop?: {
         readonly source: string;
         readonly positions: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
     };
     /** Layout variants keyed by `BackgroundRenderState.variant`. */
-    readonly tides?: Readonly<Record<string, DgdsGameLayoutVariant | undefined>>;
+    readonly variants?: Readonly<Record<string, DgdsGameLayoutVariant | undefined>>;
+    /** Animated-layer frame schedule; defaults to stepping every layer one frame at a time. */
+    readonly animatedLayerCadence?: DgdsAnimatedLayerCadence;
     /** Map a title state onto generic background renderer input. */
     readonly resolveState?: (titleState: DgdsTitleState) => BackgroundRenderState;
 }

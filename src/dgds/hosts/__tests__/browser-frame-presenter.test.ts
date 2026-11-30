@@ -207,4 +207,40 @@ describe('browser frame presenter', () => {
 
         expect(backgroundDecorator).toHaveBeenCalledWith(state, mainContext);
     });
+
+    it('resolves a single-source title state once per traced frame and reports one cloud count', () => {
+        const clouds = [
+            { frame: 0, x: 0, y: 0 },
+            { frame: 0, x: 10, y: 0 },
+        ];
+        // A non-idempotent resolver: two clouds on its first call, none after.
+        const resolveState = vi.fn().mockReturnValueOnce({ layoutId: 1, driftingSprites: clouds }).mockReturnValue({
+            layoutId: 1,
+            driftingSprites: [],
+        });
+        const records: Array<[string, Record<string, unknown>]> = [];
+        const state = Object.assign(createState(), {
+            game: {
+                background: {
+                    layouts: { 1: { x: 0 } },
+                    driftingSprite: { source: 'bkgRes', frames: [0] },
+                    resolveState,
+                },
+            },
+            titleState: {},
+            trace: { record: (kind: string, data: Record<string, unknown>) => records.push([kind, data]) },
+        }) as unknown as DgdsRuntimeState;
+        const presenter = createBrowserFramePresenter({
+            context: createContext(),
+            mainContext: createContext(),
+            presentationPolicy,
+        });
+
+        presenter.present(state, { clearForeground: false, backgroundOnly: false, compose: true });
+
+        expect(resolveState).toHaveBeenCalledOnce();
+        const [, record] = records.find(([kind]) => kind === 'browser-presentation')!;
+        expect(record.cloudCount).toBe(2);
+        expect((record.background as { cloudCount: number }).cloudCount).toBe(2);
+    });
 });

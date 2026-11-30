@@ -51,7 +51,9 @@ describe('background renderer state resolution', () => {
                     layouts: { 3: { x: 100 } },
                     layers: [{ source: 'bkgRes', frame: 0, x: 0, y: 10 }],
                     prop: { source: 'bkgRaft', positions: { low: { x: 5, y: 6 } } },
-                    tides: { low: { staticLayers: [{ source: 'bkgRes', frame: 1, x: 1, y: 2 }], waves: [] } },
+                    variants: {
+                        low: { staticLayers: [{ source: 'bkgRes', frame: 1, x: 1, y: 2 }], animatedLayers: [] },
+                    },
                     resolveState: () => ({ layoutId: 3, variant: 'low', propFrame: 1, y: 20 }),
                 },
             },
@@ -72,5 +74,47 @@ describe('background renderer state resolution', () => {
             ['base', 100, 30],
             ['low-layer', 101, 22],
         ]);
+    });
+
+    it('cycles a generic animated layer through every frame with the default cadence', () => {
+        const frames = sprite('frame');
+        let now = 1000;
+        const policy = createBrowserPresentationPolicy({ storage: null, now: () => now });
+        const presentationKey = {};
+        const state = {
+            game: {
+                background: {
+                    layouts: { 1: { x: 0 } },
+                    animatedLayers: [{ source: 'bkgRes', frames: [10, 11, 12, 13], x: 0, y: 0 }],
+                    resolveState: () => ({ layoutId: 1, presentationKey }),
+                },
+            },
+            bkgOcean: [],
+            bkgRes: { images: Array.from({ length: 14 }, () => frames) },
+            titleState: {},
+        } as unknown as Parameters<typeof drawBackground>[0];
+        const context = { clearRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+
+        const seen: number[] = [];
+        for (let ms = 0; ms <= 600; ms += 20) {
+            now = 1000 + ms;
+            drawBackground(state, context, policy);
+            const counter = policy.backgroundState(presentationKey).waveRegions?.[0] ?? -1;
+            if (seen.at(-1) !== counter) seen.push(counter);
+        }
+        expect(seen).toEqual([0, 1, 2, 3, 0, 1, 2]);
+    });
+
+    it('calls resolveState once when the caller passes the resolved view', () => {
+        const resolveState = vi.fn(() => ({}));
+        const state = { game: { background: { resolveState } }, bkgOcean: [], titleState: {} };
+        const view = resolveBackgroundRenderState(state.game, state.titleState);
+        drawBackground(
+            state,
+            { clearRect: vi.fn(), drawImage: vi.fn() } as unknown as CanvasRenderingContext2D,
+            createBrowserPresentationPolicy({ storage: null }),
+            view,
+        );
+        expect(resolveState).toHaveBeenCalledOnce();
     });
 });
