@@ -488,11 +488,6 @@ export const extractTscompArchive = async (
         );
     }
     const inputBuffer = toArrayBuffer(buffer);
-    if (inputBuffer.byteLength > MAX_ARCHIVE_INPUT_BYTES) {
-        throw new RangeError(
-            `Archive input size ${inputBuffer.byteLength} exceeds maximum allowed size (${MAX_ARCHIVE_INPUT_BYTES} bytes).`,
-        );
-    }
 
     let imaBuffer: ArrayBuffer | ArrayBufferView | null = null;
     const cleanFilename = normalizeArchiveFilename(filename);

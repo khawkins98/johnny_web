@@ -38,7 +38,7 @@ const assertArchiveByteSize = (byteLength: number): void => {
     }
 };
 
-const cancelResponseBody = (response: Response | null): void => {
+export const cancelResponseBody = (response: Response | null): void => {
     const body = response?.body;
     if (!body || body.locked || typeof body.cancel !== 'function') return;
     try {

@@ -190,13 +190,25 @@ const updateLockPhase = (
 
 const lockContentionError = (targetDir: string, lockDetail: string, cause?: unknown): Error =>
     new Error(
-        `Another extraction is already writing to ${targetDir} (${lockDetail} exists). Retry after it finishes or remove the stale lockfile.`,
+        `Another extraction is already writing to ${targetDir} (${lockDetail} exists). Retry after it finishes, or delete the stale lockfile(s) if no extraction is running.`,
         cause !== undefined ? { cause } : undefined,
     );
 
+const cleanupLockPhaseArtifacts = (targetDir: string, token: string, ops: AtomicWriteFsOps): void => {
+    for (const phase of ['swapping', 'committed'] as const) {
+        try {
+            ops.rmSync(path.join(targetDir, `.lock-phase-${token}-${phase}`), { force: true });
+        } catch {
+            // Best-effort cleanup of temp lock-phase files.
+        }
+    }
+};
+
 const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, ops: AtomicWriteFsOps): void => {
     const { token, phase, targets } = metadata;
-    if (phase === 'committed' && token && targets) {
+    if (!token) return;
+
+    if (phase === 'committed' && targets) {
         for (let index = 0; index < targets.length; index += 1) {
             const target = targets[index]!;
             for (const artifactPrefix of ['.bak-', '.tmp-'] as const) {
@@ -209,10 +221,7 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
                 }
             }
         }
-        return;
-    }
-
-    if (phase === 'swapping' && token && targets) {
+    } else if (phase === 'swapping' && targets) {
         for (let index = targets.length - 1; index >= 0; index -= 1) {
             const target = targets[index]!;
             const targetPath = path.join(targetDir, target.name);
@@ -235,10 +244,7 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
                 // Best-effort cleanup of abandoned staging files.
             }
         }
-        return;
-    }
-
-    if (!phase && token) {
+    } else if (!phase) {
         try {
             const tmpPrefix = `.tmp-${token}-`;
             for (const entry of ops.readdirSync(targetDir)) {
@@ -253,6 +259,8 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
             // Best-effort directory scan; no target files were touched before `swapping`.
         }
     }
+
+    cleanupLockPhaseArtifacts(targetDir, token, ops);
 };
 
 const inspectAndClearStaleLock = (
@@ -404,6 +412,12 @@ const releaseDirectoryLock = (
  *   token; when a later run reclaims the dead lock under `.extract.lock.reclaim`,
  *   it restores backups (for `swapping`) or removes leftover backup/temp artifacts
  *   (for `committed`) before removing `.extract.lock`.
+ * - If an in-process rollback itself fails to restore every target, `.extract.lock`
+ *   is intentionally kept in `phase=swapping` so the next run after process exit
+ *   recovers surviving backups instead of admitting a writer onto mixed generations.
+ * - Once `phase=committed` is published, post-commit `.bak-*` removal is best-effort
+ *   (outside target filenames) and individual `.bak-*` unlink failures leave backups
+ *   harmlessly outside the target filenames once `.extract.lock` is released.
  * - Leftover `.extract.lock.reclaim` files, empty/incomplete lockfiles, and live or
  *   reused owner PIDs intentionally fail closed (requiring operator removal) so
  *   mutual exclusion is never weakened without OS `flock`.
@@ -420,6 +434,7 @@ export const writeFilesAtomically = (
 
     const lockPath = path.join(targetDir, LOCK_FILENAME);
     const lock = acquireDirectoryLock(targetDir, lockPath, ops);
+    let keepLockForRecovery = false;
 
     try {
         const staged: StagedEntry[] = [];
@@ -518,10 +533,12 @@ export const writeFilesAtomically = (
                 }
             }
             if (rollbackErrors.length > 0) {
+                keepLockForRecovery = true;
                 const primaryMessage = error instanceof Error ? error.message : String(error);
-                throw new Error(`${primaryMessage}; rollback incomplete (${rollbackErrors.join('; ')})`, {
-                    cause: error,
-                });
+                throw new Error(
+                    `${primaryMessage}; rollback incomplete (${rollbackErrors.join('; ')}); keeping ${lockPath} for recovery`,
+                    { cause: error },
+                );
             }
             throw error;
         }
@@ -541,6 +558,8 @@ export const writeFilesAtomically = (
             byteLength: entry.data.byteLength,
         }));
     } finally {
-        releaseDirectoryLock(lockPath, lock.token, lock.metadataWritten, ops);
+        if (!keepLockForRecovery) {
+            releaseDirectoryLock(lockPath, lock.token, lock.metadataWritten, ops);
+        }
     }
 };

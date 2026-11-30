@@ -48,10 +48,9 @@ const runtimeSessionInfo = () => ({
     engine: activeRuntime?.describe() ?? null,
 });
 
-const persistDiagnosticTrace = (
-    trace: TraceRecorder | null = diagnosticTrace,
-    traceId: string | null = diagnosticTraceId,
-): Promise<{ path: string } | null> => {
+const persistDiagnosticTrace = (): Promise<{ path: string } | null> => {
+    const trace = diagnosticTrace;
+    const traceId = diagnosticTraceId;
     if (!trace || !import.meta.env?.DEV) return Promise.resolve(null);
     const snapshot = trace.toJSONLines();
     const queueKey = traceId ?? '__anonymous__';

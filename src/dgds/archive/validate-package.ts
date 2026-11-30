@@ -68,26 +68,23 @@ export const validateExtractedPackageData = (
     }
 
     // Decode every supported entry once and validate configured intro/activity assets in the same pass.
-    let introLoaded: LoadedResource | null | undefined;
+    let introFound = false;
+    let introLoaded: LoadedResource | undefined;
     let activityFound = false;
-    let activitySupported = false;
-    let activityLoaded: LoadedResource | null = null;
     for (const entry of archive.entries) {
-        const isIntro = Boolean(
-            spec.resources.intro && introLoaded === undefined && entry.name === spec.resources.intro,
-        );
+        const isIntro = Boolean(spec.resources.intro && !introFound && entry.name === spec.resources.intro);
         const isActivity = Boolean(spec.resources.activity && !activityFound && entry.name === spec.resources.activity);
-        if (isActivity) {
-            activityFound = true;
-            activitySupported = isSupportedResourceType(entry.type);
-        }
+        if (isIntro) introFound = true;
+        if (isActivity) activityFound = true;
         if (!isSupportedResourceType(entry.type)) {
             if (isIntro) {
-                loadResourceEntry(entry);
+                throw new Error(
+                    `Invalid game data: ${spec.resources.intro} has unsupported resource type ${entry.type}.`,
+                );
             }
             continue;
         }
-        let loaded: LoadedResource | null;
+        let loaded: LoadedResource;
         try {
             loaded = loadResourceEntry(entry);
         } catch (err) {
@@ -97,7 +94,6 @@ export const validateExtractedPackageData = (
             );
         }
         if (isIntro) introLoaded = loaded;
-        if (isActivity) activityLoaded = loaded;
     }
 
     if (spec.resources.intro) {
@@ -107,13 +103,8 @@ export const validateExtractedPackageData = (
         }
     }
 
-    if (spec.resources.activity) {
-        if (!activityFound) {
-            throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
-        }
-        if (activitySupported && !activityLoaded) {
-            throw new Error(`Invalid game data: could not load ${spec.resources.activity}.`);
-        }
+    if (spec.resources.activity && !activityFound) {
+        throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
     }
 
     if (spec.audio?.archive) {

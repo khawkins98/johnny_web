@@ -3,7 +3,12 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { loadResources } from '../dgds/resource.ts';
 import { createEntryResourceProvider, type ResourceProvider } from '../dgds/resource-provider.ts';
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
-import { clearActiveDataErrorListeners, dismissDataError, showDataError } from './data-error-overlay.ts';
+import {
+    cancelResponseBody,
+    clearActiveDataErrorListeners,
+    dismissDataError,
+    showDataError,
+} from './data-error-overlay.ts';
 import {
     abortReason,
     getRequiredPackageFiles,
@@ -15,10 +20,13 @@ import {
 import { getDB, IdbResetError, loadFiles, resolvePackageDbName } from './idb.ts';
 
 /**
- * Single-active-browser-presentation ownership token.
- * `browser-process`, `browserPlayback`, and the enhanced HUD manage one active
- * presentation per browser tab, so at most one mount owns the tab at a time
- * even when a remount creates a replacement `<canvas>` element.
+ * Tab/document presentation ownership model across coordinated subsystems:
+ * - `activeMountController`: primary per-tab startup/mount session (`isCurrent` / `isOwner`),
+ *   whose supersession synchronously aborts the previous session and tears down its UI.
+ * - `activeOwner` / `ownsRuntime`: ensures delayed mount teardown cannot retire a replacement runtime.
+ * - `activeDataError`: single-owner window drop/click listener cleanup for the data-error overlay.
+ * - `activeShelfByDocument` / `activeSaverByDocument`: defense-in-depth per-Document WeakMaps guarding
+ *   shared `doc.body` classes across asynchronous or cross-document UI teardowns.
  */
 let activeMountController: AbortController | null = null;
 
@@ -26,6 +34,15 @@ export class MountSupersededError extends Error {
     constructor(message = 'Presentation mount superseded by a newer startup attempt') {
         super(message);
         this.name = 'MountSupersededError';
+    }
+}
+
+class MissingPackageFileError extends Error {
+    readonly fileName: string;
+
+    constructor(fileName: string) {
+        super(`Missing or unreadable package file: ${fileName}`);
+        this.fileName = fileName;
     }
 }
 
@@ -245,14 +262,6 @@ export async function loadBrowserPresentationResources({
 
         // 2. Fallback to network fetch if not in IDB (all-or-nothing so a partial IDB cache never mixes generations)
         if (requiredFiles.some((name) => !fileBuffers.has(name))) {
-            class MissingPackageFileError extends Error {
-                readonly fileName: string;
-                constructor(fileName: string) {
-                    super(`Missing or unreadable package file: ${fileName}`);
-                    this.fileName = fileName;
-                }
-            }
-
             const batchController = new AbortController();
             const onSessionAbort = () => batchController.abort(session.signal.reason);
             if (session.signal.aborted) {
@@ -262,12 +271,6 @@ export async function loadBrowserPresentationResources({
             }
 
             const openResponses = new Set<Response>();
-            const cancelResponseBody = (response: Response): void => {
-                const body = response.body;
-                if (body && !body.locked && typeof body.cancel === 'function') {
-                    void Promise.resolve(body.cancel()).catch(() => {});
-                }
-            };
             const cancelOpenResponses = (): void => {
                 for (const response of openResponses) {
                     cancelResponseBody(response);

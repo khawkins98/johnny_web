@@ -74,16 +74,17 @@ export function createPlaybackShelf({
     onSoundChange,
 }: PlaybackShelfOptions): PlaybackShelfHandle {
     const doc = hud.ownerDocument ?? document;
+    const win = doc.defaultView ?? window;
     const shelfOwner = Symbol('playback-shelf');
     const isShelfOwner = (): boolean => activeShelfByDocument.get(doc) === shelfOwner;
     activeShelfByDocument.set(doc, shelfOwner);
 
-    const shelfEdge = document.createElement('div');
+    const shelfEdge = doc.createElement('div');
     shelfEdge.id = 'jc-shelf-edge';
     shelfEdge.setAttribute('aria-hidden', 'true');
     shelfEdge.hidden = true;
 
-    const shelfHandle = document.createElement('button');
+    const shelfHandle = doc.createElement('button');
     shelfHandle.id = 'jc-shelf-handle';
     shelfHandle.type = 'button';
     shelfHandle.setAttribute('aria-controls', 'jc-deck');
@@ -93,7 +94,7 @@ export function createPlaybackShelf({
     shelfHandle.hidden = true;
     shelfHandle.innerHTML = '<span>Show shelf</span>';
 
-    const deck = document.createElement('nav');
+    const deck = doc.createElement('nav');
     deck.id = 'jc-deck';
     deck.setAttribute('aria-label', 'Playback toolbar');
     deck.innerHTML = `<div id="jc-deck-tabs"><button id="jc-deck-recede" type="button" aria-label="Hide shelf" aria-keyshortcuts="B" title="Hide shelf [B]"><span>Hide shelf · B</span></button></div>
@@ -110,7 +111,7 @@ export function createPlaybackShelf({
 
     hud.append(shelfEdge, shelfHandle, deck);
 
-    const restore = document.createElement('button');
+    const restore = doc.createElement('button');
     restore.id = 'jc-deck-restore';
     restore.innerHTML =
         '<span><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4.5 1v3.5H1M7.5 1v3.5H11M11 7.5H7.5V11M1 7.5h3.5V11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Show TV · H</span>';
@@ -120,18 +121,18 @@ export function createPlaybackShelf({
     restore.hidden = true;
 
     // The tab can be dismissed for a bare picture; Options brings it back.
-    const restoreBar = document.createElement('div');
+    const restoreBar = doc.createElement('div');
     restoreBar.id = 'jc-deck-restore-bar';
     restoreBar.hidden = true;
 
-    const restoreClose = document.createElement('button');
+    const restoreClose = doc.createElement('button');
     restoreClose.id = 'jc-deck-restore-close';
     restoreClose.type = 'button';
     restoreClose.innerHTML = '<span aria-hidden="true">×</span>';
     restoreClose.title = 'Remove this tab (Options brings it back; H still shows the TV)';
     restoreClose.setAttribute('aria-label', 'Remove the Show TV tab');
     restoreBar.append(restore, restoreClose);
-    document.body.append(restoreBar);
+    doc.body.append(restoreBar);
 
     let destroyed = false;
     let hudVisible = true;
@@ -178,7 +179,7 @@ export function createPlaybackShelf({
         symbol: PaintedControlName | 'hide',
         action: () => void,
     ): HTMLButtonElement => {
-        const b = document.createElement('button');
+        const b = doc.createElement('button');
         b.type = 'button';
         b.id = id;
         if (symbol !== 'hide') b.classList.add('island-art-control');
@@ -249,7 +250,7 @@ export function createPlaybackShelf({
     // pull the shelf back out, so a hidden shelf hands focus to its handle instead.
     const focusShelf = (control: HTMLElement): void =>
         (shelfReceded ? shelfHandle : control).focus({ preventScroll: true });
-    const keyboardFocusOnShelf = (): boolean => keyboardInput && onShelf(document.activeElement);
+    const keyboardFocusOnShelf = (): boolean => keyboardInput && onShelf(doc.activeElement);
 
     function setShelfPeek(value: boolean, { moveFocus = true }: { moveFocus?: boolean } = {}): void {
         if (destroyed) return;
@@ -268,7 +269,7 @@ export function createPlaybackShelf({
         hud.classList.toggle('is-shelf-peeking', next);
         shelfHandle.setAttribute('aria-expanded', String(next));
         // A tucked control must not keep focus where it cannot be seen.
-        if (!next && moveFocus && shelfReceded && deck.contains(document.activeElement)) {
+        if (!next && moveFocus && shelfReceded && deck.contains(doc.activeElement)) {
             shelfHandle.focus({ preventScroll: true });
         }
     }
@@ -284,7 +285,7 @@ export function createPlaybackShelf({
     function setShelfReceded(value: boolean, { persist = true }: { persist?: boolean } = {}): void {
         if (destroyed) return;
         const wasReceded = shelfReceded;
-        const hadFocus = onShelf(document.activeElement);
+        const hadFocus = onShelf(doc.activeElement);
         shelfReceded = Boolean(value);
         if (persist) preferences.set(SHELF_SETTING_KEY, shelfReceded ? 'receded' : 'shown');
         setShelfPeek(false, { moveFocus: false });
@@ -376,7 +377,7 @@ export function createPlaybackShelf({
             setShelfPeek(true);
         }
     };
-    document.addEventListener('pointermove', onPointerMove, true);
+    doc.addEventListener('pointermove', onPointerMove, true);
 
     const onOutsidePointerDown = (event: PointerEvent): void => {
         if (destroyed || !isCurrentMount()) return;
@@ -385,7 +386,7 @@ export function createPlaybackShelf({
         if (hovers(event)) suppressPointerEnterUntilMove = false;
         if (shelfPeeking && !onShelf(event.target)) setShelfPeek(false);
     };
-    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+    doc.addEventListener('pointerdown', onOutsidePointerDown, true);
 
     // Scrolling down is the first thing people try to bring a tucked shelf up, and the page has
     // nothing to scroll. So the wheel (or a two-finger scroll) raises it and holds it there;
@@ -403,7 +404,7 @@ export function createPlaybackShelf({
             peekPinned = shelfPeeking;
         } else if (shelfPeeking && !pointerOnShelf) setShelfPeek(false, { moveFocus: false });
     };
-    window.addEventListener('wheel', onShelfWheel, { passive: true });
+    win.addEventListener('wheel', onShelfWheel, { passive: true });
 
     const unsubscribeFullView = uiState.on('fullView', applyFullView);
 
@@ -420,8 +421,8 @@ export function createPlaybackShelf({
             uiState.setFullView(false);
             return;
         }
-        const hadFocus = hud.contains(document.activeElement);
-        const restoreFocus = value && document.activeElement === restore;
+        const hadFocus = hud.contains(doc.activeElement);
+        const restoreFocus = value && doc.activeElement === restore;
         hudVisible = value;
         if (!value) setShelfPeek(false, { moveFocus: false });
         hud.classList.toggle('is-hidden', !value);
@@ -435,7 +436,7 @@ export function createPlaybackShelf({
         onRefreshLayout?.();
         if (!value && hadFocus) {
             if (isTvTabVisible()) restore.focus();
-            else (document.activeElement as HTMLElement | null)?.blur?.(); // Nothing visible to hold focus on the bare picture.
+            else (doc.activeElement as HTMLElement | null)?.blur?.(); // Nothing visible to hold focus on the bare picture.
         }
         if (restoreFocus) focusShelf(logButton);
     }
@@ -492,9 +493,9 @@ export function createPlaybackShelf({
             uiState.setFullView(false);
         }
         clearTimeout(peekTimer);
-        document.removeEventListener('pointermove', onPointerMove, true);
-        document.removeEventListener('pointerdown', onOutsidePointerDown, true);
-        window.removeEventListener('wheel', onShelfWheel);
+        doc.removeEventListener('pointermove', onPointerMove, true);
+        doc.removeEventListener('pointerdown', onOutsidePointerDown, true);
+        win.removeEventListener('wheel', onShelfWheel);
         for (const part of shelfZone) {
             part.removeEventListener('pointerenter', onShelfEnter);
             part.removeEventListener('pointerleave', onShelfLeave);
@@ -522,7 +523,7 @@ export function createPlaybackShelf({
         isShelfReceded: () => shelfReceded,
         isShelfPeeking: () => shelfPeeking,
         isPeekPinned: () => peekPinned,
-        isFocusOnShelf: () => onShelf(document.activeElement),
+        isFocusOnShelf: () => onShelf(doc.activeElement),
         markKeyboardInput: () => {
             if (destroyed) return;
             keyboardInput = true;

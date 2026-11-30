@@ -233,6 +233,18 @@ describe('writeFilesAtomically', () => {
         expect((thrown as Error).message).toMatch(/rollback incomplete/i);
         expect((thrown as Error).message).toMatch(/\.bak-.*-A\.BIN/);
         expect((thrown as Error).message).toMatch(/restore denied/i);
+        expect((thrown as Error).message).toMatch(/keeping .*\.extract\.lock.* for recovery/i);
+
+        const lockPath = path.join(outDir, '.extract.lock');
+        expect(fs.existsSync(lockPath)).toBe(true);
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('phase=swapping');
+
+        // A later run reclaims the retained journaled lock and finishes restoring the surviving backup.
+        writeFilesAtomically(outDir, { 'C.BIN': toBuf('gen2-C') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('orig-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('orig-B');
+        expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('gen2-C');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN', 'C.BIN']);
     });
 
     it('reclaims a stale lockfile from a dead PID while refusing live-PID and malformed locks', () => {
@@ -660,5 +672,43 @@ describe('writeFilesAtomically', () => {
         expect(fs.existsSync(path.join(outDir, 'NEW_B.BIN'))).toBe(false);
         expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('clean-C');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'C.BIN']);
+    });
+
+    it('cleans leftover .lock-phase temp files during dead-lock recovery in pre-swap and swapping phases', () => {
+        const sandbox = createTempSandbox('atomic-write-lock-phase-cleanup-');
+
+        // Pre-swap crash between writing .lock-phase-<token>-swapping and renaming over .extract.lock.
+        const preSwapDir = sandbox.path('preswap');
+        fs.mkdirSync(preSwapDir, { recursive: true });
+        const preSwapToken = '999999-5-1';
+        fs.writeFileSync(
+            path.join(preSwapDir, '.extract.lock'),
+            `pid=999999\ntoken=${preSwapToken}\ncreatedAt=2026-01-01T00:00:00.000Z\n`,
+        );
+        fs.writeFileSync(path.join(preSwapDir, `.lock-phase-${preSwapToken}-swapping`), 'partial-phase');
+        fs.writeFileSync(path.join(preSwapDir, `.tmp-${preSwapToken}-0-A.BIN`), 'stale-tmp');
+        fs.writeFileSync(path.join(preSwapDir, '.lock-phase-unrelated-swapping'), 'keep-unrelated');
+
+        writeFilesAtomically(preSwapDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(preSwapDir, 'A.BIN'), 'utf8')).toBe('fresh-A');
+        expect(fs.readdirSync(preSwapDir).sort()).toEqual(['.lock-phase-unrelated-swapping', 'A.BIN']);
+
+        // Mid-commit crash leaving .lock-phase-<token>-committed while .extract.lock still records swapping.
+        const swappingDir = sandbox.path('swapping');
+        fs.mkdirSync(swappingDir, { recursive: true });
+        const swappingToken = '999999-6-1';
+        fs.writeFileSync(
+            path.join(swappingDir, '.extract.lock'),
+            `pid=999999\ntoken=${swappingToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [{ name: 'A.BIN', existed: true }],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(swappingDir, `.bak-${swappingToken}-0-A.BIN`), 'orig-A');
+        fs.writeFileSync(path.join(swappingDir, `.lock-phase-${swappingToken}-committed`), 'partial-phase');
+
+        writeFilesAtomically(swappingDir, { 'B.BIN': toBuf('fresh-B') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(swappingDir, 'A.BIN'), 'utf8')).toBe('orig-A');
+        expect(fs.readFileSync(path.join(swappingDir, 'B.BIN'), 'utf8')).toBe('fresh-B');
+        expect(fs.readdirSync(swappingDir).sort()).toEqual(['A.BIN', 'B.BIN']);
     });
 });

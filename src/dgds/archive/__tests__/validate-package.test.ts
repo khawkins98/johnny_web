@@ -68,4 +68,21 @@ describe('validateExtractedPackageData', () => {
             ),
         ).toThrow(/Could not validate game data/);
     });
+
+    it('rejects a configured intro resource whose entry type is unsupported', () => {
+        const outputs = validOutputs();
+        const arcBytes = new Uint8Array(outputs['RESOURCE.001']!);
+        const oldName = new TextEncoder().encode('INTRO.SCR');
+        const newName = new TextEncoder().encode('INTRO.VIN');
+        const start = arcBytes.findIndex((_, idx) => oldName.every((b, offset) => arcBytes[idx + offset] === b));
+        expect(start).toBeGreaterThanOrEqual(0);
+        arcBytes.set(newName, start);
+
+        expect(() =>
+            validateExtractedPackageData(outputs, {
+                ...johnnyCastaway,
+                resources: { ...johnnyCastaway.resources, intro: 'INTRO.VIN' },
+            }),
+        ).toThrow(/Invalid game data: INTRO\.VIN has unsupported resource type VIN/);
+    });
 });
