@@ -67,7 +67,6 @@ const bootToLivePlayback = async (
         targetUrl: options.targetUrl,
         localStorage: options.localStorage,
     });
-    await browser.waitForFn("!document.querySelector('#jc-loading')");
     await browser.click('#start-play-btn');
     await browser.waitForSelector('#enhanced-hud');
     await browser.waitForFn("!document.querySelector('#start-overlay.visible')");
@@ -99,7 +98,6 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
         const browser = await trackSession('t3-01');
 
         await browser.seedSyntheticArchive(dgds, { serverUrl: server.url });
-        await browser.waitForFn("!document.querySelector('#jc-loading')");
         await browser.click('#start-settings-btn');
         await browser.waitForFn("document.querySelector('#settings-overlay')?.getAttribute('aria-hidden') === 'false'");
 
@@ -198,7 +196,6 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
         })`);
         expect(activeState).toEqual({ startVisible: false, fullView: true, saver: true });
 
-        await browser.waitMs(3200);
         await browser.waitForFn("document.body.classList.contains('jc-saver-idle')");
         expect(await browser.eval<string>(`getComputedStyle(document.body).cursor`)).toBe('none');
 

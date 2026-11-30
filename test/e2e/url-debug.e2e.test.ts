@@ -31,7 +31,6 @@ const bootToLivePlayback = async (
         targetUrl: options.targetUrl,
         localStorage: options.localStorage,
     });
-    await browser.waitForFn("!document.querySelector('#jc-loading')");
     await browser.click('#start-play-btn');
     await browser.waitForSelector('#enhanced-hud');
     await browser.waitForFn("!document.querySelector('#start-overlay.visible')");
@@ -62,7 +61,6 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
                 serverUrl: server.url,
                 targetUrl: `${server.url}/#stage=ACTIVITY.ADS:1&day=4&mode=preview`,
             });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
             // Start playback and read the deep-linked Day 4 state in a single in-page poll
             // so multiple CLI round-trips do not outlast the short single-gag preview.
@@ -263,7 +261,6 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
                 waitForSelector: null,
             });
             await browser.waitForFn("document.body.classList.contains('jc-saver')");
-            await browser.waitMs(3200);
 
             await browser.waitForFn("document.body.classList.contains('jc-saver-idle')");
             expect(await browser.eval<string>(`getComputedStyle(document.body).cursor`)).toBe('none');

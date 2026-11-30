@@ -636,8 +636,9 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             baseUrl: base,
             onOverlayChange: notifyOverlay,
             onResetStorageComplete,
+            signal,
             mountSession,
-            overlaySignal: signal ?? null,
+            overlayLifetime: 'host',
         });
         if (!loaded || !mountSession.isOwner()) return;
 
