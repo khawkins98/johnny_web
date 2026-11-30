@@ -211,4 +211,14 @@ describe('loadBMPResourceEntry', () => {
             expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid BMP frame 0 dimensions/);
         }
     });
+
+    it('rejects BMP frames whose total pixel count exceeds MAX_TOTAL_IMAGE_PIXELS before buffer allocation', () => {
+        const entry = makeBMPEntry();
+        const arr = new Uint8Array(entry.buffer);
+        u16(arr, 18, 2048);
+        u16(arr, 20, 2049);
+        const bad = { ...entry, data: new DataView(arr.buffer), buffer: arr.buffer };
+        expect(() => loadBMPResourceEntry(bad)).toThrow(RangeError);
+        expect(() => loadBMPResourceEntry(bad)).toThrow(/Image pixel count .* exceeds limit/);
+    });
 });

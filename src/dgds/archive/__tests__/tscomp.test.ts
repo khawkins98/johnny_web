@@ -398,6 +398,15 @@ describe('tscomp archive unpacker', () => {
             }),
         ).rejects.toBeInstanceOf(ArchiveOutputHashMismatchError);
 
+        await expect(
+            extractTscompArchive(ima, 'direct.ima', {
+                strictHash: false,
+                expectedOutputSha256: { 'MISSING.DAT': '0'.repeat(64) },
+                rawEntries: ['FILE.DAT'],
+                compressedEntries: [],
+            }),
+        ).rejects.toThrow(/Expected output file MISSING\.DAT was not produced/i);
+
         const outWarnings: Array<[string, string, string]> = [];
         const lenientOut = await extractTscompArchive(
             ima,

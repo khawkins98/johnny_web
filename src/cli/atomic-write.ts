@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
     closeSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     openSync,
@@ -29,6 +30,7 @@ export interface AtomicWriteFsOps {
     readonly readdirSync: (targetPath: string) => string[];
     readonly closeSync: (fd: number) => void;
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
+    readonly linkSync: (existingPath: string, newPath: string) => void;
     readonly writeFileSync: (targetPath: string, data: Uint8Array) => void;
     readonly renameSync: (oldPath: string, newPath: string) => void;
     readonly rmSync: (targetPath: string, options: { force: boolean }) => void;
@@ -56,6 +58,7 @@ const defaultFsOps: AtomicWriteFsOps = {
     readdirSync,
     closeSync,
     lstatSync,
+    linkSync,
     writeFileSync,
     renameSync,
     rmSync,
@@ -65,6 +68,9 @@ const defaultFsOps: AtomicWriteFsOps = {
 let nonceCounter = 0;
 const LOCK_FILENAME = '.extract.lock';
 const RECLAIM_LOCK_FILENAME = '.extract.lock.reclaim';
+const LOCK_INIT_PREFIX = '.lock-init-';
+const RECLAIM_INIT_PREFIX = '.reclaim-init-';
+const STALE_LOCK_PREFIX = '.stale-lock-';
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const sha256Hex = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
@@ -128,15 +134,14 @@ const isSafeLockToken = (token: string): boolean =>
     token.length > 0 && token !== '.' && token !== '..' && SAFE_LOCK_TOKEN_RE.test(token);
 
 const sanitizeTargetName = (name: string): string => {
-    const safeName = path.basename(name.replace(/\\/g, '/'));
-    if (!safeName || safeName === '.' || safeName === '..') {
+    if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\') || name.includes('\0')) {
         throw new Error(`Invalid destination filename: ${name}`);
     }
-    const lowerName = safeName.toLowerCase();
+    const lowerName = name.toLowerCase();
     if (lowerName === LOCK_FILENAME || lowerName === RECLAIM_LOCK_FILENAME) {
-        throw new Error(`Reserved destination filename: ${safeName}`);
+        throw new Error(`Reserved destination filename: ${name}`);
     }
-    return safeName;
+    return name;
 };
 
 const parseTransactionTargets = (rawTargets: string | undefined): readonly TransactionTarget[] | null => {
@@ -154,6 +159,9 @@ const parseTransactionTargets = (rawTargets: string | undefined): readonly Trans
                 candidate.sha256 !== undefined &&
                 (typeof candidate.sha256 !== 'string' || !SHA256_HEX_RE.test(candidate.sha256))
             ) {
+                return null;
+            }
+            if (!candidate.existed && candidate.sha256 === undefined) {
                 return null;
             }
             let safeName: string;
@@ -213,10 +221,15 @@ const parseLockMetadata = (content: string): LockMetadata | null => {
     return { kind: 'transaction', pid, token: rawToken, phase: rawPhase, targets };
 };
 
-const writeLockMetadata = (fd: number, token: string, ops: AtomicWriteFsOps): boolean => {
+const isUnsupportedLinkError = (error: unknown): boolean => {
+    const code = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
+    return code === 'EPERM' || code === 'ENOSYS' || code === 'EOPNOTSUPP';
+};
+
+const writeLockMetadataContent = (fd: number, payload: string, ops: AtomicWriteFsOps): boolean => {
     let written = false;
     try {
-        ops.writeSync(fd, `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`);
+        ops.writeSync(fd, payload);
         written = true;
     } catch {
         // Best-effort lockfile metadata for stale-lock diagnostics and recovery.
@@ -228,6 +241,54 @@ const writeLockMetadata = (fd: number, token: string, ops: AtomicWriteFsOps): bo
         }
     }
     return written;
+};
+
+const createExclusiveLockFile = (
+    targetDir: string,
+    targetPath: string,
+    initPrefix: string,
+    token: string,
+    ops: AtomicWriteFsOps,
+): boolean => {
+    const payload = `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`;
+    const initPath = path.join(targetDir, `${initPrefix}${token}-${nonceCounter++}`);
+    const initFd = ops.openSync(initPath, 'wx');
+    let written = false;
+    try {
+        ops.writeSync(initFd, payload);
+        written = true;
+    } finally {
+        try {
+            ops.closeSync(initFd);
+        } catch {
+            // Best-effort close of temp lock-init descriptor.
+        }
+        if (!written) {
+            try {
+                ops.rmSync(initPath, { force: true });
+            } catch {
+                // Best-effort cleanup of unwritten temp lock-init file.
+            }
+        }
+    }
+
+    try {
+        // Publish via exclusive hard link so the lock file is never observable as zero bytes.
+        ops.linkSync(initPath, targetPath);
+        return true;
+    } catch (error) {
+        if (isUnsupportedLinkError(error)) {
+            const fallbackFd = ops.openSync(targetPath, 'wx');
+            return writeLockMetadataContent(fallbackFd, payload, ops);
+        }
+        throw error;
+    } finally {
+        try {
+            ops.rmSync(initPath, { force: true });
+        } catch {
+            // Best-effort cleanup of temp lock-init file.
+        }
+    }
 };
 
 const updateLockPhase = (
@@ -470,7 +531,7 @@ const inspectAndClearStaleLock = (
     // interrupted recovery or failed preflight never loses transaction identity or backups.
     recoverAbandonedTransaction(targetDir, lockPath, metadata, ops);
 
-    const stalePath = path.join(targetDir, `.stale-lock-${process.pid}-${Date.now()}-${nonceCounter++}`);
+    const stalePath = path.join(targetDir, `${STALE_LOCK_PREFIX}${process.pid}-${Date.now()}-${nonceCounter++}`);
     try {
         ops.renameSync(lockPath, stalePath);
     } catch (error) {
@@ -484,6 +545,50 @@ const inspectAndClearStaleLock = (
     }
 };
 
+const parseLeadingPidFromArtifact = (filename: string, prefix: string): number | null => {
+    if (!filename.startsWith(prefix)) return null;
+    const rest = filename.slice(prefix.length);
+    const separatorIndex = rest.indexOf('-');
+    if (separatorIndex <= 0) return null;
+    const rawPid = rest.slice(0, separatorIndex);
+    if (!/^\d+$/.test(rawPid)) return null;
+    const pid = Number.parseInt(rawPid, 10);
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+};
+
+const cleanupDeadLockArtifacts = (targetDir: string, ops: AtomicWriteFsOps): void => {
+    const reclaimPath = path.join(targetDir, RECLAIM_LOCK_FILENAME);
+    try {
+        const reclaimStat = ops.lstatSync(reclaimPath);
+        if (reclaimStat.isFile()) {
+            const parsed = parseLockMetadata(ops.readFileSync(reclaimPath, 'utf8'));
+            if (parsed && !ops.isProcessAlive(parsed.pid)) {
+                ops.rmSync(reclaimPath, { force: true });
+            }
+        }
+    } catch {
+        // Best-effort sweep of stranded dead reclaim mutex.
+    }
+
+    try {
+        for (const entry of ops.readdirSync(targetDir)) {
+            const ownerPid =
+                parseLeadingPidFromArtifact(entry, STALE_LOCK_PREFIX) ??
+                parseLeadingPidFromArtifact(entry, LOCK_INIT_PREFIX) ??
+                parseLeadingPidFromArtifact(entry, RECLAIM_INIT_PREFIX);
+            if (ownerPid !== null && !ops.isProcessAlive(ownerPid)) {
+                try {
+                    ops.rmSync(path.join(targetDir, entry), { force: true });
+                } catch {
+                    // Best-effort cleanup of stranded dead lock artifacts.
+                }
+            }
+        }
+    } catch {
+        // Best-effort directory scan after lock acquisition.
+    }
+};
+
 const reclaimAndAcquireLock = (
     targetDir: string,
     lockPath: string,
@@ -492,32 +597,28 @@ const reclaimAndAcquireLock = (
     originalError: unknown,
 ): boolean => {
     const reclaimPath = path.join(targetDir, RECLAIM_LOCK_FILENAME);
-    let reclaimFd: number;
     try {
-        reclaimFd = ops.openSync(reclaimPath, 'wx');
+        createExclusiveLockFile(targetDir, reclaimPath, RECLAIM_INIT_PREFIX, token, ops);
     } catch (error) {
         if (isAlreadyExistsError(error)) {
             throw reclaimMutexContentionError(targetDir, reclaimPath, lockPath, originalError);
         }
         throw error;
     }
-    writeLockMetadata(reclaimFd, token, ops);
 
     try {
         inspectAndClearStaleLock(targetDir, lockPath, ops, originalError);
 
-        let lockFd: number;
         try {
-            lockFd = ops.openSync(lockPath, 'wx');
+            // Publish complete PID/token/timestamp before releasing `.extract.lock.reclaim`
+            // so the next contender always sees complete owner metadata under the mutex.
+            return createExclusiveLockFile(targetDir, lockPath, LOCK_INIT_PREFIX, token, ops);
         } catch (error) {
             if (isAlreadyExistsError(error)) {
                 throw lockContentionError(targetDir, lockPath, error);
             }
             throw error;
         }
-        // Write PID/token/timestamp and close fd before releasing `.extract.lock.reclaim`
-        // so the next contender always sees complete owner metadata under the mutex.
-        return writeLockMetadata(lockFd, token, ops);
     } finally {
         try {
             ops.rmSync(reclaimPath, { force: true });
@@ -529,21 +630,17 @@ const reclaimAndAcquireLock = (
 
 const acquireDirectoryLock = (targetDir: string, lockPath: string, ops: AtomicWriteFsOps): AcquiredLock => {
     const token = `${process.pid}-${Date.now()}-${nonceCounter++}`;
+    let metadataWritten: boolean;
     try {
-        const lockFd = ops.openSync(lockPath, 'wx');
-        return {
-            token,
-            metadataWritten: writeLockMetadata(lockFd, token, ops),
-        };
+        metadataWritten = createExclusiveLockFile(targetDir, lockPath, LOCK_INIT_PREFIX, token, ops);
     } catch (error) {
         if (!isAlreadyExistsError(error)) {
             throw error;
         }
-        return {
-            token,
-            metadataWritten: reclaimAndAcquireLock(targetDir, lockPath, token, ops, error),
-        };
+        metadataWritten = reclaimAndAcquireLock(targetDir, lockPath, token, ops, error);
     }
+    cleanupDeadLockArtifacts(targetDir, ops);
+    return { token, metadataWritten };
 };
 
 const releaseDirectoryLock = (
@@ -572,19 +669,23 @@ const releaseDirectoryLock = (
 /**
  * Write a complete set of extracted files into `targetDir` under an exclusive
  * directory lock (`.extract.lock`), serializing stale-lock recovery through
- * `.extract.lock.reclaim`. Preflights all destinations, stages payloads into
- * temp files, records `backing-up`/`swapping`/`committed` transaction phases and
- * payload SHA-256 digests in `.extract.lock`, backs up replaced targets, and
- * rolls back on any in-process error.
+ * `.extract.lock.reclaim`. Lockfiles are materialized in temp files and published
+ * atomically via `linkSync` so `.extract.lock` and `.extract.lock.reclaim` are
+ * never observable empty, and any stranded dead-PID lock artifacts are swept after
+ * acquisition. Preflights all destinations (rejecting path separators), stages
+ * payloads into temp files, records `backing-up`/`swapping`/`committed` transaction
+ * phases and payload SHA-256 digests in `.extract.lock`, backs up replaced targets,
+ * and rolls back on any in-process error.
  *
  * Crash & fail-closed guarantees:
  * - Hard process termination (`SIGKILL` / process crash) cannot run the
  *   in-process rollback handler and leaves `.extract.lock` with `phase` + `targets` +
  *   exact token; when a later run reclaims the dead lock under `.extract.lock.reclaim`,
  *   `backing-up` restores any `.bak-*` files without unlinking destinations,
- *   `swapping` only unlinks a `!target.existed` destination when no backup or unconsumed
- *   `.tmp-*` file exists and its file digest matches the transaction's SHA-256 (durably
- *   persisting `existed: true` before consuming backups/temps and after unlinking), and
+ *   `swapping` only unlinks a `!target.existed` destination when its required target
+ *   `sha256` digest is present, no backup or unconsumed `.tmp-*` file exists, and
+ *   its file digest matches the transaction's SHA-256 (durably persisting
+ *   `existed: true` before consuming backups/temps and after unlinking), and
  *   `committed` cleans leftover backup/temp artifacts before removing `.extract.lock`.
  * - Payloads, journal files, and the containing directory are written and renamed
  *   without `fsync`; recovery targets process termination on an intact filesystem
@@ -693,7 +794,6 @@ export const writeFilesAtomically = (
             }
 
             updateLockPhase(targetDir, lockPath, lock.token, 'committed', swapTargets, ops);
-            currentPhase = 'committed';
         } catch (error) {
             const rollbackErrors: string[] = [];
             for (let i = staged.length - 1; i >= 0; i -= 1) {

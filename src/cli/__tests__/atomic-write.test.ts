@@ -299,7 +299,7 @@ describe('writeFilesAtomically', () => {
 
         const contender2Promise = runAtomicWriteWorker(
             `
-            import { openSync } from 'node:fs';
+            import { linkSync } from 'node:fs';
             import path from 'node:path';
             import { parentPort, workerData } from 'node:worker_threads';
             const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
@@ -312,8 +312,8 @@ describe('writeFilesAtomically', () => {
                     { 'A.BIN': enc('gen2-A'), 'B.BIN': enc('gen2-B') },
                     {
                         isProcessAlive: (pid) => pid === process.pid,
-                        openSync: (targetPath, flags) => {
-                            if (!paused && path.basename(String(targetPath)) === '.extract.lock.reclaim') {
+                        linkSync: (existingPath, newPath) => {
+                            if (!paused && path.basename(String(newPath)) === '.extract.lock.reclaim') {
                                 paused = true;
                                 Atomics.store(sync, 0, 1);
                                 Atomics.notify(sync, 0);
@@ -322,7 +322,7 @@ describe('writeFilesAtomically', () => {
                                     throw new Error('Contender 2 timed out waiting for Contender 1');
                                 }
                             }
-                            return openSync(targetPath, flags);
+                            return linkSync(existingPath, newPath);
                         },
                     },
                 );
@@ -654,6 +654,7 @@ describe('writeFilesAtomically', () => {
         fs.mkdirSync(outDir, { recursive: true });
 
         const deadToken = '999999-4-1';
+        const newBSha = createHash('sha256').update('new-B').digest('hex');
         fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'orig-A');
         fs.writeFileSync(path.join(outDir, `.tmp-${deadToken}-0-A.BIN`), 'new-A');
         fs.writeFileSync(path.join(outDir, 'NEW_B.BIN'), 'new-B');
@@ -662,7 +663,7 @@ describe('writeFilesAtomically', () => {
             `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
                 [
                     { name: 'A.BIN', existed: true },
-                    { name: 'NEW_B.BIN', existed: false },
+                    { name: 'NEW_B.BIN', existed: false, sha256: newBSha },
                 ],
             )}\n`,
         );
@@ -717,6 +718,10 @@ describe('writeFilesAtomically', () => {
         const sandbox = createTempSandbox('atomic-write-invalid-journal-');
         const token = '999999-7-1';
         const cases: ReadonlyArray<{ label: string; content: string }> = [
+            {
+                label: 'existed=false target missing sha256 digest',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"B.BIN","existed":false}]\n`,
+            },
             {
                 label: 'invalid sha256 digest in target',
                 content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN","existed":false,"sha256":"not-hex"}]\n`,
@@ -824,10 +829,11 @@ describe('writeFilesAtomically', () => {
         fs.mkdirSync(outDir, { recursive: true });
 
         const deadToken = '999999-9-1';
+        const partialSha = createHash('sha256').update('partial-A').digest('hex');
         fs.writeFileSync(
             path.join(outDir, '.extract.lock'),
             `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
-                [{ name: 'A.BIN', existed: false }],
+                [{ name: 'A.BIN', existed: false, sha256: partialSha }],
             )}\n`,
         );
         fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'prior-A');
@@ -847,10 +853,11 @@ describe('writeFilesAtomically', () => {
 
         const deadToken = '999999-10-1';
         const lockPath = path.join(outDir, '.extract.lock');
+        const partialSha = createHash('sha256').update('partial-A').digest('hex');
         fs.writeFileSync(
             lockPath,
             `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
-                [{ name: 'A.BIN', existed: false }],
+                [{ name: 'A.BIN', existed: false, sha256: partialSha }],
             )}\n`,
         );
         fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'prior-A');
@@ -1116,5 +1123,93 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('manual B');
         expect(fs.readFileSync(path.join(outDir, 'C.BIN'), 'utf8')).toBe('fresh-C');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN', 'C.BIN']);
+    });
+
+    it('never leaves an empty .extract.lock if killed before linkSync and sweeps dead .lock-init files', async () => {
+        const sandbox = createTempSandbox('atomic-write-link-lock-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const atomicWriteUrl = new URL('../atomic-write.ts', import.meta.url).href;
+        await new Promise<void>((resolve, reject) => {
+            let terminated = false;
+            const worker = new Worker(
+                `
+                import { linkSync } from 'node:fs';
+                import path from 'node:path';
+                import { parentPort, workerData } from 'node:worker_threads';
+                const { writeFilesAtomically } = await import(workerData.atomicWriteUrl);
+                const sync = new Int32Array(new SharedArrayBuffer(4));
+                const enc = (s) => { const b = new TextEncoder().encode(s); return b.buffer; };
+                writeFilesAtomically(workerData.outDir, { 'A.BIN': enc('blocked') }, {
+                    linkSync: (existingPath, newPath) => {
+                        if (path.basename(String(newPath)) === '.extract.lock') {
+                            parentPort.postMessage({ kind: 'before_link' });
+                            Atomics.wait(sync, 0, 0, 10000);
+                        }
+                        linkSync(existingPath, newPath);
+                    },
+                });
+                `,
+                { eval: true, workerData: { atomicWriteUrl, outDir } },
+            );
+            worker.on('message', (msg: { kind?: string }) => {
+                if (msg?.kind === 'before_link') {
+                    terminated = true;
+                    void worker.terminate().then(() => resolve(), reject);
+                }
+            });
+            worker.on('error', reject);
+            worker.on('exit', (code) => {
+                if (!terminated && code !== 0) reject(new Error(`Worker exited unexpectedly with code ${code}`));
+            });
+        });
+
+        expect(fs.existsSync(path.join(outDir, '.extract.lock'))).toBe(false);
+        expect(fs.readdirSync(outDir).some((name) => name.startsWith('.lock-init-'))).toBe(true);
+
+        writeFilesAtomically(outDir, { 'B.BIN': toBuf('fresh-B') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('fresh-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['B.BIN']);
+    });
+
+    it('sweeps dead reclaim/stale/init artifacts on fast-path acquisition while keeping live reclaim mutex', () => {
+        const sandbox = createTempSandbox('atomic-write-fastpath-sweep-');
+        const deadDir = sandbox.path('dead');
+        fs.mkdirSync(deadDir, { recursive: true });
+        fs.writeFileSync(
+            path.join(deadDir, '.extract.lock.reclaim'),
+            'pid=999999\ntoken=dead-reclaim\ncreatedAt=2026-01-01T00:00:00.000Z\n',
+        );
+        fs.writeFileSync(path.join(deadDir, '.stale-lock-999999-1-0'), 'pid=999999\n');
+        fs.writeFileSync(path.join(deadDir, '.lock-init-999999-1-0'), 'pid=999999\n');
+
+        writeFilesAtomically(deadDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: (pid) => pid === process.pid });
+        expect(fs.readFileSync(path.join(deadDir, 'A.BIN'), 'utf8')).toBe('fresh-A');
+        expect(fs.readdirSync(deadDir).sort()).toEqual(['A.BIN']);
+
+        const liveDir = sandbox.path('live');
+        fs.mkdirSync(liveDir, { recursive: true });
+        fs.writeFileSync(
+            path.join(liveDir, '.extract.lock.reclaim'),
+            `pid=${process.pid}\ntoken=live-reclaim\ncreatedAt=2026-01-01T00:00:00.000Z\n`,
+        );
+
+        writeFilesAtomically(liveDir, { 'A.BIN': toBuf('fresh-A') }, { isProcessAlive: (pid) => pid === process.pid });
+        expect(fs.readFileSync(path.join(liveDir, 'A.BIN'), 'utf8')).toBe('fresh-A');
+        expect(fs.readdirSync(liveDir).sort()).toEqual(['.extract.lock.reclaim', 'A.BIN']);
+    });
+
+    it('rejects destination filenames containing path separators without touching disk', () => {
+        const sandbox = createTempSandbox('atomic-write-separators-');
+        const outDir = sandbox.path('out');
+
+        expect(() => writeFilesAtomically(outDir, { 'sub/dir/A.BIN': toBuf('x') })).toThrow(
+            /Invalid destination filename/i,
+        );
+        expect(() => writeFilesAtomically(outDir, { '..\\A.BIN': toBuf('x') })).toThrow(
+            /Invalid destination filename/i,
+        );
+        expect(fs.readdirSync(outDir)).toEqual([]);
     });
 });

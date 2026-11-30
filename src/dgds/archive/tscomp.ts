@@ -560,7 +560,9 @@ export const extractTscompArchive = async (
         onProgress?.('Verifying extracted files...');
         for (const [name, expectedHash] of Object.entries(spec.expectedOutputSha256)) {
             const output = outputs[name];
-            if (!output) continue;
+            if (!output) {
+                throw new Error(`Expected output file ${name} was not produced for hash verification.`);
+            }
             const actualHash = await sha256Hex(output);
             if (actualHash !== expectedHash) {
                 if (spec.strictHash) {

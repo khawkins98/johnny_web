@@ -2,6 +2,8 @@ import { DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
 import type { PaletteColor } from '../palette.ts';
 import type { SpriteImage } from './bmp.ts';
 
+export const MAX_TOTAL_IMAGE_PIXELS = 4 * 1024 * 1024;
+
 export const resolvePixelDecompressionLimit = (
     compressionType: number,
     blockSize: number,
@@ -9,6 +11,11 @@ export const resolvePixelDecompressionLimit = (
     totalPixels: number,
     resourceName: string,
 ): number => {
+    if (totalPixels > MAX_TOTAL_IMAGE_PIXELS) {
+        throw new RangeError(
+            `Image pixel count ${totalPixels} exceeds limit of ${MAX_TOTAL_IMAGE_PIXELS} pixels in ${resourceName}`,
+        );
+    }
     const requiredBytes = Math.ceil(totalPixels / 2);
     if (
         requiredBytes > DEFAULT_MAX_DECOMPRESSED_BYTES ||
@@ -32,6 +39,11 @@ export const unpack4BitImages = (
     for (let i = 0; i < images.length; i += 1) {
         const image = images[i]!;
         totalPixels += image.width * image.height;
+    }
+    if (totalPixels > MAX_TOTAL_IMAGE_PIXELS) {
+        throw new RangeError(
+            `Image pixel count ${totalPixels} exceeds limit of ${MAX_TOTAL_IMAGE_PIXELS} pixels${resourceName ? ` in ${resourceName}` : ''}`,
+        );
     }
     const requiredBytes = Math.ceil(totalPixels / 2);
     if (data.length < requiredBytes) {

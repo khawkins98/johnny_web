@@ -267,21 +267,21 @@ export const showDataError = ({
         const inst = mountTargets.dataErrorInstruction ?? null;
         if (!inst) return;
         const hadPicker = Boolean(filePicker && filePicker !== inst && inst.contains(filePicker));
-        const doc = inst.ownerDocument ?? document;
-        const rendered = nodes.map((part) => (typeof part === 'string' ? doc.createTextNode(part) : part));
+        const instDoc = inst.ownerDocument ?? doc;
+        const rendered = nodes.map((part) => (typeof part === 'string' ? instDoc.createTextNode(part) : part));
         if (hadPicker && filePicker) rendered.push(filePicker);
         inst.replaceChildren(...rendered);
         inst.style.color = color ?? '';
     };
 
     const setInstructionStatus = (heading: string, body: string, tag: 'strong' | 'small' = 'strong') => {
-        const doc = mountTargets.dataErrorInstruction?.ownerDocument ?? document;
-        const label = doc.createElement(tag);
+        const instDoc = mountTargets.dataErrorInstruction?.ownerDocument ?? doc;
+        const label = instDoc.createElement(tag);
         label.textContent = heading;
         if (tag === 'strong') {
-            setInstructionNodes([label, doc.createElement('br'), body]);
+            setInstructionNodes([label, instDoc.createElement('br'), body]);
         } else {
-            setInstructionNodes([body, doc.createElement('br'), label]);
+            setInstructionNodes([body, instDoc.createElement('br'), label]);
         }
     };
 

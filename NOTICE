@@ -84,3 +84,7 @@ The Guest adapter and combined Guest demo are GPL-2.0-or-later; original MIT
 components retain their compatible MIT terms. See the Guest README for scope,
 source/build instructions and validation limits. Optional image LUTs are not
 redistributed pending provenance. The production game does not import Guest.
+
+## PKWARE DCL Decompressor
+
+[`src/dgds/compression/pkware.ts`](src/dgds/compression/pkware.ts) adapts PKWARE Data Compression Library (`implode`) binary and ASCII mode decompression from MIT-licensed [`node-pkware`](https://github.com/arx-tools/node-pkware) (v6.0.0, Copyright (c) 2024 Lajos Mészáros) and [StormLib](https://github.com/ladislav-zezula/StormLib) `pklib` (Copyright (c) 1999–2024 Ladislav Zezula), with strict output byte-budget enforcement for browser and CLI extraction. The MIT copyright and permission notices are preserved in the file header; `node-pkware` remains a development dependency solely for cross-checking tests.
