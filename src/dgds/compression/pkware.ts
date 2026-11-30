@@ -1,11 +1,12 @@
-/**
+/*!
  * Bounded PKWARE Data Compression Library (DCL / "implode") decompressor.
  *
  * Pure TypeScript adaptation with strict output byte-budget enforcement, based on:
  * - node-pkware v6.0.0 (https://github.com/arx-tools/node-pkware), MIT License,
  *   Copyright (c) 2024 Lajos Mészáros
- * - StormLib pklib (https://github.com/ladislav-zezula/StormLib), MIT License,
- *   Copyright (c) 1999-2024 Ladislav Zezula
+ * - StormLib pklib (https://github.com/ladislav-zezula/StormLib, src/pklib/explode.c),
+ *   MIT License, Copyright (c) 1999-2013 Ladislav Zezula (src/pklib/explode.c
+ *   Copyright (c) 2003 Ladislav Zezula)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal

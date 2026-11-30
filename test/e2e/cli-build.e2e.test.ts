@@ -384,6 +384,12 @@ describe('F2: Production build (vite build) & static output', () => {
             expect(fs.existsSync(indexPath)).toBe(true);
             expect(fs.existsSync(path.join(distDir, 'manifest.json'))).toBe(true);
             expect(fs.existsSync(path.join(distDir, 'favicon.ico'))).toBe(true);
+            const noticePath = path.join(distDir, 'NOTICE');
+            expect(fs.existsSync(noticePath)).toBe(true);
+            const notice = fs.readFileSync(noticePath, 'utf8');
+            expect(notice).toContain('Lajos Mészáros');
+            expect(notice).toContain('Ladislav Zezula');
+            expect(notice).toContain('Permission is hereby granted');
 
             const html = fs.readFileSync(indexPath, 'utf8');
             const scriptMatches = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1]!);

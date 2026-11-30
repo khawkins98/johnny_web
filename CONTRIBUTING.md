@@ -26,7 +26,7 @@ For UI/artwork changes, start with [Maintaining the illustrated Island UI](docs/
 
 Browser imports stay in IndexedDB. Tests and command-line tools instead read files from `public/data/`.
 
-Use the unmodified Windows 3.1 floppy image ZIP linked in the [README setup](README.md#run-locally). The [CLI extractor](src/extract.ts) checks both the ZIP SHA-256 fingerprint and the SHA-256 hashes of the extracted `RESOURCE.MAP`, `RESOURCE.001`, and `SCRANTIC.SCR` files before writing; it rejects other versions, unverified floppy images, and repackaged ZIPs unless `--force` is passed. You can also pass an extracted `.ima` or `.img` floppy image directly to either browser import or `pnpm run extract -- --force`. Set `JOHNNY_DATA_DIR` to write into an alternate directory.
+Use the unmodified Windows 3.1 floppy image ZIP linked in the [README setup](README.md#run-locally). The [CLI extractor](src/extract.ts) checks both the ZIP SHA-256 fingerprint and the SHA-256 hashes of the extracted `RESOURCE.MAP`, `RESOURCE.001`, and `SCRANTIC.SCR` files before writing; it rejects other versions, unverified floppy images, and repackaged ZIPs unless `--force` is passed. With `--force`, hash mismatches become warnings while structural package and resource validation still runs. You can also pass an extracted `.ima` or `.img` floppy image directly to either browser import or `pnpm run extract`; a raw floppy image with canonical extracted file hashes succeeds without `--force`, and unverified releases require `--force`. Set `JOHNNY_DATA_DIR` to write into an alternate directory.
 
 From the repository root, run:
 
@@ -43,7 +43,7 @@ ls public/data/RESOURCE.MAP public/data/RESOURCE.001 public/data/SCRANTIC.SCR
 | Extraction failure | Next step |
 | --- | --- |
 | `File not found` | Check the ZIP or image path; keep the quotes if it contains spaces. |
-| `Unsupported or corrupted ZIP file` / `Unverified or corrupted extracted file` | Compare the reported expected and actual hashes. Download the original ZIP linked above again, or re-run with `pnpm run extract -- --force "<path-to-zip-or-ima>"` to try extracting an alternate release or raw floppy image anyway. |
+| `Unsupported or corrupted ZIP file` / `Unverified or corrupted extracted file` | Compare the reported expected and actual hashes. Download the original ZIP linked above again, or re-run with `pnpm run extract -- --force "<path-to-zip-or-ima>"` to downgrade hash mismatches to warnings while still validating all required game resources. |
 
 Keep these proprietary files out of Git. The output directories `public/data/`, `dumps/`, and `traces/` are ignored, as is `scratchpad/`, where captures of the original and other game-derived files go. Save lasting reverse-engineering findings in tests or documentation; never commit game data, captures, extracted assets, or decompiled code.
 

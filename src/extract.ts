@@ -136,7 +136,9 @@ try {
         console.error(`✗  Unverified or corrupted extracted file (${error.entryName}).`);
         console.error(`   Expected SHA-256: ${error.expected}`);
         console.error(`   Actual SHA-256:   ${error.actual}`);
-        console.error('   Tip: verify the source floppy image, or re-run with --force to write the files anyway.');
+        console.error(
+            '   Tip: verify the source floppy image, or re-run with --force to proceed despite the hash mismatch (structural validation still runs).',
+        );
         process.exit(1);
     }
     console.error(`✗  ${error instanceof Error ? error.message : String(error)}`);

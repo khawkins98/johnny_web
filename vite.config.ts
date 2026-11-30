@@ -267,11 +267,13 @@ const collectDistributablePublicAssets = async (dir: string, prefix = ''): Promi
 };
 
 const emitDistributablePublicPlugin = (): Plugin => {
-    let publicSourceDir = path.resolve(process.cwd(), 'public');
+    let projectRoot = process.cwd();
+    let publicSourceDir = path.resolve(projectRoot, 'public');
     return {
         name: 'emit-distributable-public',
         apply: 'build',
         configResolved(config) {
+            projectRoot = config.root;
             publicSourceDir = path.resolve(config.root, 'public');
         },
         async generateBundle() {
@@ -283,6 +285,17 @@ const emitDistributablePublicPlugin = (): Plugin => {
                     fileName: asset.fileName,
                     source: await readFile(asset.fullPath),
                 });
+            }
+            const noticePath = path.join(projectRoot, 'NOTICE');
+            try {
+                const noticeSource = await readFile(noticePath);
+                this.emitFile({
+                    type: 'asset',
+                    fileName: 'NOTICE',
+                    source: noticeSource,
+                });
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
             }
         },
     };
