@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zipSync } from 'fflate';
 import { implode } from 'node-pkware/simple';
+import { buildSyntheticAds } from '../../../test/e2e/fixtures/synthetic-dgds.ts';
 import { sha256Hex, toArrayBuffer } from '../../dgds/archive/tscomp.ts';
 import { defineGamePackage } from '../game-package.ts';
 import type * as IdbModule from '../idb.ts';
@@ -504,21 +505,6 @@ describe('bottle archive extractor', () => {
             view.setUint32(29, 1, true);
             return out;
         };
-        const buildMinimalAds = (): Uint8Array => {
-            const out = new Uint8Array(56);
-            const view = new DataView(out.buffer);
-            writeAscii(out, 0, 'VER\0');
-            view.setUint32(4, 5, true);
-            writeAscii(out, 8, '4.09\0');
-            writeAscii(out, 13, 'ADS\0');
-            writeAscii(out, 21, 'RES\0');
-            writeAscii(out, 31, 'SCR\0');
-            view.setUint32(35, 7, true);
-            view.setUint32(40, 2, true);
-            view.setUint16(44, 0xffff, true);
-            writeAscii(out, 46, 'TAG\0');
-            return out;
-        };
 
         // 1. Missing declared audio.archive due to partial custom archiveSpec
         {
@@ -582,7 +568,7 @@ describe('bottle archive extractor', () => {
         {
             const { mapBytes, archiveBytes } = buildDgdsPairFromEntries('GAME.PAK', [
                 { name: 'INTRO.SCR', payload: buildValidScr() },
-                { name: 'ACTIVITY.ADS', payload: buildMinimalAds() },
+                { name: 'ACTIVITY.ADS', payload: buildSyntheticAds([1]) },
             ]);
             const ima = buildSyntheticFat12Image([
                 { name8: 'WORLD', ext3: 'MAP', clusters: [2], data: mapBytes },

@@ -105,7 +105,12 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         };
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'SCENE.ADS', data: { resources: [], scenes: [] } }],
+                entries: [
+                    {
+                        name: 'SCENE.ADS',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Scene' }, script: [] }] },
+                    },
+                ],
                 loadEntry: () => introResource,
             }),
         });
@@ -1025,32 +1030,49 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         return { dragover, drop };
     };
 
-    it('tears down data-error window listeners when a direct loadBrowserPresentationResources session aborts', async () => {
-        vi.mocked(loadFiles).mockResolvedValueOnce([]);
-        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    it.each(['mount', 'host'] as const)(
+        'keeps direct-load data-error listeners for the %s overlay lifetime',
+        async (overlayLifetime) => {
+            vi.mocked(loadFiles).mockResolvedValueOnce([]);
+            vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
 
-        const targets = createDataErrorTargets();
-        const session = acquireMountSession();
-        const loaded = await loadBrowserPresentationResources({
-            game: testGame,
-            mountTargets: targets,
-            resetStorage: false,
-            baseUrl: '/',
-            mountSession: session,
-        });
-        expect(loaded).toBeNull();
-        expect(targets.dataErrorOverlay.classList.contains('visible')).toBe(true);
+            const targets = createDataErrorTargets();
+            const hostController = new AbortController();
+            const session = acquireMountSession(hostController.signal);
+            try {
+                const loaded = await loadBrowserPresentationResources({
+                    game: testGame,
+                    mountTargets: targets,
+                    resetStorage: false,
+                    baseUrl: '/',
+                    mountSession: session,
+                    signal: hostController.signal,
+                    overlayLifetime,
+                });
+                expect(loaded).toBeNull();
+                expect(targets.dataErrorOverlay.classList.contains('visible')).toBe(true);
+                const activeDragover = new Event('dragover', { cancelable: true });
+                window.dispatchEvent(activeDragover);
+                expect(activeDragover.defaultPrevented).toBe(true);
 
-        session.controller.abort(new DOMException('Unmounted', 'AbortError'));
-        session.release();
+                session.controller.abort(new DOMException('Mount ended', 'AbortError'));
+                expect(hostController.signal.aborted).toBe(false);
+                const afterMountAbort = new Event('dragover', { cancelable: true });
+                window.dispatchEvent(afterMountAbort);
+                expect(afterMountAbort.defaultPrevented).toBe(overlayLifetime === 'host');
+                expect(targets.dataErrorCard.classList.contains('dragover')).toBe(overlayLifetime === 'host');
 
-        const { dragover, drop } = dispatchUnsupportedDrop();
-        await Promise.resolve();
-        expect(dragover.defaultPrevented).toBe(false);
-        expect(drop.defaultPrevented).toBe(false);
-        expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
-        expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
-    });
+                hostController.abort(new DOMException('Host unmounted', 'AbortError'));
+                const { dragover, drop } = dispatchUnsupportedDrop();
+                expect(dragover.defaultPrevented).toBe(false);
+                expect(drop.defaultPrevented).toBe(false);
+                expect(targets.dataErrorCard.classList.contains('dragover')).toBe(false);
+                expect(targets.dataErrorInstruction.textContent).toBe('Drop game data here.');
+            } finally {
+                session.release();
+            }
+        },
+    );
 
     it('keeps data-error drop listeners alive while active and removes them when the host aborts', async () => {
         vi.mocked(loadFiles).mockResolvedValueOnce([]);

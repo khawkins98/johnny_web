@@ -3,6 +3,16 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { extractArchiveToIndexedDB } from './extractor.ts';
 import type { BottleMountTargets, BottleOverlayKind, GamePackageDefinition } from './game-package.ts';
 
+export type DataErrorMountTargets = Pick<
+    BottleMountTargets,
+    | 'dataErrorOverlay'
+    | 'dataErrorCard'
+    | 'dataErrorDetail'
+    | 'dataErrorInstruction'
+    | 'uploadInstruction'
+    | 'filePicker'
+>;
+
 let activeDataError: { readonly win: Window; readonly teardown: () => void } | null = null;
 
 interface DefaultInstructionPickerAnchor {
@@ -113,7 +123,7 @@ export const clearActiveDataErrorListeners = (): void => {
     activeDataError?.teardown();
 };
 
-export const dismissDataError = (mountTargets?: BottleMountTargets | null, win?: Window): void => {
+export const dismissDataError = (mountTargets?: DataErrorMountTargets | null, win?: Window): void => {
     const resolvedWin =
         win ??
         mountTargets?.dataErrorCard?.ownerDocument?.defaultView ??
@@ -159,7 +169,7 @@ export const showDataError = ({
     isActive,
 }: {
     game: GamePackageDefinition;
-    mountTargets: BottleMountTargets;
+    mountTargets: DataErrorMountTargets;
     missing: string[];
     detail?: string;
     onOverlayChange?: (overlay: BottleOverlayKind) => void;
@@ -171,6 +181,7 @@ export const showDataError = ({
     if (isCancelledOrSuperseded()) return () => {};
     onOverlayChange?.('data-error');
     if (isCancelledOrSuperseded()) return () => {};
+    clearActiveDataErrorListeners();
     const overlay = mountTargets.dataErrorOverlay ?? null;
     if (!overlay) return () => {};
 
@@ -183,8 +194,6 @@ export const showDataError = ({
     const card = mountTargets.dataErrorCard ?? null;
     const doc = card?.ownerDocument ?? overlay.ownerDocument ?? document;
     const win = doc.defaultView ?? (typeof window !== 'undefined' ? window : undefined);
-    clearActiveDataErrorListeners();
-
     if (mountTargets.dataErrorInstruction) {
         const picker = mountTargets.filePicker ?? null;
         captureDefaultInstruction(mountTargets.dataErrorInstruction, picker);
