@@ -83,6 +83,11 @@ import { createUrlSyncService } from '../state/url-sync.ts';
 import { runLoadingScreen } from '../ui/loading-screen.ts';
 import { POINTER_IDLE_MS } from '../ui/saver-mode.ts';
 
+const activityEntry = {
+    name: 'ACTIVITY.ADS',
+    data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Activity' }, script: [] }] },
+};
+
 const mountJohnnyDom = () => {
     document.body.innerHTML = `
         <div id="jc-loading" role="status"><div class="jc-loading-bar"></div></div>
@@ -200,7 +205,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -244,7 +249,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -307,7 +312,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -367,7 +372,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -428,7 +433,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -531,7 +536,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -634,7 +639,7 @@ describe('Johnny Castaway composition root', () => {
             getResource: () => ({
                 entries: [
                     { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                    activityEntry,
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),

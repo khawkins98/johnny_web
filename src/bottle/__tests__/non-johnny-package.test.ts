@@ -405,7 +405,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' }, script: [] }] },
+                    },
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -460,7 +463,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' }, script: [] }] },
+                    },
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -556,7 +562,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' }, script: [] }] },
+                    },
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -631,7 +640,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' }, script: [] }] },
+                    },
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
@@ -778,7 +790,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' }, script: [] }] },
+                    },
                 ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
