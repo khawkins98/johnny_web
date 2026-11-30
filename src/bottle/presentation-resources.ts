@@ -1,4 +1,5 @@
 import type { SpriteImageLike } from '../dgds/hosts/canvas-graphics.ts';
+import { spritePixelReader } from '../dgds/resources/pixel-unpack.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { loadResources } from '../dgds/resource.ts';
 import { createEntryResourceProvider, type ResourceProvider } from '../dgds/resource-provider.ts';
@@ -144,13 +145,14 @@ export function requireBrowserPresentationPackage(
 
 /** Black padding is not title artwork; include a two-pixel safety margin. */
 export function titleArtworkBounds(image: SpriteImageLike) {
+    const readPixel = spritePixelReader(image);
     let left = image.width,
         top = image.height,
         right = -1,
         bottom = -1;
     for (let y = 0; y < image.height; y++) {
         for (let x = 0; x < image.width; x++) {
-            const p = image.pixels[y * image.width + x];
+            const p = readPixel(y * image.width + x);
             if (p?.a && (p.r || p.g || p.b)) {
                 left = Math.min(left, x);
                 top = Math.min(top, y);

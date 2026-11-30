@@ -339,7 +339,7 @@ export const decompressTscomp = (
     const compressed = bytes.subarray(dataStart);
     let data: ArrayBuffer;
     try {
-        data = explodePkware(compressed, maxOutputBytes);
+        data = explodePkware(compressed, maxOutputBytes).buffer;
     } catch (err) {
         if (err instanceof RangeError) {
             throw new RangeError(`Decompression failed for ${originalName || 'archive entry'}: ${err.message}`, {

@@ -1,3 +1,4 @@
+import { spritePixelReader } from '../pixel-unpack.ts';
 import { describe, it, expect } from 'vitest';
 import { loadBMPResourceEntry } from '../bmp.ts';
 import { loadSCRResourceEntry } from '../scr.ts';
@@ -69,20 +70,20 @@ function makeBMP(): ResourceEntry {
 describe('palette index 0: opaque on screens, transparent on sprites', () => {
     it('an SCR draws index-0 pixels opaque in palette colour 0', () => {
         const [image] = loadSCRResourceEntry(makeSCR()).images;
-        expect(image!.buffer).toEqual([0, 5, 0, 15]);
-        for (const p of [image!.pixels[0], image!.pixels[2]]) {
+        expect(image!.buffer).toEqual(Uint8Array.of(0, 5, 0, 15));
+        for (const p of [spritePixelReader(image!)(0), spritePixelReader(image!)(2)]) {
             expect(p).toMatchObject({ index: 0, a: 255, r: PALETTE[0]!.r, g: PALETTE[0]!.g, b: PALETTE[0]!.b });
         }
-        expect(image!.pixels[0]).toMatchObject({ r: 168, g: 0, b: 168 });
-        expect(image!.pixels.every((p) => p.a === 255)).toBe(true);
+        expect(spritePixelReader(image!)(0)).toMatchObject({ r: 168, g: 0, b: 168 });
+        expect(image!.pixels.some((p) => p.a !== 255)).toBe(false);
     });
 
     it('a BMP sprite keeps index 0 transparent', () => {
         const [image] = loadBMPResourceEntry(makeBMP()).images;
-        expect(image!.buffer).toEqual([0, 5, 0, 15]);
-        expect(image!.pixels[0]!.a).toBe(0);
-        expect(image!.pixels[2]!.a).toBe(0);
-        expect(image!.pixels[1]!.a).toBe(255);
-        expect(image!.pixels[3]!.a).toBe(255);
+        expect(image!.buffer).toEqual(Uint8Array.of(0, 5, 0, 15));
+        expect(spritePixelReader(image!)(0)!.a).toBe(0);
+        expect(spritePixelReader(image!)(2)!.a).toBe(0);
+        expect(spritePixelReader(image!)(1)!.a).toBe(255);
+        expect(spritePixelReader(image!)(3)!.a).toBe(255);
     });
 });

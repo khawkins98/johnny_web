@@ -1,10 +1,5 @@
-import type { PaletteColor } from '../palette.ts';
-
-export interface SpriteImageLike {
-    width: number;
-    height: number;
-    pixels: readonly PaletteColor[];
-}
+import { spritePixelReader, type SpriteImageLike } from '../resources/pixel-unpack.ts';
+export type { SpriteImageLike } from '../resources/pixel-unpack.ts';
 
 const spriteCanvasCache = new WeakMap<object, HTMLCanvasElement | null>();
 
@@ -16,8 +11,10 @@ export const cacheSpriteCanvas = (image: object, canvas: HTMLCanvasElement | nul
 
 const putImagePixels = (image: SpriteImageLike, ctx: CanvasRenderingContext2D): void => {
     const img = ctx.createImageData(image.width, image.height);
-    for (let p = 0; p < image.pixels.length; p += 1) {
-        const px = image.pixels[p];
+    const readPixel = spritePixelReader(image);
+    const count = 'palette' in image ? image.buffer.length : image.pixels.length;
+    for (let p = 0; p < count; p += 1) {
+        const px = readPixel(p);
         if (!px) continue;
         img.data[p * 4] = px.r;
         img.data[p * 4 + 1] = px.g;

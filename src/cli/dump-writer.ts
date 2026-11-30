@@ -5,6 +5,7 @@ import os from 'node:os';
 import { extractRiffSampleSlice } from '../dgds/audio-samples.ts';
 import { loadResourceEntry } from '../dgds/resource.ts';
 import type { ResourceEntry, ResourceIndex } from '../dgds/resource.ts';
+import { spritePixelReader } from '../dgds/resources/pixel-unpack.ts';
 import { TTMCommandByOpcode, ADSCommandByOpcode } from '../dgds/data/scripting.ts';
 
 const sanitizeEntryName = (name: string): string | null => {
@@ -88,9 +89,16 @@ export const dumpImages = (filepath: string, resindex: ResourceIndex): void => {
             for (let i = 0; i < loaded.numImages; i += 1) {
                 const img = loaded.images[i];
                 if (!img) continue;
+                const readPixel = spritePixelReader(img);
+                const dump = {
+                    width: img.width,
+                    height: img.height,
+                    pixels: Array.from(img.buffer, (_, index) => readPixel(index)),
+                    buffer: Array.from(img.buffer),
+                };
                 fs.writeFileSync(
                     path.join(dumppath, `${safeName}_img_${i}.json`),
-                    JSON.stringify(img, null, 2),
+                    JSON.stringify(dump, null, 2),
                     'utf-8',
                 );
                 if (img.buffer) {

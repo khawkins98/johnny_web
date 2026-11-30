@@ -5,9 +5,6 @@
  * The INF block lists per-image widths then heights. The BIN block contains the compressed pixel
  * data for all images concatenated.
  *
- * PERF: Each pixel is stored as a plain JS object `{index, a, r, g, b}` for parity with
- * existing consumers and goldens.
- *
  * NOTE: 4-bit pixel unpacking lives in `pixel-unpack.ts`: even pixelIndex reads the high
  * nibble (`>> 4`); odd reads the low nibble (`& 0x0f`).
  */
@@ -19,10 +16,12 @@ import type { ResourceEntry } from '../resource.ts';
 import { resolvePixelDecompressionLimit, unpack4BitImages } from './pixel-unpack.ts';
 
 export interface SpriteImage {
-    width: number;
-    height: number;
-    pixels: PaletteColor[];
-    buffer: number[];
+    readonly width: number;
+    readonly height: number;
+    readonly buffer: Uint8Array;
+    readonly palette: readonly PaletteColor[];
+    /** Legacy color-array view. Rasterizers use buffer and palette directly. */
+    readonly pixels: readonly PaletteColor[];
 }
 
 export interface LoadedBmpResource {
@@ -53,18 +52,18 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
     offset += 10;
 
     // get width value for all images
-    const images: SpriteImage[] = [];
+    const dimensions: { width: number; height: number }[] = [];
     for (let i = 0; i < numImages; i += 1) {
         const w = entry.data.getUint16(offset, true);
         offset += 2;
-        images.push({ width: w, height: 0, pixels: [], buffer: [] });
+        dimensions.push({ width: w, height: 0 });
     }
     // get height value for all images
     let totalPixels = 0;
     for (let i = 0; i < numImages; i += 1) {
         const h = entry.data.getUint16(offset, true);
         offset += 2;
-        const image = images[i]!;
+        const image = dimensions[i]!;
         if (image.width <= 0 || h <= 0) {
             throw new RangeError(`Invalid BMP frame ${i} dimensions ${image.width}x${h} in ${entry.name}`);
         }
@@ -91,7 +90,7 @@ export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource =>
         entry.name,
     );
     const data = decompress(compressionType, entry.data, offset, blockSize, maxOutputBytes);
-    unpack4BitImages(data, images, INDEXED_PALETTE_COLORS, entry.name);
+    const images = unpack4BitImages(data, dimensions, INDEXED_PALETTE_COLORS, entry.name);
 
     return {
         name: entry.name,

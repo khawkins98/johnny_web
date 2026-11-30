@@ -4,9 +4,6 @@
  * SCR files contain a single full-screen indexed-color image, packed identically to BMP:
  * 4-bit nibbles, 2 pixels per byte, decompressed before unpacking.
  *
- * PERF: Each pixel is stored as a plain JS object `{index, a, r, g, b}` for parity with
- * existing consumers and goldens.
- *
  * NOTE: The DIM block reports the image dimensions. The top-level SCR header's `totalSize` and `flags`
  * fields appear to be unused / unreliable ("weird values" per BMP comment in sibling file).
  *
@@ -76,18 +73,11 @@ export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource =>
     const data = decompress(compressionType, entry.data, offset, blockSize, maxOutputBytes);
 
     const numImages = 1;
-    const image: SpriteImage = {
-        width,
-        height,
-        buffer: [],
-        pixels: [],
-    };
-    const images: SpriteImage[] = [image];
     // A screen is copied opaque. PALETTE[0].a = 0 is the sprite colour key
     // (BMPs blit with a mask that drops index 0); the original copies a whole
     // screen as is, so index 0 here is the colour (168,0,168). The day
     // OCEAN0x.SCR cloud reflections are drawn in it.
-    unpack4BitImages(data, images, OPAQUE_INDEXED_PALETTE_COLORS, entry.name);
+    const images = unpack4BitImages(data, [{ width, height }], OPAQUE_INDEXED_PALETTE_COLORS, entry.name);
 
     return {
         name: entry.name,

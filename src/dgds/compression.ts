@@ -14,16 +14,16 @@ export const decompress = (
     offset: number,
     length: number,
     maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES,
-): number[] => {
+): Uint8Array<ArrayBuffer> => {
     assertDecompressedLimit(0, maxOutputBytes, 'Compression');
     switch (type) {
         case COMPRESSION_NONE: {
             if (offset < 0 || length <= 0 || offset >= data.byteLength) {
-                return [];
+                return new Uint8Array(0);
             }
             const available = Math.min(length, data.byteLength - offset);
             assertDecompressedLimit(available, maxOutputBytes, 'Uncompressed');
-            return Array.from(new Uint8Array(data.buffer, data.byteOffset + offset, available));
+            return new Uint8Array(data.buffer, data.byteOffset + offset, available).slice();
         }
         case COMPRESSION_RLE:
             return decompressRLE(data, offset, length, maxOutputBytes);

@@ -12,25 +12,29 @@
  */
 import { assertDecompressedLimit, assertValidDecompressionLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './limits.ts';
 
-interface CodeEntry {
-    prefix: number;
-    append: number;
-}
-
 export const decompressLZW = (
     data: DataView,
     offset: number,
     length: number,
     maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES,
-): number[] => {
+): Uint8Array<ArrayBuffer> => {
     assertValidDecompressionLimit(maxOutputBytes, 'LZW');
-    const pdata: number[] = [];
     if (offset < 0 || length <= 0 || offset >= data.byteLength) {
-        return pdata;
+        return new Uint8Array(0);
     }
     const endOffset = Math.min(data.byteLength, offset + length);
-    const decodeStack: number[] = [];
-    const codeTable: CodeEntry[] = [];
+    const decodeStack = new Uint8Array(4096);
+    const prefixes = new Uint16Array(4096);
+    const suffixes = new Uint8Array(4096);
+    let output = new Uint8Array(Math.min(maxOutputBytes, 2 * (endOffset - offset)));
+    let outLen = 0;
+    const ensureCapacity = (required: number) => {
+        assertDecompressedLimit(required, maxOutputBytes, 'LZW');
+        if (required <= output.length) return;
+        const next = new Uint8Array(Math.min(maxOutputBytes, Math.max(required, output.length * 2)));
+        next.set(output);
+        output = next;
+    };
     let numBits = 9;
     let freeEntry = 257;
     let nextBit = 0,
@@ -68,11 +72,11 @@ export const decompressLZW = (
     if (oldCode === 256) {
         oldCode = -1;
     } else if (oldCode > 256) {
-        return pdata;
+        return new Uint8Array(0);
     } else {
-        assertDecompressedLimit(pdata.length + 1, maxOutputBytes, 'LZW');
+        ensureCapacity(1);
         lastByte = oldCode;
-        pdata.push(oldCode);
+        output[outLen++] = oldCode;
     }
 
     while (offset < endOffset && (endOffset - offset) * 8 + (8 - nextBit) >= numBits) {
@@ -84,7 +88,6 @@ export const decompressLZW = (
             readBits(numSkip);
             numBits = 9;
             freeEntry = 257;
-            codeTable.length = 0;
             oldCode = -1;
             lastByte = 0;
             bitPos = 0;
@@ -99,16 +102,13 @@ export const decompressLZW = (
                 code = oldCode;
             }
             while (code >= 256) {
-                if (code > 4095 || stackIndex >= 4096) {
+                // freeEntry bounds the current dictionary, including after a clear.
+                if (code === 256 || code >= freeEntry || stackIndex >= 4096) {
                     break;
                 }
-                const entry = codeTable[code];
-                if (!entry) {
-                    break;
-                }
-                decodeStack[stackIndex] = entry.append;
+                decodeStack[stackIndex] = suffixes[code]!;
                 stackIndex++;
-                code = entry.prefix;
+                code = prefixes[code]!;
             }
             if (code >= 256 || code < 0 || stackIndex >= 4096) {
                 stackIndex = 0;
@@ -117,16 +117,14 @@ export const decompressLZW = (
             decodeStack[stackIndex] = code;
             stackIndex++;
             lastByte = code;
-            assertDecompressedLimit(pdata.length + stackIndex, maxOutputBytes, 'LZW');
+            ensureCapacity(outLen + stackIndex);
             while (stackIndex > 0) {
                 stackIndex--;
-                pdata.push(decodeStack[stackIndex]!);
+                output[outLen++] = decodeStack[stackIndex]!;
             }
             if (oldCode >= 0 && freeEntry < 4096) {
-                codeTable[freeEntry] = {
-                    prefix: oldCode,
-                    append: lastByte,
-                };
+                prefixes[freeEntry] = oldCode;
+                suffixes[freeEntry] = lastByte;
                 freeEntry++;
                 if (freeEntry >= 1 << numBits && numBits < 12) {
                     numBits++;
@@ -136,5 +134,5 @@ export const decompressLZW = (
             oldCode = newCode;
         }
     }
-    return pdata;
+    return outLen === output.length ? output : output.slice(0, outLen);
 };

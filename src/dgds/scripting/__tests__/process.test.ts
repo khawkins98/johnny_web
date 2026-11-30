@@ -527,7 +527,7 @@ describe('runScript — TTM script completion', () => {
                     width: 10,
                     height: 8,
                     numImages: 1,
-                    images: [{ width: 10, height: 8, pixels: [], buffer: [] }],
+                    images: [{ width: 10, height: 8, pixels: [], buffer: new Uint8Array(0), palette: [] }],
                 },
             ],
             frameOperations: [],

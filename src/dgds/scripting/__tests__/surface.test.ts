@@ -5,7 +5,7 @@ import { createRecordingSurface, createSoftwareSurface } from '../surface.ts';
 import type { DgdsSurface } from '../surface.ts';
 import { presentSurfaceFrameOperation } from '../surface-frame-presenter.ts';
 import type { FrameOperation } from '../frame-operation.ts';
-import type { SpriteImage } from '../../resources/bmp.ts';
+import { unpack4BitImages } from '../../resources/pixel-unpack.ts';
 
 const opcode = (value: number) => TTMDispatch.find((entry) => entry.opcode === value)!.callback;
 const withPresenter = (state: Record<string, unknown>) =>
@@ -20,21 +20,20 @@ const pixel = (surface: DgdsSurface, x: number, y: number) =>
 
 describe('software DGDS surface', () => {
     it('rasterizes clipped sprites and horizontal flips deterministically', () => {
-        const image = {
-            width: 3,
-            height: 1,
-            pixels: [
+        const [image] = unpack4BitImages(
+            Uint8Array.of(0x01, 0x20),
+            [{ width: 3, height: 1 }],
+            [
                 { r: 255, g: 0, b: 0, a: 255 },
                 { r: 0, g: 255, b: 0, a: 255 },
                 { r: 0, g: 0, b: 255, a: 255 },
             ],
-            buffer: [],
-        } as SpriteImage;
+        );
         const normal = createSoftwareSurface({ width: 5, height: 2 });
         const flipped = createSoftwareSurface({ width: 5, height: 2 });
 
-        normal.drawSprite(image, 1, 0, { clip: { x: 2, y: 0, width: 2, height: 1 } });
-        flipped.drawSprite(image, 1, 0, { flipX: true });
+        normal.drawSprite(image!, 1, 0, { clip: { x: 2, y: 0, width: 2, height: 1 } });
+        flipped.drawSprite(image!, 1, 0, { flipX: true });
 
         expect(pixel(normal, 1, 0)).toEqual([0, 0, 0, 0]);
         expect(pixel(normal, 2, 0)).toEqual([0, 255, 0, 255]);
@@ -54,6 +53,21 @@ describe('software DGDS surface', () => {
         expect(pixel(destination, 0, 0)).toEqual([255, 0, 0, 255]);
         expect(pixel(destination, 1, 0)).toEqual([0, 0, 0, 0]);
         expect(pixel(destination, 2, 0)).toEqual([0, 0, 255, 255]);
+    });
+
+    it('clears the portions of an overwritten region outside the source', () => {
+        const destination = createSoftwareSurface({ width: 4, height: 3 });
+        const source = createSoftwareSurface({ width: 3, height: 2 });
+        destination.fillRect(0, 0, 4, 3, 'white');
+        source.fillRect(0, 1, 3, 1, 'black');
+
+        destination.replaceRegionFrom(source, { x: 1, y: 1, width: 3, height: 2 });
+
+        expect(pixel(destination, 0, 1)).toEqual([255, 255, 255, 255]);
+        expect(pixel(destination, 1, 1)).toEqual([0, 0, 0, 255]);
+        expect(pixel(destination, 2, 1)).toEqual([0, 0, 0, 255]);
+        expect(pixel(destination, 3, 1)).toEqual([0, 0, 0, 0]);
+        expect(pixel(destination, 1, 2)).toEqual([0, 0, 0, 0]);
     });
 
     it('composes transparent layers without erasing lower pixels', () => {

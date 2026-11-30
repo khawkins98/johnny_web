@@ -54,7 +54,7 @@ describe('explodePkware', () => {
             for (const dictSize of ['small', 'medium', 'large'] as const) {
                 for (const payload of [emptyPayload, textPayload, mixedPayload]) {
                     const compressed = new Uint8Array(implode(toBufferSlice(payload), mode, dictSize));
-                    const decompressed = new Uint8Array(explodePkware(compressed));
+                    const decompressed = explodePkware(compressed);
                     expect(decompressed).toEqual(payload);
                 }
             }
@@ -63,7 +63,7 @@ describe('explodePkware', () => {
 
     it('rejects compressed zip-bomb streams at the configured byte budget before allocating full output', () => {
         const smallStream = encodeRepeatingZeroPkware(10);
-        expect(new Uint8Array(explodePkware(smallStream))).toEqual(new Uint8Array(1 + 10 * 518));
+        expect(explodePkware(smallStream)).toEqual(new Uint8Array(1 + 10 * 518));
 
         // 33,000 × 518 bytes ≈ 17.09 MiB uncompressed from ~99 KiB compressed.
         const bombStream = encodeRepeatingZeroPkware(33_000);
