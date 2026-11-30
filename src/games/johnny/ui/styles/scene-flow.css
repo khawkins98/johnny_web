@@ -1,0 +1,474 @@
+#scene-flow-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(0, 6, 12, 0.48);
+    backdrop-filter: blur(1px);
+    justify-content: center;
+    align-items: center;
+}
+
+#scene-flow-modal {
+    background: var(--island-paper);
+    border: 3px solid #53736a;
+    border-radius: 2px;
+    box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.52),
+        0 3px 8px rgba(0, 0, 0, 0.32),
+        inset 2px 2px 0 #f0dfbc;
+    width: calc(100vw - 24px);
+    max-width: none;
+    max-height: calc(100vh - 24px);
+    box-sizing: border-box;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px 14px 14px;
+    font-family: 'Trebuchet MS', Arial, sans-serif;
+    color: var(--island-ink);
+    position: relative;
+}
+
+#scene-flow-title {
+    font-size: 34px;
+    margin: 0 0 2px 0;
+    text-align: center;
+    text-shadow: 1px 1px 0px rgba(255, 255, 255, 0.5);
+    text-wrap: balance;
+}
+
+#scene-flow-subtitle {
+    text-align: center;
+    font-family: 'Trebuchet MS', Arial, sans-serif;
+    font-size: 13px;
+    margin: 0 0 7px 0;
+    padding-bottom: 3px;
+}
+
+.scene-flow-inspector h3 {
+    margin: 10px 0 0;
+    font:
+        26px/1 'Caveat',
+        cursive;
+}
+.scene-flow-inspector p {
+    margin: 5px 0;
+    line-height: 1.45;
+}
+.scene-flow-inspector .scene-flow-inspector-kicker {
+    color: #53736a;
+    text-transform: uppercase;
+    font-size: 12px;
+}
+.scene-flow-preview-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    margin: 8px 0 4px;
+    overflow: hidden;
+    background: #071998;
+    border: 2px solid #53736a;
+    box-sizing: border-box;
+}
+/* Shown smaller than 640x480: smooth downscaling averages the game's dithering instead of breaking it into moire. */
+.scene-flow-preview-stage canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+.scene-flow-preview-caption {
+    display: block;
+    color: #53736a;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.scene-flow-play-button {
+    width: 100%;
+    min-height: 42px;
+    margin-top: 8px;
+    padding: 5px 8px;
+    border: 2px solid var(--island-green);
+    background: #f2cc91;
+    color: var(--island-ink);
+    font:
+        700 14px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    cursor: pointer;
+}
+.scene-flow-play-button:hover {
+    background: #f6e2ae;
+}
+.scene-flow-play-button:active {
+    scale: 0.96;
+}
+.scene-flow-preview-note {
+    display: block;
+    color: #53736a;
+    font-size: 12px;
+    line-height: 1.4;
+}
+.scene-flow-story-shell {
+    padding: 16px;
+    border-radius: 9px 5px;
+    background: var(--island-mint);
+    box-shadow: inset 0 0 0 2px #a9c9b7;
+    color: var(--island-ink);
+    font:
+        14px/1.45 'Trebuchet MS',
+        Arial,
+        sans-serif;
+}
+.scene-flow-possibility-note {
+    margin: 0 0 10px;
+    color: var(--island-ink);
+    font-size: 13px;
+}
+.scene-flow-matrix-detail {
+    margin-top: 9px;
+    border-top: 1px dashed #8bb9a8;
+    padding-top: 9px;
+}
+.scene-flow-matrix-detail-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    color: #53736a;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+}
+.scene-flow-matrix-detail-heading strong {
+    color: var(--island-green);
+    font-weight: normal;
+    font-size: 20px;
+}
+@media (max-width: 730px) {
+    #scene-flow-modal {
+        padding: 14px 12px;
+    }
+    .scene-flow-story-shell {
+        padding: 14px 12px;
+    }
+}
+
+.scene-flow-close {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    background: rgba(244, 228, 200, 0.72);
+    color: var(--island-ink);
+    border: 2px solid #53736a;
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    font-family: 'Trebuchet MS', Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    box-shadow:
+        0 3px 7px rgba(0, 0, 0, 0.22),
+        inset 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.scene-flow-close:hover {
+    background: #fff4dc;
+}
+
+.scene-flow-empty {
+    font-family: 'Trebuchet MS', Arial, sans-serif;
+    font-size: 18px;
+    text-align: center;
+    padding: 18px 6px;
+}
+
+.scene-flow-outline {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    counter-reset: step;
+}
+.scene-flow-step {
+    border-radius: 6px 4px;
+    display: grid;
+    grid-template-columns: minmax(150px, 260px) 1fr;
+    gap: 4px 14px;
+    align-items: baseline;
+    padding: 8px 12px 8px 40px;
+    position: relative;
+    background: var(--island-paper);
+    border: 2px solid #53736a;
+    counter-increment: step;
+}
+.scene-flow-step::before {
+    content: counter(step);
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    font:
+        700 14px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    color: #53736a;
+}
+.scene-flow-guard {
+    font:
+        13px/1.45 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    color: #53736a;
+}
+.scene-flow-guard strong {
+    font-weight: normal;
+    color: var(--island-ink);
+}
+.scene-flow-targets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font:
+        14px/1.4 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    color: var(--island-ink);
+}
+.scene-flow-target strong,
+.scene-flow-pick strong {
+    font-weight: normal;
+}
+.scene-flow-target::before {
+    content: '→ ';
+    color: #53736a;
+}
+.scene-flow-target.is-stop {
+    color: #9a3412;
+}
+.scene-flow-target.is-stop::before {
+    content: '■ ';
+}
+.scene-flow-pick-lead {
+    flex-basis: 100%;
+    color: #53736a;
+    font-size: 18px;
+}
+.scene-flow-pick::before {
+    content: '◆ ';
+    color: #c2410c;
+}
+@media (max-width: 640px) {
+    .scene-flow-step {
+        grid-template-columns: 1fr;
+    }
+}
+
+.scene-flow-links {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 2px dashed rgba(139, 90, 43, 0.72);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.scene-flow-link {
+    font-size: 14px;
+    color: var(--island-green);
+    text-decoration: underline;
+    text-decoration-style: wavy;
+}
+
+#scene-flow-about {
+    display: none;
+}
+#scene-flow-modal.is-map-home #scene-flow-about {
+    display: block;
+    position: absolute;
+    top: 10px;
+    right: 62px;
+    z-index: 6;
+}
+#scene-flow-about summary {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    box-sizing: border-box;
+    list-style: none;
+    cursor: pointer;
+    border: 2px solid var(--island-green);
+    border-radius: 50%;
+    background: #f2e2b8;
+    color: var(--island-ink);
+    font:
+        700 20px/1 Georgia,
+        serif;
+    box-shadow: 0 2px 4px #5a431f55;
+}
+#scene-flow-about summary::-webkit-details-marker {
+    display: none;
+}
+#scene-flow-about summary:focus-visible {
+    outline: 3px solid var(--island-orange);
+    outline-offset: 2px;
+}
+.scene-flow-about-body {
+    position: absolute;
+    top: 48px;
+    right: -50px;
+    width: min(360px, calc(100vw - 48px));
+    box-sizing: border-box;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    border: 2px solid var(--island-green);
+    border-radius: 9px 5px;
+    background: var(--island-paper);
+    color: var(--island-ink);
+    box-shadow: 4px 6px #234e5244;
+    font:
+        14px/1.45 'Trebuchet MS',
+        Arial,
+        sans-serif;
+}
+.scene-flow-about-body p {
+    margin: 0;
+}
+.scene-flow-about-body p:last-of-type {
+    padding-bottom: 8px;
+    border-bottom: 2px dashed #a9c9b7;
+}
+
+.scene-flow-link:hover {
+    color: var(--island-ink);
+}
+
+#scene-flow-cog {
+    left: 66px;
+    background: var(--island-paper);
+    color: var(--island-ink);
+    font-size: 20px;
+}
+
+#scene-flow-cog:hover {
+    background: var(--island-paper);
+}
+.scene-flow-gag {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 12px;
+    align-items: start;
+    margin-top: 8px;
+}
+.scene-flow-gag-aside {
+    border-radius: 7px 4px;
+    position: sticky;
+    top: 0;
+    padding: 10px 12px;
+    color: var(--island-ink);
+    background: var(--island-paper);
+    box-shadow: inset 0 0 0 2px #53736a;
+    font:
+        14px/1.45 'Trebuchet MS',
+        Arial,
+        sans-serif;
+}
+.scene-flow-targets button {
+    min-height: 40px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline dotted #53736a;
+    text-underline-offset: 3px;
+}
+.scene-flow-targets button:hover {
+    background: #f6e2ae;
+    border-color: #53736a;
+}
+.scene-flow-targets button:focus-visible {
+    outline: 3px solid var(--island-orange);
+    outline-offset: 1px;
+}
+.scene-flow-targets button.is-route {
+    background: #f6e2ae;
+}
+.scene-flow-targets button[aria-pressed='true'] {
+    background: #f2cc91;
+    border-color: var(--island-green);
+    text-decoration: none;
+}
+.scene-flow-step.is-route {
+    border-color: #8bb9a8;
+}
+.scene-flow-step.is-selected {
+    border-color: var(--island-green);
+    box-shadow: 0 0 0 2px var(--island-orange);
+}
+@media (max-width: 760px) {
+    .scene-flow-gag {
+        grid-template-columns: 1fr;
+    }
+    .scene-flow-gag-aside {
+        border-radius: 7px 4px;
+        position: static;
+    }
+}
+/* Paper actions retain a consistent ink outline and a distinct keyboard ring. */
+#scene-flow-modal button:focus-visible {
+    outline: 3px solid var(--island-orange);
+    outline-offset: 2px;
+}
+.scene-flow-play-button {
+    border-radius: 7px 4px;
+}
+.scene-flow-matrix-detail-heading {
+    flex-wrap: wrap;
+}
+.scene-flow-matrix-detail-heading strong {
+    font:
+        700 16px/1.4 Georgia,
+        serif;
+    color: var(--island-green);
+}
+#scene-flow-modal .scene-flow-inspector-kicker {
+    letter-spacing: 0.07em;
+}
+@media (prefers-reduced-motion: reduce) {
+    #scene-flow-modal button {
+        transition: none;
+    }
+}
+
+#timeline-clock-notice {
+    position: fixed;
+    bottom: 16px;
+    left: 16px;
+    z-index: 1001;
+    max-width: min(560px, calc(100vw - 32px));
+    padding: 10px;
+    background: #102d8f;
+    color: #fffbdc;
+    border: 2px solid #ffe02d;
+    font:
+        20px/1.2 'VT323',
+        monospace;
+}
+#timeline-clock-notice[hidden] {
+    display: none;
+}
+#timeline-clock-notice [role='status'],
+#timeline-clock-notice [role='status'] > * {
+    display: block;
+}

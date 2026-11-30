@@ -1,0 +1,195 @@
+.story-steps {
+    margin: 4px 0 12px;
+    color: var(--island-ink);
+    font:
+        14px/1.45 'Trebuchet MS',
+        Arial,
+        sans-serif;
+}
+.story-steps-play {
+    border-radius: 7px 4px;
+    min-height: 42px;
+    padding: 4px 14px;
+    border: 2px solid var(--island-green);
+    background: #f2cc91;
+    color: var(--island-ink);
+    font:
+        700 14px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    cursor: pointer;
+}
+.story-steps-play:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.story-steps-grid {
+    display: grid;
+    gap: 22px 14px;
+    padding-top: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+}
+.story-steps-card {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    text-align: left;
+}
+.story-steps-card canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 320 / 480; /* CARD_WIDTH / CARD_HEIGHT in story-card-faces.ts */
+    box-shadow: 3px 4px #234e5233;
+    transition: transform 0.12s ease;
+}
+.story-steps-card:hover canvas {
+    transform: translateY(-4px);
+}
+.story-steps-card:focus-visible {
+    outline: 3px solid var(--island-orange);
+    outline-offset: 3px;
+}
+.story-steps-card .story-steps-badge {
+    position: absolute;
+    top: -16px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 2px 6px;
+    background: #f2cc91;
+    color: var(--island-ink);
+    border: 2px solid var(--island-green);
+    font-size: 12px;
+}
+.story-steps-hero {
+    display: grid;
+    grid-template-columns: 150px 1fr;
+    gap: 18px;
+    align-items: start;
+}
+.story-steps-hero .story-steps-card {
+    cursor: default;
+}
+.story-steps-hero ul {
+    list-style: none;
+    margin: 6px 0 12px;
+    padding: 0;
+    color: var(--island-ink);
+}
+.story-steps-hero li {
+    margin: 3px 0;
+}
+@media (max-width: 640px) {
+    .story-steps-hero {
+        grid-template-columns: 100px minmax(0, 1fr);
+    }
+    .story-steps-grid {
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    }
+}
+.story-steps-hero-name {
+    margin: 0;
+    font:
+        700 28px/1.15 Georgia,
+        serif;
+    color: var(--island-green);
+    overflow-wrap: anywhere;
+}
+.story-steps-play:hover:not(:disabled) {
+    background: #f6e2ae;
+}
+.story-steps-card canvas {
+    border-radius: 7px 4px;
+}
+.story-steps-hero > div {
+    min-width: 0;
+}
+@media (max-width: 640px) {
+    .story-steps-hero-name {
+        font-size: 22px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .story-steps-card canvas {
+        transition: none;
+    }
+    .story-steps-card:hover canvas {
+        transform: none;
+    }
+}
+
+.story-steps-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    min-height: 40px;
+    color: var(--island-green);
+    cursor: pointer;
+    font:
+        700 14px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    text-decoration: underline;
+}
+.story-steps-link:focus-visible,
+.story-steps-chip:focus-visible {
+    outline: 3px solid var(--island-orange);
+    outline-offset: 2px;
+}
+.story-steps-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 10px;
+}
+.story-steps-chip {
+    min-height: 40px;
+    padding: 4px 14px;
+    border: 2px solid var(--island-green);
+    border-radius: 999px;
+    background: var(--island-paper);
+    color: var(--island-ink);
+    font:
+        700 13px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+    cursor: pointer;
+}
+.story-steps-chip[aria-pressed='true'] {
+    background: #2f6f5e;
+    color: var(--island-paper);
+}
+.story-steps-chip:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    text-decoration: line-through;
+}
+.story-steps-card.is-dim {
+    opacity: 0.3;
+}
+.story-steps-question {
+    margin: 12px 0 6px;
+    font:
+        700 14px/1.35 'Trebuchet MS',
+        Arial,
+        sans-serif;
+}
+.story-steps-hint {
+    margin: 0 0 10px;
+    color: #53736a;
+}
+.story-steps-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+}
+.story-steps-backrow {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 14px;
+    margin: 0 0 8px;
+}

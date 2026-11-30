@@ -1,0 +1,4 @@
+#root.jc-crt-active > #mainCanvas,
+#root.jc-crt-active > #canvas {
+    visibility: hidden !important;
+}

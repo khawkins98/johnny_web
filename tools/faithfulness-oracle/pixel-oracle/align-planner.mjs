@@ -6,7 +6,7 @@
 // same first batch for the same phase and day, and the RNG trace (DBX_TRACE) shows
 // the same number of draws before the first director call. So the first batch can
 // be replayed exactly: skip that many words of the faithful RNG
-// (src/dgds/scripting/faithful-rng.mjs) and run the story controller with
+// (src/dgds/scripting/faithful-rng.ts) and run the story controller with
 // `storyRandom`. Where the queues agree, our planner consumed the same words for
 // the same decisions; where they differ, the decision rule or the candidate pool
 // differs (the ending's roulette, the first-slot class, the budget). Later batches
@@ -19,8 +19,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { faithfulRandomFromArchive } from '../../../src/dgds/scripting/faithful-rng.mjs';
-import { createJohnnyStoryController } from '../../../src/games/johnny/story-controller.mjs';
+import { faithfulRandomFromArchive } from '../../../src/dgds/scripting/faithful-rng.ts';
+import { createJohnnyStoryController } from '../../../src/games/johnny/story-controller.ts';
 import { batchesFromHost, parseHostLog } from './normal-play.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

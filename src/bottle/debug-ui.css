@@ -1,0 +1,239 @@
+#debug-menu {
+    position: fixed;
+    top: 10px;
+    right: 10px;
+    z-index: 1000;
+    background: #d4c4a8;
+    background-image: url('data:image/svg+xml;utf8,<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg"><filter id="noise"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23noise)" opacity="0.1"/></svg>');
+    color: #4a3520;
+    padding: 15px;
+    border-radius: 8px;
+    border: 4px solid #8b5a2b;
+    box-shadow:
+        0 5px 15px rgba(0, 0, 0, 0.5),
+        inset 0 0 10px rgba(139, 90, 43, 0.3);
+    font-family: 'VT323', monospace;
+    font-size: 16px;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    width: 400px;
+    box-sizing: border-box;
+    min-width: 320px;
+    min-height: 240px;
+    max-height: min(80vh, calc(100vh - 170px));
+    resize: both;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+}
+
+#debug-menu.is-open {
+    display: flex;
+}
+
+#debug-menu .debug-menu-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: 'Caveat', cursive;
+    font-size: 24px;
+    font-weight: bold;
+    margin-bottom: 4px;
+    color: #4a3520;
+    border-bottom: 2px dashed #8b5a2b;
+    padding-bottom: 5px;
+    cursor: move;
+    user-select: none;
+    text-wrap: balance;
+    flex-shrink: 0;
+}
+
+#debug-menu [data-debug-status='build'] {
+    font-family: 'VT323', monospace;
+    font-size: 14px;
+    font-weight: normal;
+    white-space: nowrap;
+    opacity: 0.72;
+}
+
+#debug-menu .debug-section-label {
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.78;
+    text-wrap: balance;
+}
+
+#debug-menu .debug-help {
+    font-size: 14px;
+    opacity: 0.78;
+    text-wrap: pretty;
+}
+
+#debug-menu .debug-field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: stretch;
+}
+
+#debug-menu .debug-checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    cursor: pointer;
+}
+
+#debug-menu .debug-inline-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+#debug-menu .debug-checkbox-label {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+#debug-menu input[type='checkbox'] {
+    cursor: pointer;
+}
+
+#debug-menu .debug-action-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+#debug-menu .debug-inline-controls {
+    display: flex;
+    gap: 6px;
+}
+
+#debug-menu .debug-context-box {
+    display: block;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: rgba(244, 228, 200, 0.5);
+    box-shadow: inset 0 0 0 1px rgba(74, 53, 32, 0.12);
+    text-wrap: pretty;
+}
+
+#debug-menu .debug-status-box {
+    display: block;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgba(244, 228, 200, 0.72);
+    box-shadow: inset 0 0 0 1px rgba(74, 53, 32, 0.16);
+    font-variant-numeric: tabular-nums;
+    text-wrap: pretty;
+    white-space: pre-line;
+}
+
+#debug-menu .debug-saved-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 12px;
+    box-shadow: inset 0 1px 0 rgba(74, 53, 32, 0.16);
+}
+
+#debug-menu .debug-control {
+    background: #f4e4c8;
+    border: 2px solid #8b5a2b;
+    color: #4a3520;
+    font-family: 'VT323', monospace;
+    font-size: 16px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+#debug-menu .debug-control--grow {
+    flex: 1;
+}
+
+#debug-menu .debug-day-input {
+    width: 64px;
+    font-variant-numeric: tabular-nums;
+}
+
+#debug-menu .debug-diagnostics-select {
+    min-height: 40px;
+}
+
+#debug-menu .debug-action-btn {
+    min-height: 40px;
+    box-shadow: 0 2px 0 rgba(74, 53, 32, 0.28);
+    transition-property: transform, box-shadow;
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+#debug-menu .debug-action-btn:active {
+    transform: scale(0.96);
+    box-shadow: 0 1px 0 rgba(74, 53, 32, 0.22);
+}
+
+#debug-menu [data-debug-status='action-feedback'] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+#debug-menu [data-debug-status='fixed-chapter'] {
+    display: none;
+    font-size: 13px;
+    opacity: 0.72;
+}
+
+#debug-menu .debug-console {
+    flex: 1;
+    background: #2b2118;
+    color: #a8ccd4;
+    border: 2px solid #8b5a2b;
+    padding: 8px;
+    border-radius: 4px;
+    overflow-y: auto;
+    min-height: 150px;
+    font-size: 12px;
+    font-family: monospace;
+    user-select: text;
+}
+
+#debug-menu .debug-log-line {
+    border-bottom: 1px solid #4a3520;
+    padding-bottom: 2px;
+    margin-bottom: 2px;
+    white-space: pre-wrap;
+}
+
+#debug-menu .debug-log-line--log,
+#debug-menu .debug-log-line--debug {
+    color: #a8ccd4;
+}
+
+#debug-menu .debug-log-line--warn {
+    color: #e6d5a7;
+}
+
+#debug-menu .debug-log-line--error {
+    color: #e69a9a;
+}
+
+#debug-menu:not(.has-sequence-tools) .debug-sequence-only {
+    display: none;
+}
+
+#debug-menu .is-hidden {
+    display: none;
+}

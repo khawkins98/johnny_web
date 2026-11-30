@@ -3,7 +3,7 @@
 // usage: node catalogue-flags.mjs [path/to/SCRANTIC.SCR]
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { decodeJohnnyCatalogue } from '../../../src/games/johnny/__tests__/catalogue-decoder.mjs';
+import { decodeJohnnyCatalogue } from '../../../src/games/johnny/__tests__/catalogue-decoder.ts';
 
 const scr = process.argv[2] || fileURLToPath(new URL('../../../public/data/SCRANTIC.SCR', import.meta.url));
 const buf = readFileSync(scr);

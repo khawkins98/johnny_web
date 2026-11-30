@@ -41,15 +41,15 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { driveGag, hasData, resolveEntry, seededRandom } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
-import { createBrowserFramePresenter } from '../../../src/dgds/hosts/browser-frame-presenter.mjs';
-import { createBrowserPresentationPolicy } from '../../../src/dgds/hosts/browser-presentation-policy.mjs';
-import { withHostBackground } from '../../../src/bottle/host-background.mjs';
-import { createJohnnySelectionPresenter } from '../../../src/games/johnny/island-presenter.mjs';
-import { JOHNNY_SCENES, SceneFlags, createJohnnyStoryController } from '../../../src/games/johnny/story-controller.mjs';
-import { johnnyCastaway } from '../../../src/games/johnny/manifest.mjs';
-import { isTtmFinished } from '../../../src/dgds/scripting/ttm-run-state.mjs';
-import { DGDS_TICK_MS } from '../../../src/dgds/scripting/timing.mjs';
+import { driveGag, hasData, resolveEntry, seededRandom } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
+import { createBrowserFramePresenter } from '../../../src/dgds/hosts/browser-frame-presenter.ts';
+import { createBrowserPresentationPolicy } from '../../../src/dgds/hosts/browser-presentation-policy.ts';
+import { withHostBackground } from '../../../src/bottle/host-background.ts';
+import { createJohnnySelectionPresenter } from '../../../src/games/johnny/island-presenter.ts';
+import { JOHNNY_SCENES, SceneFlags, createJohnnyStoryController } from '../../../src/games/johnny/story-controller.ts';
+import { johnnyCastaway } from '../../../src/games/johnny/manifest.ts';
+import { isTtmFinished } from '../../../src/dgds/scripting/ttm-run-state.ts';
+import { DGDS_TICK_MS } from '../../../src/dgds/scripting/timing.ts';
 import { SoftCanvas, installSoftDocument } from './soft-canvas.mjs';
 import { sideBySide, writePng } from './images.mjs';
 

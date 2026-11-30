@@ -20,7 +20,7 @@ node tools/faithfulness-oracle/pixel-oracle/render-ours.mjs SUZY 1 --seed 3 --ev
 DOSBox-X has to be built from `../dosbox-x-oracle.patch` (see
 [METHODOLOGY.md](../METHODOLOGY.md)). Without game data or a capture, every script
 exits 0 with a message, and the local gate in
-`src/dgds/scripting/__tests__/pixel-oracle.test.mjs` is skipped.
+`src/dgds/scripting/__tests__/pixel-oracle.test.ts` is skipped.
 
 ## Files
 
@@ -258,7 +258,7 @@ same stream at a timing-dependent pace.
 
 `node align-planner.mjs --all [runsDir]` replays every timing-faithful run at its
 exact offset and reports how many first batches are identical; the same check runs
-as `src/games/johnny/__tests__/planner-replay.test.mjs` whenever the game data and
+as `src/games/johnny/__tests__/planner-replay.test.ts` whenever the game data and
 the captures are present (`JOHNNY_NORMAL_PLAY_RUNS` overrides the runs directory).
 
 | Run | Day / phase | Skip | Captured first batch | Ours at the same offset |
@@ -356,14 +356,14 @@ The host canvas, in short:
   shown as `#c300c3` under its DAC. We used to decode index 0 as transparent on
   screens as well as sprites, so the blobs showed the black canvas and every day
   batch had 2.85-4.61% of its ocean never matching. SCR screens are now opaque
-  (`src/dgds/resources/scr.mjs`; sprites keep index 0 as the colour key), we draw
+  (`src/dgds/resources/scr.ts`; sprites keep index 0 as the colour key), we draw
   `#a800a8`, and the oracle learns `#a800a8>#c300c3` as a palette remap. Day ocean
   "never matched" is now 0% in 24 of 25 day batches and 0.22% in the other (a
   standing actor).
 - **Clouds** stand still for the whole batch, by day and by night, over the moon
   too. `FUN_1010_0b67`, the only routine that moves them, has one caller,
   `FUN_1010_040e(1)` (near call at `1010:043a`), which only the bake makes. The
-  layout is `FUN_1010_0a38`; `src/games/johnny/clouds.mjs` ports it. Replaying it
+  layout is `FUN_1010_0a38`; `src/games/johnny/clouds.ts` ports it. Replaying it
   on each traced first bake gives the cloud the dumps show (small, slot x 322, y 55,
   mirrored). A mirrored cloud shows one pixel right of its slot x (negative-width
   `StretchBlt`). The earlier "drifting clouds" reading came from the sky columns of

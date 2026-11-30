@@ -6,23 +6,47 @@ on:
     push:
         branches: [main]
 
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     test:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6
 
+            - uses: pnpm/action-setup@v6
+
             - uses: actions/setup-node@v6
               with:
                   node-version: 24
-
-            - name: Install pnpm
-              run: npm install --global pnpm@10.12.1
+                  cache: pnpm
 
             - run: pnpm install --frozen-lockfile
+
+            - name: Typecheck
+              run: pnpm run typecheck
+
+            - name: Lint
+              run: pnpm run lint
+
+            - name: Format check
+              run: pnpm run format:check
 
             - name: Run unit tests
               run: pnpm test
 
+            - name: Run tool tests
+              run: pnpm run test:tools
+
             - name: Build
               run: pnpm run build
+
+            # Real-browser E2E (`pnpm run test:e2e:browser`) requires the local `agent-browser` CLI
+            # binary and is run locally rather than on ubuntu-latest CI.
+            - name: Run CLI & tools E2E tests
+              run: pnpm run test:e2e:cli

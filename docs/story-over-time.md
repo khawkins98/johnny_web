@@ -31,7 +31,7 @@ The developer panel (`D`) can set a day directly or advance one day. The change 
 
 ## Controller API
 
-`createJohnnyStoryController` in `src/games/johnny/story-controller.mjs` provides:
+`createJohnnyStoryController` in `src/games/johnny/story-controller.ts` (facade barrel for `src/games/johnny/story/`) provides:
 
 | Method | Purpose |
 | --- | --- |

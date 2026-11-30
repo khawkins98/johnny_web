@@ -1,0 +1,7 @@
+dist/
+coverage/
+traces/
+public/
+tools/
+test/faithfulness-refs/
+scratchpad/

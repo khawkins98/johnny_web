@@ -4,7 +4,7 @@
 // compare the original's cloud mix with ours.
 //
 // The original lays clouds out once per bake (FUN_1010_0a38) and never moves them
-// within the batch (src/games/johnny/clouds.mjs), so one clean frame per batch
+// within the batch (src/games/johnny/clouds.ts), so one clean frame per batch
 // is enough. Clouds sit in rows 1..139. A mirrored cloud shows one pixel right of
 // its slot x; `x` here is the slot x (what titleState.clouds holds).
 //
@@ -12,8 +12,8 @@
 // (within the DAC tolerance) and the grey shading may also show as Windows'
 // static-colour substitute, so any light pixel counts. A placement is accepted
 // when MIN_SCORE of its on-screen pixels match; overlapping hits keep the best.
-import { buildSpriteCanvas } from '../../../src/dgds/graphics.mjs';
-import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.mjs';
+import { buildSpriteCanvas } from '../../../src/dgds/hosts/canvas-graphics.ts';
+import { resolveEntry } from '../../../src/dgds/scripting/__tests__/support/drive-gag.ts';
 import { SoftCanvas, installSoftDocument } from './soft-canvas.mjs';
 
 const W = 640;

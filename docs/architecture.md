@@ -34,15 +34,15 @@ The engine uses logical ticks, instance-owned state, injected resources, and a s
 
 | Area | Start here |
 | --- | --- |
-| Application startup | `src/games/johnny/browser-app.mjs` composes the package and UI with `src/bottle/browser-presentation.mjs`. |
-| Game configuration | `src/games/johnny/manifest.mjs` supplies resource names and metadata; `src/bottle/game-package.mjs` validates the base package. |
-| Story and island | `src/games/johnny/story-controller.mjs` plans each visit; `start-time.mjs` holds the Start Time setting; `walking.mjs`, `clouds.mjs` and `island-presenter.mjs` handle walks, the cloud layout and persistent island state. |
-| Resource loading | `src/dgds/resource.mjs`, `resources/`, and `compression/` decode archives; `resource-provider.mjs` resolves names for the runtime. |
-| Script execution | `src/dgds/scripting/runtime.mjs` coordinates ADS and TTM; `script-runner.mjs` dispatches opcodes; `scene-factory.mjs` creates scene state. |
-| Rendering | `src/dgds/scripting/surface-frame-presenter.mjs` applies drawing operations; `composition.mjs` redraws active scenes onto the shared `surface.mjs` raster. |
-| Timing | `src/dgds/scripting/frame-timing.mjs` represents authored delays; `timing-compatibility.mjs` maps them to host timing. |
-| Browser adapters | `src/dgds/hosts/` contains the scheduler, audio adapter, frame presenter, and enhancement policy. |
-| Settings and diagnostics | `src/games/johnny/ui/` owns title controls; `src/bottle/debug-ui.mjs` exposes diagnostics recorded by `src/dgds/scripting/trace.mjs`. |
+| Application startup | `src/games/johnny/browser-app.ts` composes the package and UI with `src/bottle/browser-presentation.ts`. |
+| Game configuration | `src/games/johnny/manifest.ts` supplies resource names and metadata; `src/bottle/game-package.ts` validates the base package. |
+| Story and island | `src/games/johnny/story-controller.ts` plans each visit; `start-time.ts` holds the Start Time setting; `walking.ts`, `clouds.ts` and `island-presenter.ts` handle walks, the cloud layout and persistent island state. |
+| Resource loading | `src/dgds/resource.ts`, `resources/`, and `compression/` decode archives; `resource-provider.ts` resolves names for the runtime. |
+| Script execution | `src/dgds/scripting/runtime.ts` coordinates ADS and TTM; `script-runner.ts` dispatches opcodes; `scene-factory.ts` creates scene state. |
+| Rendering | `src/dgds/scripting/surface-frame-presenter.ts` applies drawing operations; `composition.ts` redraws active scenes onto the shared `surface.ts` raster. |
+| Timing | `src/dgds/scripting/frame-timing.ts` represents authored delays; `timing-compatibility.ts` maps them to host timing. |
+| Browser adapters | `src/dgds/hosts/` contains the scheduler, audio adapter, frame presenter, background renderer, and enhancement policy. |
+| Settings and diagnostics | `src/games/johnny/ui/` owns title controls; `src/bottle/debug-ui.ts` + `src/bottle/debug-ui.css` expose logs via `src/dgds/hosts/browser-logger.ts` and traces recorded by `src/dgds/scripting/trace.ts`. |
 
 ## Engine scope
 
@@ -50,11 +50,12 @@ Bottle's package and browser APIs are experimental. The next portability milesto
 
 ## Startup
 
-1. Fetch `RESOURCE.MAP` and `RESOURCE.001`.
-2. The Johnny application passes its validated game package and UI factories to the Bottle browser host. The host selects the resource archive and draws the configured intro screen.
-3. Wait for a click — construct `AudioContext` synchronously inside that user gesture to satisfy browser autoplay rules.
-4. Create the named-resource provider, ask the optional title selector for an ADS resource and tag, then call `startProcess()` to construct a fresh `DgdsRuntime` and connect it to the browser scheduler.
-5. When the selected ADS program completes, ask the title selector for the next cycle. Packages without a selector fall back to the manifest's activity ADS.
+1. The Johnny application validates `?reset` and `?saver` flags, instantiates its story controller, saver listener, and UI factories, and hands them to the Bottle browser host (`runBrowserPresentation`).
+2. `loadBrowserPresentationResources` opens the package's IndexedDB database (`BottleDGDS` for Johnny), performing `?reset` deletion first when requested (stripping `?reset` from the URL only once deletion succeeds), and reads all three package files (`RESOURCE.MAP`, `RESOURCE.001`, and `SCRANTIC.SCR` for Johnny). If any file is missing or IDB read fails, it falls back to fetching all three files from `data/`.
+3. If fetching or parsing fails, the host presents the data-error recovery overlay so the user can drop or pick a `.zip`/`.ima` archive, extract all required files into IndexedDB atomically, and reload. If `?reset` deletion is blocked by another tab or fails, `?reset` remains in the URL and the overlay instructs the user to close other tabs and reload without offering archive import until deletion succeeds.
+4. Once loaded, `loadBrowserPresentationResources` creates the `ResourceProvider` (`createEntryResourceProvider`) and validates/decodes `INTRO.SCR` during resource loading; `runBrowserPresentation` then draws the intro screen onto the background and title canvases.
+5. Wait for a title click so `AudioContext` is constructed synchronously inside the user gesture (satisfying browser autoplay rules) and playback notification begins. Exception: in `?saver` mode, the first arrival skips the title click, starts playback immediately with a suspended `AudioContext`, and resumes audio on the first subsequent interaction; returning to the title screen always shows the interactive title and reuses the existing `AudioContext`.
+6. Each cycle asks the optional scene selector for an ADS resource, tag, and host presentation state, then calls `startProcess()` to construct a fresh `DgdsRuntime` on the host-owned software surface and connect it to the browser scheduler. When the selected ADS program completes, the host asks the selector for the next cycle (packages without a selector fall back to the manifest's activity ADS).
 
 The game data is not committed. The browser application includes an extractor that accepts a `.zip` or `.ima` file via drag-and-drop or file picker, parsing and decompressing the resources directly into IndexedDB on the client.
 
@@ -62,7 +63,7 @@ CLI extraction writes the three proprietary runtime archives under ignored `publ
 
 ## Resource and script model
 
-`RESOURCE.MAP` indexes entries in `RESOURCE.001`. `resource.mjs` dispatches an entry by extension:
+`RESOURCE.MAP` indexes entries in `RESOURCE.001`. `resource.ts` dispatches an entry by extension:
 
 | Extension | Meaning                              |
 | --------- | ------------------------------------ |
@@ -83,7 +84,7 @@ TTM raw opcodes encode their integer argument count in the low nibble. A low nib
 The runtime executes the original scripts; the host supplies behavior that belonged to the original executable or is needed for browser playback.
 
 - Put opcode and scene-lifecycle corrections in `src/dgds/scripting/`.
-- Keep host timing adjustments named and tested in `timing-compatibility.mjs`.
+- Keep host timing adjustments named and tested in `timing-compatibility.ts`.
 - Put browser adaptations in `src/dgds/hosts/` and Johnny-specific behavior in `src/games/johnny/`.
 - Keep wall time, storage, audio availability, and optional visual enhancements out of interpreter decisions.
 
@@ -120,7 +121,7 @@ The interpreter and runtime never inspect raw archive entries or invoke parser d
 
 A TTM resource owns one environment containing its decoded image slots, background assets, palette-related values, stored areas, and initial GET/PUT templates. Environments are keyed by ADS resource ID.
 
-The first requested scene for a resource owns any separate prologue. Siblings wait until its host asset setup completes, then share decoded assets. The original's TTM thread interpreter starts at each thread's `SET_SCENE` frame; it does not execute the separate prologue frame. The browser host executes its screen and palette setup without its `UPDATE` because those assets supply the visible background. In the shipped `MJJOG.TTM`, for example, `LOAD_SCREEN ISLETEMP.SCR` is in the separate prologue; running its setup sets both the child and root `bkgScreen`. The browser presenter selects the child screen or falls back to the root, and `drawBackground` draws its pixels. Omitting setup would leave that screen absent before the first named frame. Some gags never load a screen: `WALKSTUF.ADS` #1 (WOULDBEAS) never runs the `WOULDBE.TTM` tag that holds its `LOAD_SCREEN`. In the original, `ISLETEMP.SCR` is the island picture the host writes, so that gag plays over the island already on screen. The browser host gets the same result with `withHostBackground` (`src/bottle/host-background.mjs`). When no scene and no root state has a screen or ocean, it redraws the host's island in their place. Each scene gets fresh execution state, but all scenes in a sequence draw into the same shared, host-owned raster (see [Frame composition](#frame-composition)); there is no per-scene surface. Sprite save-under (GET/PUT) has no pixel effect under the immediate-mode renderer — the per-tick clear+redraw is the erase — so overlapping scenes can never collide over a shared save slot; there is no save-under registry.
+The first requested scene for a resource owns any separate prologue. Siblings wait until its host asset setup completes, then share decoded assets. The original's TTM thread interpreter starts at each thread's `SET_SCENE` frame; it does not execute the separate prologue frame. The browser host executes its screen and palette setup without its `UPDATE` because those assets supply the visible background. In the shipped `MJJOG.TTM`, for example, `LOAD_SCREEN ISLETEMP.SCR` is in the separate prologue; running its setup sets both the child and root `bkgScreen`. The browser presenter selects the child screen or falls back to the root, and `drawBackground` draws its pixels. Omitting setup would leave that screen absent before the first named frame. Some gags never load a screen: `WALKSTUF.ADS` #1 (WOULDBEAS) never runs the `WOULDBE.TTM` tag that holds its `LOAD_SCREEN`. In the original, `ISLETEMP.SCR` is the island picture the host writes, so that gag plays over the island already on screen. The browser host gets the same result with `withHostBackground` (`src/bottle/host-background.ts`). When no scene and no root state has a screen or ocean, it redraws the host's island in their place. Each scene gets fresh execution state, but all scenes in a sequence draw into the same shared, host-owned raster (see [Frame composition](#frame-composition)); there is no per-scene surface. Sprite save-under (GET/PUT) has no pixel effect under the immediate-mode renderer — the per-tick clear+redraw is the erase — so overlapping scenes can never collide over a shared save slot; there is no save-under registry.
 
 ADS condition branches stage scene additions and removals:
 
@@ -141,9 +142,9 @@ All active scenes draw onto one shared software raster. This model follows the
 [buffer contract recovered from the original executable](scrantic-re-findings.md#part-c--buffer-contract-issue-53-phase-0).
 
 The browser has background and foreground canvases. TTM opcodes address neither directly —
-they emit frame operations that the surface-frame presenter (`src/dgds/scripting/surface-frame-presenter.mjs`)
+they emit frame operations that the surface-frame presenter (`src/dgds/scripting/surface-frame-presenter.ts`)
 applies to **one persistent, host-owned raster** (`state.surface`), shared by every scene in
-the sequence. `browser-presentation.mjs` allocates that raster once per sequence (story day)
+the sequence. `browser-presentation.ts` allocates that raster once per sequence (story day)
 and injects it into each per-event `DgdsRuntime` created for that sequence, so it persists
 across ADS runtimes within the sequence exactly as the original engine's once-allocated
 buffer did. A new raster is created only at a sequence boundary.
@@ -152,7 +153,7 @@ The title host selects the ADS resource and tag to run. This mirrors the origina
 
 **Immediate mode: redraw every active scene each tick.** Reproducing the original engine's
 render loop (`docs/scrantic-re-findings.md` Part C), every composed
-frame is rebuilt from scratch: `composeTtmFrame()` (`src/dgds/scripting/composition.mjs`)
+frame is rebuilt from scratch: `composeTtmFrame()` (`src/dgds/scripting/composition.ts`)
 **clears the shared raster to transparent, then redraws every _active_ scene's current frame
 in z-order** by replaying the draw ops each scene recorded that frame (`scene.state.frameOps`,
 reset on `BEGIN_SCENE_FRAME`). A **finished** scene is not redrawn and therefore vanishes —
@@ -168,7 +169,7 @@ re-uploaded, while a frame advance, a scene finishing, an offset shift, or a pla
 trigger a fresh compose.
 
 **Z-order is execution order.** Every tick, `#runTtmController()` sorts the active scenes by
-the mutable `ttmSequenceOrder` (`src/dgds/scripting/ttm-sequence-order.mjs`) before ticking
+the mutable `ttmSequenceOrder` (`src/dgds/scripting/ttm-sequence-order.ts`) before ticking
 and drawing them, so later-painted scenes draw over earlier ones on the shared raster. This
 list is mutated by `MOVE_SEQUENCE_TO_BACK` (`moveSequenceToBack`), which removes and
 re-appends a scene's key, so that opcode actually re-layers the scene instead of only
@@ -183,7 +184,7 @@ scene's recorded frame. The exception is the real GET/PUT pair (`0xa054`/`0xa064
 so the anchored ship can sail away.
 
 **The plate is restored before the scripts run.** `restoreWorldRaster`
-(`composition.mjs`) puts the stored-background plate back under every rect drawn since the
+(`composition.ts`) puts the stored-background plate back under every rect drawn since the
 last restore, before each tick's scripts. A `STORE_AREA` or GET later in the tick therefore
 reads the plate plus this tick's draws so far, as in the binary. Each `STORE_AREA` adds to
 the plate rather than replacing it.
@@ -198,7 +199,7 @@ animation plays at about 18 fps. The rule and its measurements are in the
 [methodology, "Frame holds"](../tools/faithfulness-oracle/METHODOLOGY.md#frame-holds).
 
 **Backgrounds are re-baked at the ADS-tag boundary, not per frame.** `clearAdsSceneBatch`
-(`src/dgds/scripting/script-runner.mjs`) clears the shared raster and prunes every TTM
+(`src/dgds/scripting/ads-scene-changes.ts`) clears the shared raster and prunes every TTM
 environment's stored-background `canDraw` flag; a scene that owns a persistent background
 re-emits `STORE_AREA` on its next frame to re-bake it onto the freshly cleared raster.
 `jumpToScene` prunes the same way on the old environment map before discarding it, so a
@@ -209,7 +210,7 @@ foreground — or the final walking frame — until the next runtime produces a 
 frame. Initializer-only transparent frames therefore cannot expose the bare background,
 while an explicit wipe, cancellation, or return to the title still clears immediately.
 
-`frame-renderer.mjs` draws the configured background separately. Cloud, wave, and local-time behavior uses the injected game metadata and browser presentation policy. The cloud layout (and optional cloud drift) belongs to the persistent visit presentation, so starting a new ADS runtime cannot move the clouds. Local-time selection overrides the presented ocean without mutating the faithful runtime's selected background.
+`src/dgds/hosts/background-renderer.ts` draws the configured background separately. Cloud, wave, and local-time behavior uses the injected game metadata and browser presentation policy. The cloud layout (and optional cloud drift) belongs to the persistent visit presentation, so starting a new ADS runtime cannot move the clouds. Local-time selection overrides the presented ocean without mutating the faithful runtime's selected background.
 
 ### Earlier designs
 
@@ -226,11 +227,11 @@ replaced by the model above ([findings Part C](scrantic-re-findings.md#part-c--b
 | Frame scheduling                             | browser scheduler → fixed-step clock → `DgdsRuntime.tick()`                            |
 | Resource decoding                            | archive entries → named-resource provider → runtime                                    |
 | Drawing                                      | frame operations → shared software raster → RGBA upload by browser frame presenter |
-| Enhancement settings                         | browser presentation policy → `localStorage`                                           |
+| Enhancement settings                         | browser presentation policy → injected `StorageReader` (`PreferencesStore` in Johnny), `localStorage` fallback |
 | Randomness                                   | injected random function                                                               |
 | Optional wall time and enhancement animation | browser presentation policy                                                            |
 | Audio                                        | `play-sample` operation → game sample catalogue → Web Audio adapter                    |
-| Playback controls                            | runtime control API → scene navigation, playback rate, HUD, screensaver-only Full view                |
+| Playback controls                            | runtime control API → scene navigation, playback rate, HUD, Full view (`F` or `?saver`) |
 | Diagnostics export                           | JSONL recorder → browser download; optional Vite endpoint for automation               |
 | Title scene/story policy                     | game-owned selector or scheduler → ADS resource and tag                                |
 | Title background overlays                    | game-owned decorator → browser background presenter                                   |

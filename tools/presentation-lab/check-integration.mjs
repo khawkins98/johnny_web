@@ -72,7 +72,7 @@ try {
         HTMLCanvasElement.prototype.getContext=original;
         crtCheck.controller.update(false,crtCheck.presets.balanced);
         crtCheck.controller.update(true,crtCheck.presets.balanced); await frames(); assert(active(),'Compile failure retry failed');
-        const {vgaDefaults}=await import('../../src/games/johnny/ui/crt/vga-model.mjs');
+        const {vgaDefaults}=await import('../../src/games/johnny/ui/crt/vga-model.ts');
         const modelChecks=[];
         for(const [model,settings]of [['vga',vgaDefaults],['lottes',{maskType:3,bloom:.15}]]){
             crtCheck.controller.update(true,{...settings,model});await frames();assert(active(),model+' activation failed: '+crtCheck.status);
@@ -87,7 +87,7 @@ try {
             modelChecks.push(model);
         }
         crtCheck.controller.dispose(); assert(!active()&&!document.querySelector('#johnny-crt-output'),'Dispose leaked output');
-        const {setupCrtSettings}=await import('../../src/games/johnny/ui/crt/settings.mjs');
+        const {setupCrtSettings}=await import('../../src/games/johnny/ui/crt/settings.ts');
         const controls=document.createElement('section');document.body.append(controls);
         const settingsController=setupCrtSettings(controls),setItem=Storage.prototype.setItem;
         try{

@@ -30,6 +30,7 @@ for (let i = 0; i < Number(shots); i++) {
         if (url) writeFileSync(`${prefix}_${i}_c${k}.png`, Buffer.from(url.split(',')[1], 'base64'));
     });
     const ts = await page.evaluate(() => {
+        // Note: `window.__DGDS__` is no longer attached globally; update to wire `onDebugAdapterReady` if reviving this helper.
         const t = window.__DGDS__?.getState?.()?.titleState;
         if (!t) return 'no titleState';
         const { night, lowTide, tidePhase, waves, oceanIndex, island, x, y, raft } = t;

@@ -1,0 +1,336 @@
+/*!
+ * Bounded PKWARE Data Compression Library (DCL / "implode") decompressor.
+ *
+ * Pure TypeScript adaptation with strict output byte-budget enforcement, based on:
+ * - node-pkware v6.0.0 (https://github.com/arx-tools/node-pkware), MIT License,
+ *   Copyright (c) 2024 Lajos Mészáros
+ * - StormLib pklib (https://github.com/ladislav-zezula/StormLib, src/pklib/explode.c),
+ *   MIT License, Copyright (c) 1999-2013 Ladislav Zezula (src/pklib/explode.c
+ *   Copyright (c) 2003 Ladislav Zezula)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+import { assertDecompressedLimit, assertValidDecompressionLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './limits.ts';
+
+const LITERAL_END_STREAM = 0x305;
+// StormLib DCL encodes end-of-stream (0x305 = LEN_BASE[15] + 0xff + 0x100) via lengthCode(15) + extraLen(0xff) = 0x10e.
+const END_STREAM_CODE_SUM = 0x10e;
+
+// prettier-ignore
+const DIST_CODE = [
+    0x03, 0x0d, 0x05, 0x19, 0x09, 0x11, 0x01, 0x3e, 0x1e, 0x2e, 0x0e, 0x36, 0x16, 0x26, 0x06, 0x3a,
+    0x1a, 0x2a, 0x0a, 0x32, 0x12, 0x22, 0x42, 0x02, 0x7c, 0x3c, 0x5c, 0x1c, 0x6c, 0x2c, 0x4c, 0x0c,
+    0x74, 0x34, 0x54, 0x14, 0x64, 0x24, 0x44, 0x04, 0x78, 0x38, 0x58, 0x18, 0x68, 0x28, 0x48, 0x08,
+    0xf0, 0x70, 0xb0, 0x30, 0xd0, 0x50, 0x90, 0x10, 0xe0, 0x60, 0xa0, 0x20, 0xc0, 0x40, 0x80, 0x00,
+] as const;
+
+// prettier-ignore
+const DIST_BITS = [
+    0x02, 0x04, 0x04, 0x05, 0x05, 0x05, 0x05, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06,
+    0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+    0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07, 0x07,
+    0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,
+] as const;
+
+// prettier-ignore
+const LEN_BITS = [
+    0x03, 0x02, 0x03, 0x03, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x05, 0x06, 0x06, 0x06, 0x07, 0x07,
+] as const;
+
+// prettier-ignore
+const LEN_CODE = [
+    0x05, 0x03, 0x01, 0x06, 0x0a, 0x02, 0x0c, 0x14, 0x04, 0x18, 0x08, 0x30, 0x10, 0x20, 0x40, 0x00,
+] as const;
+
+// prettier-ignore
+const EX_LEN_BITS = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+] as const;
+
+// prettier-ignore
+const LEN_BASE = [
+    0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007,
+    0x0008, 0x000a, 0x000e, 0x0016, 0x0026, 0x0046, 0x0086, 0x0106,
+] as const;
+
+// prettier-ignore
+const CH_BITS_ASC = [
+    0x0b, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x08, 0x07, 0x0c, 0x0c, 0x07, 0x0c, 0x0c,
+    0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0d, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+    0x04, 0x0a, 0x08, 0x0c, 0x0a, 0x0c, 0x0a, 0x08, 0x07, 0x07, 0x08, 0x09, 0x07, 0x06, 0x07, 0x08,
+    0x07, 0x06, 0x07, 0x07, 0x07, 0x07, 0x08, 0x07, 0x07, 0x08, 0x08, 0x0c, 0x0b, 0x07, 0x09, 0x0b,
+    0x0c, 0x06, 0x07, 0x06, 0x06, 0x05, 0x07, 0x08, 0x08, 0x06, 0x0b, 0x09, 0x06, 0x07, 0x06, 0x06,
+    0x07, 0x0b, 0x06, 0x06, 0x06, 0x07, 0x09, 0x08, 0x09, 0x09, 0x0b, 0x08, 0x0b, 0x09, 0x0c, 0x08,
+    0x0c, 0x05, 0x06, 0x06, 0x06, 0x05, 0x06, 0x06, 0x06, 0x05, 0x0b, 0x07, 0x05, 0x06, 0x05, 0x05,
+    0x06, 0x0a, 0x05, 0x05, 0x05, 0x05, 0x08, 0x07, 0x08, 0x08, 0x0a, 0x0b, 0x0b, 0x0c, 0x0c, 0x0c,
+    0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d,
+    0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d,
+    0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d,
+    0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+    0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+    0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c, 0x0c,
+    0x0d, 0x0c, 0x0d, 0x0d, 0x0d, 0x0c, 0x0d, 0x0d, 0x0d, 0x0c, 0x0d, 0x0d, 0x0d, 0x0d, 0x0c, 0x0d,
+    0x0d, 0x0d, 0x0c, 0x0c, 0x0c, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d, 0x0d,
+] as const;
+
+// prettier-ignore
+const CH_CODE_ASC = [
+    0x0490, 0x0fe0, 0x07e0, 0x0be0, 0x03e0, 0x0de0, 0x05e0, 0x09e0,
+    0x01e0, 0x00b8, 0x0062, 0x0ee0, 0x06e0, 0x0022, 0x0ae0, 0x02e0,
+    0x0ce0, 0x04e0, 0x08e0, 0x00e0, 0x0f60, 0x0760, 0x0b60, 0x0360,
+    0x0d60, 0x0560, 0x1240, 0x0960, 0x0160, 0x0e60, 0x0660, 0x0a60,
+    0x000f, 0x0250, 0x0038, 0x0260, 0x0050, 0x0c60, 0x0390, 0x00d8,
+    0x0042, 0x0002, 0x0058, 0x01b0, 0x007c, 0x0029, 0x003c, 0x0098,
+    0x005c, 0x0009, 0x001c, 0x006c, 0x002c, 0x004c, 0x0018, 0x000c,
+    0x0074, 0x00e8, 0x0068, 0x0460, 0x0090, 0x0034, 0x00b0, 0x0710,
+    0x0860, 0x0031, 0x0054, 0x0011, 0x0021, 0x0017, 0x0014, 0x00a8,
+    0x0028, 0x0001, 0x0310, 0x0130, 0x003e, 0x0064, 0x001e, 0x002e,
+    0x0024, 0x0510, 0x000e, 0x0036, 0x0016, 0x0044, 0x0030, 0x00c8,
+    0x01d0, 0x00d0, 0x0110, 0x0048, 0x0610, 0x0150, 0x0060, 0x0088,
+    0x0fa0, 0x0007, 0x0026, 0x0006, 0x003a, 0x001b, 0x001a, 0x002a,
+    0x000a, 0x000b, 0x0210, 0x0004, 0x0013, 0x0032, 0x0003, 0x001d,
+    0x0012, 0x0190, 0x000d, 0x0015, 0x0005, 0x0019, 0x0008, 0x0078,
+    0x00f0, 0x0070, 0x0290, 0x0410, 0x0010, 0x07a0, 0x0ba0, 0x03a0,
+    0x0240, 0x1c40, 0x0c40, 0x1440, 0x0440, 0x1840, 0x0840, 0x1040,
+    0x0040, 0x1f80, 0x0f80, 0x1780, 0x0780, 0x1b80, 0x0b80, 0x1380,
+    0x0380, 0x1d80, 0x0d80, 0x1580, 0x0580, 0x1980, 0x0980, 0x1180,
+    0x0180, 0x1e80, 0x0e80, 0x1680, 0x0680, 0x1a80, 0x0a80, 0x1280,
+    0x0280, 0x1c80, 0x0c80, 0x1480, 0x0480, 0x1880, 0x0880, 0x1080,
+    0x0080, 0x1f00, 0x0f00, 0x1700, 0x0700, 0x1b00, 0x0b00, 0x1300,
+    0x0da0, 0x05a0, 0x09a0, 0x01a0, 0x0ea0, 0x06a0, 0x0aa0, 0x02a0,
+    0x0ca0, 0x04a0, 0x08a0, 0x00a0, 0x0f20, 0x0720, 0x0b20, 0x0320,
+    0x0d20, 0x0520, 0x0920, 0x0120, 0x0e20, 0x0620, 0x0a20, 0x0220,
+    0x0c20, 0x0420, 0x0820, 0x0020, 0x0fc0, 0x07c0, 0x0bc0, 0x03c0,
+    0x0dc0, 0x05c0, 0x09c0, 0x01c0, 0x0ec0, 0x06c0, 0x0ac0, 0x02c0,
+    0x0cc0, 0x04c0, 0x08c0, 0x00c0, 0x0f40, 0x0740, 0x0b40, 0x0340,
+    0x0300, 0x0d40, 0x1d00, 0x0d00, 0x1500, 0x0540, 0x0500, 0x1900,
+    0x0900, 0x0940, 0x1100, 0x0100, 0x1e00, 0x0e00, 0x0140, 0x1600,
+    0x0600, 0x1a00, 0x0e40, 0x0640, 0x0a40, 0x0a00, 0x1200, 0x0200,
+    0x1c00, 0x0c00, 0x1400, 0x0400, 0x1800, 0x0800, 0x1000, 0x0000,
+] as const;
+
+const generateDecodeTable = (startIndexes: readonly number[], lengthBits: readonly number[]): Uint8Array => {
+    const codes = new Uint8Array(0x100);
+    for (let i = 0; i < lengthBits.length; i++) {
+        const step = 1 << lengthBits[i]!;
+        for (let index = startIndexes[i]!; index < 0x100; index += step) {
+            codes[index] = i;
+        }
+    }
+    return codes;
+};
+
+const populateAsciiTable = (
+    target: Uint8Array,
+    bitLength: number,
+    charValue: number,
+    bits: number,
+    limit: number,
+): void => {
+    const step = 1 << (bitLength - bits);
+    for (let idx = CH_CODE_ASC[charValue]! >> bits; idx < limit; idx += step) {
+        target[idx] = charValue;
+    }
+};
+
+interface AsciiTables {
+    readonly chBitsAsc: Uint8Array;
+    readonly table2C34: Uint8Array;
+    readonly table2D34: Uint8Array;
+    readonly table2E34: Uint8Array;
+    readonly table2EB4: Uint8Array;
+}
+
+const LENGTH_CODES = generateDecodeTable(LEN_CODE, LEN_BITS);
+const DIST_POS_CODES = generateDecodeTable(DIST_CODE, DIST_BITS);
+
+const ASCII_TABLES: AsciiTables = (() => {
+    const chBitsAsc = new Uint8Array(0x100);
+    const table2C34 = new Uint8Array(0x100);
+    const table2D34 = new Uint8Array(0x100);
+    const table2E34 = new Uint8Array(0x80);
+    const table2EB4 = new Uint8Array(0x100);
+
+    for (let ch = 0; ch < 0x100; ch++) {
+        const bitLength = CH_BITS_ASC[ch]!;
+        if (bitLength <= 8) {
+            populateAsciiTable(table2C34, bitLength, ch, 0, 0x100);
+            chBitsAsc[ch] = bitLength;
+            continue;
+        }
+        const prefix = CH_CODE_ASC[ch]! & 0xff;
+        if (prefix === 0) {
+            populateAsciiTable(table2EB4, bitLength, ch, 8, 0x100);
+            chBitsAsc[ch] = bitLength - 8;
+            continue;
+        }
+        table2C34[prefix] = 0xff;
+        if ((prefix & 0x3f) === 0) {
+            populateAsciiTable(table2E34, bitLength, ch, 6, 0x80);
+            chBitsAsc[ch] = bitLength - 6;
+            continue;
+        }
+        populateAsciiTable(table2D34, bitLength, ch, 4, 0x100);
+        chBitsAsc[ch] = bitLength - 4;
+    }
+
+    return { chBitsAsc, table2C34, table2D34, table2E34, table2EB4 };
+})();
+
+/**
+ * Decompress a PKWARE DCL ("implode") stream with an explicit output byte cap.
+ */
+export const explodePkware = (input: Uint8Array, maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES): ArrayBuffer => {
+    assertValidDecompressionLimit(maxOutputBytes, 'PKWARE');
+    if (input.byteLength < 4) {
+        throw new Error('Truncated PKWARE stream header');
+    }
+
+    const compressionType = input[0]!;
+    if (compressionType !== 0 && compressionType !== 1) {
+        throw new Error(`Unsupported PKWARE compression type: ${compressionType}`);
+    }
+    const dictBits = input[1]!;
+    if (dictBits !== 4 && dictBits !== 5 && dictBits !== 6) {
+        throw new Error(`Unsupported PKWARE dictionary size: ${dictBits}`);
+    }
+    const dictMask = (1 << dictBits) - 1;
+
+    let bitBuffer = input[2]!;
+    let inputPos = 3;
+    let extraBits = 0;
+
+    const wasteBits = (numBits: number): void => {
+        if (numBits <= extraBits) {
+            bitBuffer >>= numBits;
+            extraBits -= numBits;
+            return;
+        }
+        if (inputPos >= input.byteLength) {
+            throw new Error('Truncated PKWARE compressed stream');
+        }
+        const nextByte = input[inputPos++]!;
+        bitBuffer = ((bitBuffer >> extraBits) | (nextByte << 8)) >> (numBits - extraBits);
+        extraBits = extraBits + 8 - numBits;
+    };
+
+    const decodeNextSymbol = (): number => {
+        const isRepetition = (bitBuffer & 1) !== 0;
+        wasteBits(1);
+        if (isRepetition) {
+            let lengthCode = LENGTH_CODES[bitBuffer & 0xff]!;
+            wasteBits(LEN_BITS[lengthCode]!);
+            const extraLenBits = EX_LEN_BITS[lengthCode]!;
+            if (extraLenBits !== 0) {
+                const extraLen = bitBuffer & ((1 << extraLenBits) - 1);
+                try {
+                    wasteBits(extraLenBits);
+                } catch (err) {
+                    // End-of-stream marker (0x305) may finish within buffered bits with no trailing byte.
+                    if (lengthCode + extraLen !== END_STREAM_CODE_SUM) {
+                        throw err;
+                    }
+                }
+                lengthCode = LEN_BASE[lengthCode]! + extraLen;
+            }
+            return lengthCode + 0x100;
+        }
+
+        const lowByte = bitBuffer & 0xff;
+        if (compressionType === 0) {
+            wasteBits(8);
+            return lowByte;
+        }
+
+        let value: number;
+        if (lowByte > 0) {
+            value = ASCII_TABLES.table2C34[lowByte]!;
+            if (value === 0xff) {
+                if ((bitBuffer & 0x3f) === 0) {
+                    wasteBits(6);
+                    value = ASCII_TABLES.table2E34[bitBuffer & 0x7f]!;
+                } else {
+                    wasteBits(4);
+                    value = ASCII_TABLES.table2D34[bitBuffer & 0xff]!;
+                }
+            }
+        } else {
+            wasteBits(8);
+            value = ASCII_TABLES.table2EB4[bitBuffer & 0xff]!;
+        }
+        wasteBits(ASCII_TABLES.chBitsAsc[value]!);
+        return value;
+    };
+
+    const decodeDistance = (repeatLength: number): number => {
+        const distPosCode = DIST_POS_CODES[bitBuffer & 0xff]!;
+        wasteBits(DIST_BITS[distPosCode]!);
+        let distance: number;
+        let bitsToWaste: number;
+        if (repeatLength === 2) {
+            distance = (distPosCode << 2) | (bitBuffer & 0x03);
+            bitsToWaste = 2;
+        } else {
+            distance = (distPosCode << dictBits) | (bitBuffer & dictMask);
+            bitsToWaste = dictBits;
+        }
+        wasteBits(bitsToWaste);
+        return distance + 1;
+    };
+
+    let output = new Uint8Array(Math.min(maxOutputBytes, Math.max(256, input.byteLength * 2)));
+    let outLen = 0;
+
+    const ensureCapacity = (requiredLength: number): void => {
+        assertDecompressedLimit(requiredLength, maxOutputBytes, 'PKWARE');
+        if (requiredLength <= output.length) return;
+        let nextCap = Math.max(256, output.length);
+        while (nextCap < requiredLength) {
+            nextCap = Math.min(maxOutputBytes, Math.max(nextCap * 2, requiredLength));
+        }
+        const next = new Uint8Array(nextCap);
+        next.set(output.subarray(0, outLen));
+        output = next;
+    };
+
+    for (;;) {
+        const symbol = decodeNextSymbol();
+        if (symbol === LITERAL_END_STREAM) break;
+
+        if (symbol < 0x100) {
+            ensureCapacity(outLen + 1);
+            output[outLen++] = symbol;
+            continue;
+        }
+
+        const repeatLength = symbol - 0xfe;
+        const distance = decodeDistance(repeatLength);
+        const start = outLen - distance;
+        if (distance <= 0 || start < 0) {
+            throw new Error(`Invalid PKWARE back-reference distance ${distance} at output offset ${outLen}`);
+        }
+        ensureCapacity(outLen + repeatLength);
+        for (let i = 0; i < repeatLength; i++) {
+            output[outLen + i] = output[start + i]!;
+        }
+        outLen += repeatLength;
+    }
+
+    return output.slice(0, outLen).buffer;
+};

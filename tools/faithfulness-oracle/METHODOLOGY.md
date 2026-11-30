@@ -195,7 +195,7 @@ One known scheduler issue remains: removing duplicates before staging a random b
 
 ## Former filter: establishing shots
 
-`test/faithfulness-refs/establishing-shot-seeds.mjs` once dropped a gag's opening actor from our fingerprint, on the theory that the references were captured after that actor had already played. The theory was wrong: those actors were zero-delay PURGE loaders (see "PURGE ends the sequence" above) or were missing only because references covered one slot. The map is now empty; the file's header records the history.
+`test/faithfulness-refs/establishing-shot-seeds.ts` once dropped a gag's opening actor from our fingerprint, on the theory that the references were captured after that actor had already played. The theory was wrong: those actors were zero-delay PURGE loaders (see "PURGE ends the sequence" above) or were missing only because references covered one slot. The map is now empty; the file's header records the history.
 
 ## Trace sample cadence
 

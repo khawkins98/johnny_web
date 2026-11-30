@@ -97,16 +97,12 @@
                 text-align: center;
                 margin-top: 24px;
             }
-            #data-error .path {
-                color: #8b5a2b;
-                font-weight: bold;
-            }
             #data-error a {
                 color: #2b5a8b;
                 text-decoration: underline;
             }
             /* The loading cover: on screen from the first paint, before any stylesheet or
-               script, and lifted by ui/loading-screen.mjs once the title screen is whole. */
+               script, and lifted by ui/loading-screen.ts once the title screen is whole. */
             #jc-loading {
                 position: fixed;
                 inset: 0;
@@ -219,6 +215,6 @@
             </div>
         </div>
 
-        <script type="module" src="./src/index.mjs"></script>
+        <script type="module" src="./src/index.ts"></script>
     </body>
 </html>

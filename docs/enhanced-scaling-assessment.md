@@ -4,7 +4,7 @@ Investigation for [issue #81](https://github.com/khawkins98/johnny_web/issues/81
 
 ## Findings verified at the time of assessment
 
-`src/games/johnny/ui/settings.mjs` owns sizing, persistence (`jc-scale-mode`), and the Enhanced profile. Enhanced selects Freeform; the default without saved settings is Native. The existing settings tests assert the profile choice but do not exercise filtering or viewport geometry.
+`src/games/johnny/ui/settings.ts` owns sizing, persistence (`jc-scale-mode`), and the Enhanced profile. Enhanced selects Freeform; the default without saved settings is Native. The existing settings tests assert the profile choice but do not exercise filtering or viewport geometry.
 
 Browser checks used the local Vite app and its actual `setupSettingsUI`, initialized manually on the import screen because proprietary game data is absent. The two original canvases remained in the DOM. Chromium viewport/DPR emulation establishes geometry and computed filtering only; it is not a game-image quality comparison or real browser zoom test.
 
@@ -66,7 +66,7 @@ Persist requested policy and explicit scale, not the transient computed scale. V
 
 Composite the existing background and foreground into a separate 640×480 staging canvas, in their existing order, then upload to a separate WebGL output canvas. Keep original contexts and canonical surfaces intact; no readback or alterations to engine frame output. Keep settings, HUD, controls, and previews outside the effect. Allocate the output buffer for its final device-pixel dimensions, not a low-resolution WebGL canvas that CSS scales again.
 
-Integration must cover more than `src/dgds/hosts/browser-frame-presenter.mjs`: `src/games/johnny/walking.mjs` draws directly to the foreground canvas, and `src/games/johnny/ui/transitions.mjs` performs direct wipes. Audit island, title and selection paths too. A presentation-only animation-frame sampler can cover these writers during a prototype; later, a shared dirty notification can avoid redundant uploads. Never introduce a second simulation clock or advance game state from the CRT loop. Do not call the existing presenter again to obtain pixels: it mutates fade state. Verify callback ordering to avoid stale intermediate frames.
+Integration must cover more than `src/dgds/hosts/browser-frame-presenter.ts`: `src/games/johnny/walking.ts` draws directly to the foreground canvas, and `src/games/johnny/ui/transitions.ts` performs direct wipes. Audit island, title and selection paths too. A presentation-only animation-frame sampler can cover these writers during a prototype; later, a shared dirty notification can avoid redundant uploads. Never introduce a second simulation clock or advance game state from the CRT loop. Do not call the existing presenter again to obtain pixels: it mutates fade state. Verify callback ordering to avoid stale intermediate frames.
 
 Tie scanline frequency to the actual 480 source rows and output sampling footprint; attenuate or disable modulation when resolution cannot resolve it. An arbitrary CSS striped overlay risks adding the very moiré being investigated. Judge motion as well as stills. Curvature would require an inset/overscan policy that retains every source edge and, where applicable, inverse pointer mapping; defer it.
 
