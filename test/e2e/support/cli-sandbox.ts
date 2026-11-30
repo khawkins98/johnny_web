@@ -92,6 +92,8 @@ export const snapshotDirState = (dirPath: string): DirStateSnapshot => {
     return { exists: true, entries };
 };
 
+const VITEST_ENV_KEYS = ['VITEST', 'VITEST_WORKER_ID', 'VITEST_POOL_ID', 'VITEST_MODE', 'TEST', 'NODE_ENV'] as const;
+
 export const runCommand = (
     command: string,
     args: readonly string[],
@@ -99,9 +101,14 @@ export const runCommand = (
 ): Promise<CommandResult> =>
     new Promise((resolve, reject) => {
         const timeoutMs = options.timeoutMs ?? 45_000;
+        const baseEnv: NodeJS.ProcessEnv = { ...process.env };
+        for (const key of VITEST_ENV_KEYS) {
+            delete baseEnv[key];
+        }
+        const childEnv = options.env ? { ...baseEnv, ...options.env } : baseEnv;
         const child = spawn(command, [...args], {
             cwd: options.cwd ?? REPO_ROOT,
-            env: options.env ? { ...process.env, ...options.env } : process.env,
+            env: childEnv,
             stdio: ['pipe', 'pipe', 'pipe'],
         });
 

@@ -16,6 +16,8 @@ interface TvCabinetOptions {
     isCurrentMount?: () => boolean;
     onCycleSpeed?: () => void;
     onCyclePicturePreset?: () => string | undefined;
+    getPicturePresetName?: () => string;
+    subscribePicturePreset?: (listener: (name: string) => void) => () => void;
     onTvTabChange?: (visible: boolean) => void;
     onPlaybackChange?: () => void;
 }
@@ -38,6 +40,8 @@ export function createTvCabinet({
     isCurrentMount = () => true,
     onCycleSpeed,
     onCyclePicturePreset,
+    getPicturePresetName,
+    subscribePicturePreset,
     onTvTabChange,
     onPlaybackChange,
 }: TvCabinetOptions): TvCabinetHandle {
@@ -185,14 +189,26 @@ export function createTvCabinet({
         screenMessage(`Speed · ${browserPlayback.rate}×`);
     };
 
+    const syncPicturePresetLabel = (name: string): void => {
+        if (destroyed || !name) return;
+        tvPictureBtn.title = `Picture · ${name}`;
+        tvPictureBtn.setAttribute('aria-label', `Picture preset ${name}; next preset`);
+    };
+
+    syncPicturePresetLabel(getPicturePresetName?.() ?? '');
+
+    const unsubscribePicturePreset =
+        subscribePicturePreset?.((name) => {
+            if (!destroyed && isCurrentMount()) syncPicturePresetLabel(name);
+        }) ?? (() => {});
+
     tvPictureBtn.onclick = () => {
         if (destroyed || !isCurrentMount()) return;
         const name = onCyclePicturePreset?.();
         if (name) {
             pictureTurns++;
             tvPicturePaint.style.setProperty('--dial-angle', `${pictureTurns * 45}deg`);
-            tvPictureBtn.title = `Picture · ${name}`;
-            tvPictureBtn.setAttribute('aria-label', `Picture preset ${name}; next preset`);
+            syncPicturePresetLabel(name);
             screenMessage(name);
         }
     };
@@ -212,6 +228,7 @@ export function createTvCabinet({
         lastOverlayRect = null;
         win.clearTimeout(osdTimer);
         unsubscribePlayback();
+        unsubscribePicturePreset();
         unsubscribeTvTabUi();
         unsubscribeTvTabPref();
         tvPauseBtn.onclick = null;

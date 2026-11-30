@@ -256,14 +256,33 @@ export function waitForStart({
             help?.classList.remove('visible');
             helpBtn?.setAttribute('aria-expanded', 'false');
 
-            const openSettings = () => settings.open();
+            const closeHelp = (restoreFocus = false): boolean => {
+                if (!help || !help.classList.contains('visible')) return false;
+                help.classList.remove('visible');
+                helpBtn?.setAttribute('aria-expanded', 'false');
+                if (restoreFocus) helpBtn?.focus?.();
+                return true;
+            };
+            const openSettings = () => {
+                closeHelp(false);
+                settings.open();
+            };
             const toggleHelp = () => {
                 if (!help) return;
                 const visible = help.classList.toggle('visible');
                 helpBtn?.setAttribute('aria-expanded', String(visible));
             };
+            const titleDoc =
+                overlay?.ownerDocument ?? help?.ownerDocument ?? helpBtn?.ownerDocument ?? globalThis.document;
+            const onKeyDown = (event: KeyboardEvent) => {
+                if (event.key !== 'Escape') return;
+                if (closeHelp(true)) {
+                    event.preventDefault();
+                }
+            };
             settingsBtn?.addEventListener('click', openSettings, { signal: startAbort.signal });
             helpBtn?.addEventListener('click', toggleHelp, { signal: startAbort.signal });
+            titleDoc?.addEventListener('keydown', onKeyDown, { signal: startAbort.signal });
 
             const start = () => {
                 if (settled || startAbort.signal.aborted || signal?.aborted) return;

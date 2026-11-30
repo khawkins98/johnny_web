@@ -18,6 +18,8 @@ interface EnhancedSettingsHandle {
     open: () => void;
     openPicture?: () => void;
     cyclePicturePreset?: () => string;
+    getPicturePresetName?: () => string;
+    subscribePicturePreset?: (listener: (name: string) => void) => () => void;
     refreshLayout?: () => void;
 }
 
@@ -78,6 +80,8 @@ export function setupEnhancedUI({
         isCurrentMount,
         onCycleSpeed: () => shelf.cycleSpeed(),
         onCyclePicturePreset: () => settings?.cyclePicturePreset?.(),
+        getPicturePresetName: () => settings?.getPicturePresetName?.() ?? '',
+        subscribePicturePreset: (listener) => settings?.subscribePicturePreset?.(listener) ?? (() => {}),
         onTvTabChange: () => {
             if (initialized) shelf.syncRestoreBar();
         },

@@ -164,6 +164,9 @@ export function setupCrtSettings(
             return (Object.keys(normalized) as Array<keyof CrtSettings>).every((k) => current[k] === normalized[k]);
         });
     }
+    const presetListeners = new Set<(name: string) => void>();
+    let lastPresetName = '';
+    const getPresetName = (): string => currentChoice(choices())?.name ?? 'Custom tuning';
     function syncLook(): void {
         const options = choices();
         look.replaceChildren(...options.map((p) => createOption(doc, p.name, p.id)));
@@ -171,6 +174,11 @@ export function setupCrtSettings(
         customOption.disabled = true;
         look.append(customOption);
         look.value = currentChoice(options)?.id ?? 'custom';
+        const resolvedName = getPresetName();
+        if (resolvedName !== lastPresetName) {
+            lastPresetName = resolvedName;
+            for (const listener of presetListeners) listener(resolvedName);
+        }
     }
     function applyChoice(next: PictureChoice): string {
         enabled.checked = !next.off;
@@ -199,6 +207,18 @@ export function setupCrtSettings(
         const index = current ? options.indexOf(current) : -1;
         const next = options[(index + 1) % options.length];
         return next ? applyChoice(next) : '';
+    };
+    presentation.getPresetName = getPresetName;
+    presentation.subscribePresetChange = (listener) => {
+        presetListeners.add(listener);
+        return () => {
+            presetListeners.delete(listener);
+        };
+    };
+    const disposePresentation = presentation.dispose;
+    presentation.dispose = () => {
+        presetListeners.clear();
+        disposePresentation();
     };
     syncLook();
     show();

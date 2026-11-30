@@ -16,6 +16,8 @@ interface SettingsUIHandle {
     close: () => void;
     restart: () => void;
     cyclePicturePreset: () => string;
+    getPicturePresetName: () => string;
+    subscribePicturePreset: (listener: (name: string) => void) => () => void;
     openPicture: () => void;
     refreshLayout: () => void;
     destroy: () => void;
@@ -93,6 +95,8 @@ export function setupSettingsUI({
         close: dialog.close,
         restart,
         cyclePicturePreset: () => sections.crt.cyclePreset?.() ?? '',
+        getPicturePresetName: () => sections.crt.getPresetName?.() ?? '',
+        subscribePicturePreset: (listener) => sections.crt.subscribePresetChange?.(listener) ?? (() => {}),
         openPicture: () => {
             dialog.open();
             sections.crt.openPicture?.();
