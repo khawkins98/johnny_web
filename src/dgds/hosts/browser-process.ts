@@ -205,7 +205,6 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         }
     }
     runtime.setPlaybackRate(browserPlayback.rate);
-    activeRuntime = runtime;
     const framePresenter = createBrowserFramePresenter({
         context,
         mainContext,
@@ -213,21 +212,6 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         backgroundDecorator,
         preserveInitialForeground: Boolean(runtimeInitialState.hostManagedTransitions),
     });
-    activeFramePresenter = framePresenter;
-
-    if (!runtimeInitialState.trace) {
-        const activeTrace = ensureDiagnosticTrace();
-        if (activeTrace) {
-            runtime.state.trace = activeTrace;
-            activeTrace.record('runtime-start', {
-                recordedAt: new Date().toISOString(),
-                engine: runtime.describe(),
-            });
-        }
-    }
-    if (diagnostics.console) {
-        browserLogger.log('[DGDS] Diagnostics session', runtimeSessionInfo());
-    }
 
     const scheduler = createBrowserScheduler({ isPaused: () => browserPlayback.paused });
     let finished = false;
@@ -260,8 +244,26 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         onComplete?.({ reason });
         return true;
     };
+
+    // Publish all active runtime slot bindings together after construction succeeds.
+    activeRuntime = runtime;
+    activeFramePresenter = framePresenter;
     activeStop = finish;
     activeOwner = owner ?? null;
+
+    if (!runtimeInitialState.trace) {
+        const activeTrace = ensureDiagnosticTrace();
+        if (activeTrace) {
+            runtime.state.trace = activeTrace;
+            activeTrace.record('runtime-start', {
+                recordedAt: new Date().toISOString(),
+                engine: runtime.describe(),
+            });
+        }
+    }
+    if (diagnostics.console) {
+        browserLogger.log('[DGDS] Diagnostics session', runtimeSessionInfo());
+    }
     scheduler.start((baseTicks) => {
         const state = runtime.state;
         state.speedRemainder += baseTicks * state.playbackRate;

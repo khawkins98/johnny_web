@@ -597,9 +597,9 @@ export const writeFilesAtomically = (
             }
 
             const effectiveTargets: readonly TransactionTarget[] = staged.some(
-                (entry) => !entry.existed && entry.backedUp,
+                (entry) => entry.backedUp !== entry.existed,
             )
-                ? staged.map(({ name, existed, backedUp }) => ({ name, existed: existed || backedUp }))
+                ? staged.map(({ name, backedUp }) => ({ name, existed: backedUp }))
                 : transactionTargets;
             if (effectiveTargets !== transactionTargets) {
                 updateLockPhase(targetDir, lockPath, lock.token, 'swapping', effectiveTargets, ops);

@@ -260,6 +260,8 @@ describe('browser process lifecycle', () => {
                 random: () => 0,
             }),
         ).not.toThrow();
+        expect(__DEBUG__.jumpToScene(1)).toBe(false);
+        expect(() => __DEBUG__.stepScene(1)).not.toThrow();
 
         expect(() =>
             startProcess({

@@ -373,7 +373,13 @@ export async function loadBrowserPresentationResources({
             });
         }
 
-        if (game.resources.activity && resourceProvider.has(game.resources.activity)) {
+        if (game.resources.activity) {
+            if (!resourceProvider.has(game.resources.activity)) {
+                return reportDataError({
+                    missing: [game.resources.activity],
+                    detail: `Could not parse game data: missing ${game.resources.activity}`,
+                });
+            }
             let loadedActivity: unknown;
             try {
                 loadedActivity = resourceProvider.resolve(game.resources.activity);

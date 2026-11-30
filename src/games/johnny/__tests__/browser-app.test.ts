@@ -198,7 +198,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -239,7 +242,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -299,7 +305,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -356,7 +365,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -414,7 +426,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -514,7 +529,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -614,7 +632,10 @@ describe('Johnny Castaway composition root', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'INTRO.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'ACTIVITY.ADS', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });

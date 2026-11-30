@@ -9,6 +9,8 @@
         "erasableSyntaxOnly": true,
         "strict": true,
         "noUncheckedIndexedAccess": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
         "allowJs": true,
         "checkJs": false,
         "skipLibCheck": true,

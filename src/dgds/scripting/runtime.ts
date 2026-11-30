@@ -819,7 +819,8 @@ export class DgdsRuntime {
     jumpToScene(tagId: number, { single = true } = {}): boolean {
         const state = this.state;
         if (state.type !== 'ADS') return false;
-        const data = state.data as LoadedAdsResource;
+        const data = state.data as LoadedAdsResource | null | undefined;
+        if (!data?.scenes) return false;
         const sceneIndex = data.scenes.findIndex((scene) => scene.tagId?.id === tagId);
         if (sceneIndex === -1) return false;
 
@@ -858,7 +859,8 @@ export class DgdsRuntime {
     stepScene(direction: number): void {
         const state = this.state;
         if (state.type !== 'ADS') return;
-        const data = state.data as LoadedAdsResource;
+        const data = state.data as LoadedAdsResource | null | undefined;
+        if (!data?.scenes) return;
         const scenes = data.scenes.filter((scene) => scene.tagId?.id);
         const currentTag = data.scenes[state.currentScene]?.tagId?.id;
         const currentIndex = Math.max(

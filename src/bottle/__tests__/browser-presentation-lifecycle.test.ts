@@ -105,7 +105,7 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         };
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [],
+                entries: [{ name: 'SCENE.ADS', data: { resources: [], scenes: [] } }],
                 loadEntry: () => introResource,
             }),
         });

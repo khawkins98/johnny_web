@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildSyntheticAds } from '../../../test/e2e/fixtures/synthetic-dgds.ts';
 import { MAX_ARCHIVE_INPUT_BYTES } from '../../dgds/archive/tscomp.ts';
 import { runBrowserPresentation, waitForStart } from '../browser-presentation.ts';
 import { showDataError, clearDataErrorListeners, dismissDataError } from '../data-error-overlay.ts';
@@ -1174,19 +1175,27 @@ describe('starting playback', () => {
             scr[33] = 0x12;
             scr[34] = 0x34;
 
-            const arc = new Uint8Array(17 + scr.length);
+            const ads = buildSyntheticAds([1]);
+            const adsOffset = 17 + scr.length;
+
+            const arc = new Uint8Array(adsOffset + 17 + ads.length);
             const arcView = new DataView(arc.buffer);
             writeAscii(arc, 0, 'INTRO.SCR');
             arcView.setUint32(13, scr.length, true);
             arc.set(scr, 17);
+            writeAscii(arc, adsOffset, 'ACTIVITY.ADS');
+            arcView.setUint32(adsOffset + 13, ads.length, true);
+            arc.set(ads, adsOffset + 17);
 
-            const map = new Uint8Array(29);
+            const map = new Uint8Array(37);
             const mapView = new DataView(map.buffer);
             map[4] = 1;
             writeAscii(map, 6, 'GAME.PAK');
-            mapView.setUint16(19, 1, true);
+            mapView.setUint16(19, 2, true);
             mapView.setUint16(21, scr.length, true);
             mapView.setUint32(25, 0, true);
+            mapView.setUint16(29, ads.length, true);
+            mapView.setUint32(33, adsOffset, true);
 
             const snd = new Uint8Array(0);
             return {
@@ -1214,7 +1223,7 @@ describe('starting playback', () => {
                 map: 'WORLD.MAP',
                 archive: 'GAME.PAK',
                 intro: 'INTRO.SCR',
-                activity: 'BRIDGE.SCN',
+                activity: 'ACTIVITY.ADS',
                 archiveSpec: { rawEntries: ['WORLD.MAP'], compressedEntries: [] },
             },
             background: {},

@@ -403,7 +403,10 @@ describe('non-Johnny Bottle game package integration', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -455,7 +458,10 @@ describe('non-Johnny Bottle game package integration', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -548,7 +554,10 @@ describe('non-Johnny Bottle game package integration', () => {
 
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -620,7 +629,10 @@ describe('non-Johnny Bottle game package integration', () => {
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
         mocks.loadResources.mockReturnValue({
             getResource: () => ({
-                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -764,7 +776,10 @@ describe('non-Johnny Bottle game package integration', () => {
         mocks.loadFiles.mockResolvedValueOnce([buf, buf, buf]);
         mocks.loadResources.mockReturnValueOnce({
             getResource: () => ({
-                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { resources: [], scenes: [] } },
+                ],
                 loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
             }),
         });
@@ -817,5 +832,28 @@ describe('non-Johnny Bottle game package integration', () => {
         expect(document.getElementById('sq-detail')!.textContent).toContain(
             'BRIDGE.SCN is not a valid ADS activity script.',
         );
+    });
+
+    it('surfaces data-error instead of starting playback when configured activity is missing from the archive', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValueOnce([buf, buf, buf]);
+        mocks.loadResources.mockReturnValueOnce({
+            getResource: () => ({
+                entries: [{ name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } }],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        await runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            autoStart: () => true,
+            setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+        });
+
+        expect(overlays).toEqual(['data-error']);
+        expect(mocks.startProcess).not.toHaveBeenCalled();
+        expect(document.getElementById('sq-detail')!.textContent).toContain('missing BRIDGE.SCN');
     });
 });

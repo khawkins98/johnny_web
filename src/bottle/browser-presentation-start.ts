@@ -232,6 +232,7 @@ export function waitForStart({
         const startAbort = new AbortController();
         const abortStartOverlay = (): void => {
             startAbort.abort();
+            signal?.removeEventListener('abort', onAbort);
             overlay?.classList.remove('visible');
         };
         const onAbort = () => {
@@ -308,7 +309,6 @@ export function waitForStart({
             }
         } catch (err) {
             abortStartOverlay();
-            signal?.removeEventListener('abort', onAbort);
             if (titleOverlayPublished && !signal?.aborted) {
                 try {
                     notifyOverlay?.('none');
