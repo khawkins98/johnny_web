@@ -110,25 +110,27 @@ describe('dom-context helpers and owning-document isolation', () => {
 
         const iframe = document.createElement('iframe');
         document.body.appendChild(iframe);
-        const frameDoc = iframe.contentDocument!;
-        const frameWin = iframe.contentWindow!;
-        const frameDiv = frameDoc.createElement('div');
-        const frameSvg = frameDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        frameDoc.body.append(frameDiv, frameSvg);
+        try {
+            const frameDoc = iframe.contentDocument!;
+            const frameWin = iframe.contentWindow!;
+            const frameDiv = frameDoc.createElement('div');
+            const frameSvg = frameDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            frameDoc.body.append(frameDiv, frameSvg);
 
-        expect(frameWin).not.toBe(window);
-        expect(ownerDoc(frameDiv)).toBe(frameDoc);
-        expect(ownerWin(frameDiv)).toBe(frameWin);
-        expect(ownerWin(frameDoc)).toBe(frameWin);
+            expect(frameWin).not.toBe(window);
+            expect(ownerDoc(frameDiv)).toBe(frameDoc);
+            expect(ownerWin(frameDiv)).toBe(frameWin);
+            expect(ownerWin(frameDoc)).toBe(frameWin);
 
-        expect(isNodeIn(frameWin, frameDiv)).toBe(true);
-        expect(isElementIn(frameWin, frameDiv)).toBe(true);
-        expect(isHtmlElementIn(frameWin, frameDiv)).toBe(true);
-        expect(isElementIn(frameWin, frameSvg)).toBe(true);
-        expect(isHtmlElementIn(frameWin, frameSvg)).toBe(false);
-        expect(isNodeIn(frameWin, {})).toBe(false);
-
-        iframe.remove();
+            expect(isNodeIn(frameWin, frameDiv)).toBe(true);
+            expect(isElementIn(frameWin, frameDiv)).toBe(true);
+            expect(isHtmlElementIn(frameWin, frameDiv)).toBe(true);
+            expect(isElementIn(frameWin, frameSvg)).toBe(true);
+            expect(isHtmlElementIn(frameWin, frameSvg)).toBe(false);
+            expect(isNodeIn(frameWin, {})).toBe(false);
+        } finally {
+            iframe.remove();
+        }
     });
 
     it('mounts CRT controls and settings in a secondary document including all created <option> nodes', () => {
@@ -163,8 +165,11 @@ describe('dom-context helpers and owning-document isolation', () => {
         const settingsHost = childDoc.createElement('section');
         childDoc.body.appendChild(settingsHost);
         const presentation = setupCrtSettings(settingsHost, { preferences });
-        assertAllOwnedBy(settingsHost, childDoc);
-        presentation.dispose();
+        try {
+            assertAllOwnedBy(settingsHost, childDoc);
+        } finally {
+            presentation.dispose();
+        }
 
         expect(document.body.children).toHaveLength(1);
         expect(controls.getSettings().bypass).toBe(false);
@@ -191,30 +196,31 @@ describe('dom-context helpers and owning-document isolation', () => {
             doc: childDoc,
             storyController: { getStoryDay: () => 3, resetStory: () => 1 },
         });
+        try {
+            const overlay = childDoc.getElementById('settings-overlay')!;
+            const cog = childDoc.getElementById('settings-cog')!;
+            expect(overlay.ownerDocument).toBe(childDoc);
+            expect(cog.ownerDocument).toBe(childDoc);
+            assertAllOwnedBy(overlay, childDoc);
 
-        const overlay = childDoc.getElementById('settings-overlay')!;
-        const cog = childDoc.getElementById('settings-cog')!;
-        expect(overlay.ownerDocument).toBe(childDoc);
-        expect(cog.ownerDocument).toBe(childDoc);
-        assertAllOwnedBy(overlay, childDoc);
+            // Full view button detects #enhanced-hud in childDoc (not global document).
+            const fullBtn = overlay.querySelector<HTMLButtonElement>('[data-setting="fullscreen"]')!;
+            expect(fullBtn.disabled).toBe(false);
 
-        // Full view button detects #enhanced-hud in childDoc (not global document).
-        const fullBtn = overlay.querySelector<HTMLButtonElement>('[data-setting="fullscreen"]')!;
-        expect(fullBtn.disabled).toBe(false);
+            // Opening isolates siblings in childDoc without touching global document siblings.
+            settings.open();
+            expect(childDoc.getElementById('root')!.inert).toBe(true);
+            expect(childDoc.getElementById('sibling')!.inert).toBe(true);
+            expect(document.getElementById('root')!.inert).toBeUndefined();
+            expect(globalSibling.inert).toBeUndefined();
 
-        // Opening isolates siblings in childDoc without touching global document siblings.
-        settings.open();
-        expect(childDoc.getElementById('root')!.inert).toBe(true);
-        expect(childDoc.getElementById('sibling')!.inert).toBe(true);
-        expect(document.getElementById('root')!.inert).toBeUndefined();
-        expect(globalSibling.inert).toBeUndefined();
-
-        // Viewport scaler updates childDoc #root without mutating global #root.
-        applyScaling('stretch', false, { doc: childDoc });
-        expect(childDoc.getElementById('root')!.style.width).toBe('100vw');
-        expect(document.getElementById('root')!.style.width).toBe('');
-
-        settings.destroy();
+            // Viewport scaler updates childDoc #root without mutating global #root.
+            applyScaling('stretch', false, { doc: childDoc });
+            expect(childDoc.getElementById('root')!.style.width).toBe('100vw');
+            expect(document.getElementById('root')!.style.width).toBe('');
+        } finally {
+            settings.destroy();
+        }
         expect(childDoc.getElementById('settings-overlay')).toBeNull();
         expect(childDoc.getElementById('settings-cog')).toBeNull();
     });
@@ -243,19 +249,20 @@ describe('dom-context helpers and owning-document isolation', () => {
                 startRun: vi.fn(),
             },
         });
+        try {
+            expect(enhanced.hud.ownerDocument).toBe(childDoc);
+            expect(childDoc.getElementById('jc-cabinet')).not.toBeNull();
+            expect(childDoc.getElementById('jc-pause-overlay')!.ownerDocument).toBe(childDoc);
+            expect(childDoc.getElementById('jc-tv-osd')!.ownerDocument).toBe(childDoc);
+            expect(childDoc.getElementById('jc-deck-restore-bar')!.ownerDocument).toBe(childDoc);
+            expect(childDoc.getElementById('jc-log')).not.toBeNull();
+            expect(childDoc.querySelectorAll('#jc-jump-gag option').length).toBeGreaterThan(0);
 
-        expect(enhanced.hud.ownerDocument).toBe(childDoc);
-        expect(childDoc.getElementById('jc-cabinet')).not.toBeNull();
-        expect(childDoc.getElementById('jc-pause-overlay')!.ownerDocument).toBe(childDoc);
-        expect(childDoc.getElementById('jc-tv-osd')!.ownerDocument).toBe(childDoc);
-        expect(childDoc.getElementById('jc-deck-restore-bar')!.ownerDocument).toBe(childDoc);
-        expect(childDoc.getElementById('jc-log')).not.toBeNull();
-        expect(childDoc.querySelectorAll('#jc-jump-gag option').length).toBeGreaterThan(0);
-
-        assertAllOwnedBy(childDoc.body, childDoc);
-        expect(document.body.childElementCount).toBe(0);
-
-        enhanced.destroy();
+            assertAllOwnedBy(childDoc.body, childDoc);
+            expect(document.body.childElementCount).toBe(0);
+        } finally {
+            enhanced.destroy();
+        }
         expect(childDoc.getElementById('enhanced-hud')).toBeNull();
         expect(childDoc.getElementById('jc-pause-overlay')).toBeNull();
         expect(childDoc.getElementById('jc-tv-osd')).toBeNull();
@@ -294,67 +301,72 @@ describe('dom-context helpers and owning-document isolation', () => {
                 snapshot: () => [{ script: 'FISHY.ADS', tagId: 5 }],
             },
         });
+        try {
+            statusListener!(status);
+            dialog.open();
 
-        statusListener!(status);
-        dialog.open();
+            const overlay = childDoc.getElementById('scene-flow-overlay')!;
+            const notice = childDoc.getElementById('timeline-clock-notice')!;
+            expect(overlay.ownerDocument).toBe(childDoc);
+            expect(notice.ownerDocument).toBe(childDoc);
+            assertAllOwnedBy(overlay, childDoc);
+            assertAllOwnedBy(notice, childDoc);
 
-        const overlay = childDoc.getElementById('scene-flow-overlay')!;
-        const notice = childDoc.getElementById('timeline-clock-notice')!;
-        expect(overlay.ownerDocument).toBe(childDoc);
-        expect(notice.ownerDocument).toBe(childDoc);
-        assertAllOwnedBy(overlay, childDoc);
-        assertAllOwnedBy(notice, childDoc);
+            // Switch to detail view via diary entry Shift-click so scene-outline and appendNames run in childDoc.
+            const diaryEntry = overlay.querySelector<HTMLButtonElement>('.island-diary-entry')!;
+            diaryEntry.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+            expect(overlay.querySelector('.scene-flow-outline')).not.toBeNull();
+            assertAllOwnedBy(overlay, childDoc);
 
-        // Switch to detail view via diary entry Shift-click so scene-outline and appendNames run in childDoc.
-        const diaryEntry = overlay.querySelector<HTMLButtonElement>('.island-diary-entry')!;
-        diaryEntry.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
-        expect(overlay.querySelector('.scene-flow-outline')).not.toBeNull();
-        assertAllOwnedBy(overlay, childDoc);
+            // Verify direct helpers isolate to childDoc as well.
+            const directContainer = childDoc.createElement('div');
+            childDoc.body.appendChild(directContainer);
+            const directNotice = createClockNotice({ container: directContainer, preferences });
+            try {
+                directNotice.update({ storyDay: 3, band: 'night', preview: true });
+                assertAllOwnedBy(directContainer, childDoc);
+            } finally {
+                directNotice.destroy();
+            }
 
-        // Verify direct helpers isolate to childDoc as well.
-        const directContainer = childDoc.createElement('div');
-        childDoc.body.appendChild(directContainer);
-        const directNotice = createClockNotice({ container: directContainer, preferences });
-        directNotice.update({ storyDay: 3, band: 'night', preview: true });
-        assertAllOwnedBy(directContainer, childDoc);
-        directNotice.destroy();
+            const mapHost = childDoc.createElement('div');
+            childDoc.body.appendChild(mapHost);
+            renderIslandMap(mapHost, {
+                live: { day: 1, band: 'early', gag: { script: 'FISHY.ADS', tagId: 5 } },
+                today: 1,
+                gagName: () => 'Johnny fishes',
+                makeCard: ({ name }) => {
+                    const card = childDoc.createElement('div');
+                    card.textContent = name;
+                    return card;
+                },
+                onStep: vi.fn(),
+            });
+            assertAllOwnedBy(mapHost, childDoc);
 
-        const mapHost = childDoc.createElement('div');
-        childDoc.body.appendChild(mapHost);
-        renderIslandMap(mapHost, {
-            live: { day: 1, band: 'early', gag: { script: 'FISHY.ADS', tagId: 5 } },
-            today: 1,
-            gagName: () => 'Johnny fishes',
-            makeCard: ({ name }) => {
-                const card = childDoc.createElement('div');
-                card.textContent = name;
-                return card;
-            },
-            onStep: vi.fn(),
-        });
-        assertAllOwnedBy(mapHost, childDoc);
+            const stepperHost = childDoc.createElement('div');
+            childDoc.body.appendChild(stepperHost);
+            renderStoryStepper(stepperHost, {
+                step: { level: 'home', day: 1, band: 'early', gag: null },
+                live: { day: 1, band: 'early', gag: null },
+                gagName: () => 'Johnny fishes',
+                onStep: vi.fn(),
+                onLive: vi.fn(),
+            });
+            assertAllOwnedBy(stepperHost, childDoc);
 
-        const stepperHost = childDoc.createElement('div');
-        childDoc.body.appendChild(stepperHost);
-        renderStoryStepper(stepperHost, {
-            step: { level: 'home', day: 1, band: 'early', gag: null },
-            live: { day: 1, band: 'early', gag: null },
-            gagName: () => 'Johnny fishes',
-            onStep: vi.fn(),
-            onLive: vi.fn(),
-        });
-        assertAllOwnedBy(stepperHost, childDoc);
+            const textHost = childDoc.createElement('p');
+            appendNames(textHost, 'After "CASTS LINE" finishes');
+            assertAllOwnedBy(textHost, childDoc);
 
-        const textHost = childDoc.createElement('p');
-        appendNames(textHost, 'After "CASTS LINE" finishes');
-        assertAllOwnedBy(textHost, childDoc);
+            for (const link of renderSourceLinks('FISHY.ADS', childDoc)) {
+                expect(link.ownerDocument).toBe(childDoc);
+            }
 
-        for (const link of renderSourceLinks('FISHY.ADS', childDoc)) {
-            expect(link.ownerDocument).toBe(childDoc);
+            expect(document.body.childElementCount).toBe(0);
+        } finally {
+            dialog.destroy();
         }
-
-        expect(document.body.childElementCount).toBe(0);
-        dialog.destroy();
         expect(childDoc.getElementById('scene-flow-overlay')).toBeNull();
         expect(childDoc.getElementById('timeline-clock-notice')).toBeNull();
     });
@@ -379,114 +391,131 @@ describe('dom-context helpers and owning-document isolation', () => {
     it('isolates event listeners, media queries, computed styles, and cross-realm guards to the owning window', () => {
         const iframe = document.createElement('iframe');
         document.body.appendChild(iframe);
-        const frameDoc = iframe.contentDocument!;
-        const frameWin = iframe.contentWindow! as Window & typeof globalThis;
-        frameDoc.body.innerHTML = '<div id="root"><canvas></canvas></div><div id="sibling"></div>';
+        try {
+            const frameDoc = iframe.contentDocument!;
+            const frameWin = iframe.contentWindow! as Window & typeof globalThis;
+            frameDoc.body.innerHTML = '<div id="root"><canvas></canvas></div><div id="sibling"></div>';
 
-        // 1. Settings dialog listens to frameWin keydown and isolates frameDoc HTMLElement siblings.
-        const settingsState = createJohnnyUIState();
-        const settingsDialog = createSettingsDialog({
-            uiState: settingsState,
-            onRestart: vi.fn(),
-            doc: frameDoc,
-        });
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
-        expect(settingsState.getState().activeDialog).toBe('none');
+            // 1. Settings dialog listens to frameWin keydown and isolates frameDoc HTMLElement siblings.
+            const settingsState = createJohnnyUIState();
+            const settingsDialog = createSettingsDialog({
+                uiState: settingsState,
+                onRestart: vi.fn(),
+                doc: frameDoc,
+            });
+            try {
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }));
+                expect(settingsState.getState().activeDialog).toBe('none');
 
-        frameWin.dispatchEvent(new frameWin.KeyboardEvent('keydown', { key: 's', bubbles: true }));
-        expect(settingsState.getState().activeDialog).toBe('settings');
-        expect(frameDoc.getElementById('sibling')!.inert).toBe(true);
-        settingsDialog.destroy();
+                frameWin.dispatchEvent(new frameWin.KeyboardEvent('keydown', { key: 's', bubbles: true }));
+                expect(settingsState.getState().activeDialog).toBe('settings');
+                expect(frameDoc.getElementById('sibling')!.inert).toBe(true);
+            } finally {
+                settingsDialog.destroy();
+            }
 
-        // 2. Floating cog listens to frameWin mousemove, ignoring global window mousemove.
-        const cog = createFloatingCog({
-            id: 'frame-cog',
-            icon: '⚙',
-            label: 'Options',
-            shortcut: 'S',
-            isOpen: () => false,
-            onOpen: vi.fn(),
-            doc: frameDoc,
-        });
-        window.dispatchEvent(new MouseEvent('mousemove'));
-        expect(cog.element.classList.contains('is-visible')).toBe(false);
-        frameWin.dispatchEvent(new frameWin.MouseEvent('mousemove'));
-        expect(cog.element.classList.contains('is-visible')).toBe(true);
-        cog.destroy();
+            // 2. Floating cog listens to frameWin mousemove, ignoring global window mousemove.
+            const cog = createFloatingCog({
+                id: 'frame-cog',
+                icon: '⚙',
+                label: 'Options',
+                shortcut: 'S',
+                isOpen: () => false,
+                onOpen: vi.fn(),
+                doc: frameDoc,
+            });
+            try {
+                window.dispatchEvent(new MouseEvent('mousemove'));
+                expect(cog.element.classList.contains('is-visible')).toBe(false);
+                frameWin.dispatchEvent(new frameWin.MouseEvent('mousemove'));
+                expect(cog.element.classList.contains('is-visible')).toBe(true);
+            } finally {
+                cog.destroy();
+            }
 
-        // 3. Timeline dialog listens to frameWin keydown and handles cross-realm Node checks in About box.
-        const timelineState = createJohnnyUIState();
-        const preferences = createPreferencesStore({ storage: createMemoryStorage() });
-        const timeline = createTimelineDialog({
-            uiState: timelineState,
-            preferences,
-            doc: frameDoc,
-        });
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
-        expect(timelineState.getState().activeDialog).toBe('none');
-        frameWin.dispatchEvent(new frameWin.KeyboardEvent('keydown', { key: 't', bubbles: true }));
-        expect(timelineState.getState().activeDialog).toBe('timeline');
+            // 3. Timeline dialog listens to frameWin keydown and handles cross-realm Node checks in About box.
+            const timelineState = createJohnnyUIState();
+            const preferences = createPreferencesStore({ storage: createMemoryStorage() });
+            const timeline = createTimelineDialog({
+                uiState: timelineState,
+                preferences,
+                doc: frameDoc,
+            });
+            try {
+                window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
+                expect(timelineState.getState().activeDialog).toBe('none');
+                frameWin.dispatchEvent(new frameWin.KeyboardEvent('keydown', { key: 't', bubbles: true }));
+                expect(timelineState.getState().activeDialog).toBe('timeline');
 
-        const about = frameDoc.getElementById('scene-flow-about') as HTMLDetailsElement;
-        about.open = true;
-        frameDoc.getElementById('scene-flow-modal')!.click();
-        expect(about.open).toBe(false);
-        timeline.destroy();
+                const about = frameDoc.getElementById('scene-flow-about') as HTMLDetailsElement;
+                about.open = true;
+                frameDoc.getElementById('scene-flow-modal')!.click();
+                expect(about.open).toBe(false);
+            } finally {
+                timeline.destroy();
+            }
 
-        // 4. isolateDialog skips cross-realm SVGElement and isolates cross-realm HTMLElement.
-        const svg = frameDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        const overlay = frameDoc.createElement('div');
-        frameDoc.body.append(svg, overlay);
-        const release = isolateDialog(overlay);
-        expect((svg as unknown as { inert?: boolean }).inert).toBeUndefined();
-        expect(frameDoc.getElementById('sibling')!.inert).toBe(true);
-        release();
-        svg.remove();
-        overlay.remove();
+            // 4. isolateDialog skips cross-realm SVGElement and isolates cross-realm HTMLElement.
+            const svg = frameDoc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            const overlay = frameDoc.createElement('div');
+            frameDoc.body.append(svg, overlay);
+            const release = isolateDialog(overlay);
+            try {
+                expect((svg as unknown as { inert?: boolean }).inert).toBeUndefined();
+                expect(frameDoc.getElementById('sibling')!.inert).toBe(true);
+            } finally {
+                release();
+                svg.remove();
+                overlay.remove();
+            }
 
-        // 5. playStepEntrance respects frameWin.matchMedia('(prefers-reduced-motion: reduce)').
-        vi.stubGlobal('matchMedia', () => ({ matches: false }));
-        Object.defineProperty(frameWin, 'matchMedia', {
-            configurable: true,
-            value: vi.fn(() => ({ matches: true })),
-        });
-        const stepRoot = frameDoc.createElement('section');
-        stepRoot.innerHTML = '<div class="story-steps-grid"><button></button></div>';
-        stepRoot.animate = vi.fn();
-        const btn = stepRoot.querySelector('button')!;
-        btn.animate = vi.fn();
-        frameDoc.body.appendChild(stepRoot);
-        playStepEntrance(stepRoot, { direction: 'forward' });
-        expect(btn.animate).not.toHaveBeenCalled();
+            // 5. playStepEntrance respects frameWin.matchMedia('(prefers-reduced-motion: reduce)').
+            vi.stubGlobal('matchMedia', () => ({ matches: false }));
+            Object.defineProperty(frameWin, 'matchMedia', {
+                configurable: true,
+                value: vi.fn(() => ({ matches: true })),
+            });
+            const stepRoot = frameDoc.createElement('section');
+            stepRoot.innerHTML = '<div class="story-steps-grid"><button></button></div>';
+            stepRoot.animate = vi.fn();
+            const btn = stepRoot.querySelector('button')!;
+            btn.animate = vi.fn();
+            frameDoc.body.appendChild(stepRoot);
+            playStepEntrance(stepRoot, { direction: 'forward' });
+            expect(btn.animate).not.toHaveBeenCalled();
 
-        // 6. Viewport scaler and restingTop use frameWin metrics, computed styles, and resize events.
-        Object.defineProperty(frameWin, 'innerWidth', { configurable: true, value: 1600 });
-        Object.defineProperty(frameWin, 'innerHeight', { configurable: true, value: 1200 });
-        const frameComputedSpy = vi.spyOn(frameWin, 'getComputedStyle');
-        const deck = frameDoc.createElement('div');
-        deck.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
-        frameDoc.body.appendChild(deck);
-        restingTop(deck);
-        expect(frameComputedSpy).toHaveBeenCalledWith(deck);
+            // 6. Viewport scaler and restingTop use frameWin metrics, computed styles, and resize events.
+            Object.defineProperty(frameWin, 'innerWidth', { configurable: true, value: 1600 });
+            Object.defineProperty(frameWin, 'innerHeight', { configurable: true, value: 1200 });
+            const frameComputedSpy = vi.spyOn(frameWin, 'getComputedStyle');
+            const deck = frameDoc.createElement('div');
+            deck.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+            frameDoc.body.appendChild(deck);
+            restingTop(deck);
+            expect(frameComputedSpy).toHaveBeenCalledWith(deck);
 
-        const scaler = createViewportScaler({
-            getScaleMode: () => 'freeform',
-            uiState: createJohnnyUIState(),
-            doc: frameDoc,
-        });
-        const frameRoot = frameDoc.getElementById('root')!;
-        scaler.applyLayout();
-        expect(frameRoot.style.transform).toBe('scale(2.5)');
+            const scaler = createViewportScaler({
+                getScaleMode: () => 'freeform',
+                uiState: createJohnnyUIState(),
+                doc: frameDoc,
+            });
+            try {
+                const frameRoot = frameDoc.getElementById('root')!;
+                scaler.applyLayout();
+                expect(frameRoot.style.transform).toBe('scale(2.5)');
 
-        Object.defineProperty(frameWin, 'innerWidth', { configurable: true, value: 640 });
-        Object.defineProperty(frameWin, 'innerHeight', { configurable: true, value: 480 });
-        window.dispatchEvent(new Event('resize'));
-        expect(frameRoot.style.transform).toBe('scale(2.5)');
+                Object.defineProperty(frameWin, 'innerWidth', { configurable: true, value: 640 });
+                Object.defineProperty(frameWin, 'innerHeight', { configurable: true, value: 480 });
+                window.dispatchEvent(new Event('resize'));
+                expect(frameRoot.style.transform).toBe('scale(2.5)');
 
-        frameWin.dispatchEvent(new frameWin.Event('resize'));
-        expect(frameRoot.style.transform).toBe('scale(1)');
-        scaler.destroy();
-
-        iframe.remove();
+                frameWin.dispatchEvent(new frameWin.Event('resize'));
+                expect(frameRoot.style.transform).toBe('scale(1)');
+            } finally {
+                scaler.destroy();
+            }
+        } finally {
+            iframe.remove();
+        }
     });
 });
