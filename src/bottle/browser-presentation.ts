@@ -401,6 +401,7 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
                         },
                     });
                 } catch (err) {
+                    stopProcess('error', runtimeOwner);
                     setOwnsRuntime(false);
                     reject(err);
                 }

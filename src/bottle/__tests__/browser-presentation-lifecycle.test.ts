@@ -1393,4 +1393,40 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         controller2.abort(new DOMException('Done', 'AbortError'));
         await expect(mount2).rejects.toThrow('Done');
     });
+
+    it('retires a retained completed runtime when the follow-up startProcess throws', async () => {
+        const mountTargets = {
+            mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+            canvas: document.getElementById('fg') as HTMLCanvasElement,
+        };
+        let owner1: object | undefined;
+        let sceneIndex = 0;
+
+        mocks.startProcess
+            .mockImplementationOnce(
+                ({ owner, onComplete }: { owner?: object; onComplete: (res: { reason: string }) => void }) => {
+                    owner1 = owner;
+                    onComplete({ reason: 'completed' });
+                },
+            )
+            .mockImplementationOnce(() => {
+                throw new Error('missing ADS scene');
+            });
+
+        await expect(
+            runBrowserPresentation({
+                game: testGame,
+                mountTargets,
+                setupSettingsUI: () => ({ open: vi.fn(), destroy: vi.fn() }),
+                autoStart: () => true,
+                selectScene: () => {
+                    sceneIndex += 1;
+                    return { script: 'SCENE.ADS', tagId: sceneIndex === 1 ? 1 : 7 };
+                },
+            }),
+        ).rejects.toThrow('missing ADS scene');
+
+        expect(owner1).toBeDefined();
+        expect(mocks.stopProcess).toHaveBeenCalledWith('error', owner1);
+    });
 });

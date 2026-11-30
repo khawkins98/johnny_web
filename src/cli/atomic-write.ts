@@ -307,14 +307,13 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
             const target = targets[index]!;
             const targetPath = path.join(targetDir, target.name);
             const backupPath = path.join(targetDir, `.bak-${token}-${index}-${target.name}`);
-            if (target.existed) {
-                try {
-                    ops.renameSync(backupPath, targetPath);
-                } catch (error) {
-                    if (!isMissingPathError(error)) throw error;
+            try {
+                ops.renameSync(backupPath, targetPath);
+            } catch (error) {
+                if (!isMissingPathError(error)) throw error;
+                if (!target.existed) {
+                    ops.rmSync(targetPath, { force: true });
                 }
-            } else {
-                ops.rmSync(targetPath, { force: true });
             }
         }
         for (let index = 0; index < targets.length; index += 1) {

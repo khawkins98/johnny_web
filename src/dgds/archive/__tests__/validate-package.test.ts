@@ -69,20 +69,32 @@ describe('validateExtractedPackageData', () => {
         ).toThrow(/Could not validate game data/);
     });
 
-    it('rejects a configured intro resource whose entry type is unsupported', () => {
-        const outputs = validOutputs();
-        const arcBytes = new Uint8Array(outputs['RESOURCE.001']!);
-        const oldName = new TextEncoder().encode('INTRO.SCR');
-        const newName = new TextEncoder().encode('INTRO.VIN');
-        const start = arcBytes.findIndex((_, idx) => oldName.every((b, offset) => arcBytes[idx + offset] === b));
-        expect(start).toBeGreaterThanOrEqual(0);
-        arcBytes.set(newName, start);
+    it('rejects configured intro or activity resources whose entry type is unsupported', () => {
+        const patchEntryName = (outputs: Record<string, ArrayBuffer>, from: string, to: string): void => {
+            const arcBytes = new Uint8Array(outputs['RESOURCE.001']!);
+            const oldName = new TextEncoder().encode(from);
+            const newName = new TextEncoder().encode(to);
+            const start = arcBytes.findIndex((_, idx) => oldName.every((b, offset) => arcBytes[idx + offset] === b));
+            expect(start).toBeGreaterThanOrEqual(0);
+            arcBytes.set(newName, start);
+        };
 
+        const introOutputs = validOutputs();
+        patchEntryName(introOutputs, 'INTRO.SCR', 'INTRO.VIN');
         expect(() =>
-            validateExtractedPackageData(outputs, {
+            validateExtractedPackageData(introOutputs, {
                 ...johnnyCastaway,
                 resources: { ...johnnyCastaway.resources, intro: 'INTRO.VIN' },
             }),
         ).toThrow(/Invalid game data: INTRO\.VIN has unsupported resource type VIN/);
+
+        const activityOutputs = validOutputs();
+        patchEntryName(activityOutputs, 'ACTIVITY.ADS', 'ACTIVITY.VIN');
+        expect(() =>
+            validateExtractedPackageData(activityOutputs, {
+                ...johnnyCastaway,
+                resources: { ...johnnyCastaway.resources, activity: 'ACTIVITY.VIN' },
+            }),
+        ).toThrow(/Invalid game data: ACTIVITY\.VIN has unsupported resource type VIN/);
     });
 });

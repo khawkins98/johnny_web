@@ -812,4 +812,26 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen2-B');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
     });
+
+    it('restores a surviving backup even when the swapping journal recorded existed=false before swap', () => {
+        const sandbox = createTempSandbox('atomic-write-recover-backup-over-existed-false-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-9-1';
+        fs.writeFileSync(
+            path.join(outDir, '.extract.lock'),
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [{ name: 'A.BIN', existed: false }],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'prior-A');
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'partial-A');
+
+        writeFilesAtomically(outDir, { 'B.BIN': toBuf('gen2-B') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('prior-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen2-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
 });

@@ -77,10 +77,8 @@ export const validateExtractedPackageData = (
         if (isIntro) introFound = true;
         if (isActivity) activityFound = true;
         if (!isSupportedResourceType(entry.type)) {
-            if (isIntro) {
-                throw new Error(
-                    `Invalid game data: ${spec.resources.intro} has unsupported resource type ${entry.type}.`,
-                );
+            if (isIntro || isActivity) {
+                throw new Error(`Invalid game data: ${entry.name} has unsupported resource type ${entry.type}.`);
             }
             continue;
         }
