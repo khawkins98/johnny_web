@@ -6,6 +6,7 @@ import { diagnostics } from '../../../dgds/hosts/browser-diagnostics.ts';
 import type { BrowserAudioManager } from '../../../dgds/hosts/browser-audio-manager.ts';
 import type { PreferencesStore } from '../state/preferences-store.ts';
 import type { JohnnyUIState } from '../state/ui-events.ts';
+import { ownerDoc } from './dom-context.ts';
 
 export const SOUND_SETTING_KEY = 'jc-sound';
 export type { SettingsStoryController };
@@ -27,6 +28,7 @@ interface SetupSettingsUIOptions {
     onOpenDebugPanel?: () => void;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
+    doc?: Document;
 }
 
 export function setupSettingsUI({
@@ -36,13 +38,16 @@ export function setupSettingsUI({
     onOpenDebugPanel,
     preferences,
     uiState,
+    doc,
 }: SetupSettingsUIOptions): SettingsUIHandle {
+    const resolvedDoc = ownerDoc(doc);
     preferences.migrateRetired();
     preferences.seedDefaults();
 
     const scaler = createViewportScaler({
         getScaleMode: () => preferences.get('jc-scale-mode'),
         uiState,
+        doc: resolvedDoc,
     });
 
     let closeDialog = (): void => {};
@@ -55,6 +60,7 @@ export function setupSettingsUI({
     const dialog = createSettingsDialog({
         uiState,
         onRestart: restart,
+        doc: resolvedDoc,
     });
     closeDialog = dialog.close;
 

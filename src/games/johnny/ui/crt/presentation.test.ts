@@ -225,3 +225,46 @@ it('ignores update() and setResample() calls after dispose()', () => {
     expect(status).not.toHaveBeenCalled();
     expect(gpu.draw).not.toHaveBeenCalled();
 });
+
+it('isolates #johnny-crt-output and visibility listeners to a secondary owning document', () => {
+    const childDoc = document.implementation.createHTMLDocument('child');
+    childDoc.body.innerHTML =
+        '<div id="root"><canvas id="mainCanvas" width="640" height="480"></canvas><canvas id="canvas" width="640" height="480"></canvas></div>';
+    const childRoot = childDoc.getElementById('root')!;
+    const childMain = childDoc.getElementById('mainCanvas')!;
+    vi.spyOn(childMain, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 640,
+        height: 480,
+    } as DOMRect);
+
+    let childHidden = false;
+    Object.defineProperty(childDoc, 'hidden', { configurable: true, get: () => childHidden });
+
+    const childCtrl = createCrtPresentation({ root: childRoot });
+    try {
+        childCtrl.update(true, settings);
+        frames();
+
+        const childOutput = childDoc.getElementById('johnny-crt-output');
+        expect(childOutput).not.toBeNull();
+        expect(childOutput?.ownerDocument).toBe(childDoc);
+        expect(document.getElementById('johnny-crt-output')).toBeNull();
+        expect(childOutput?.hidden).toBe(false);
+        expect(gpu.draw).toHaveBeenCalled();
+
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(childOutput?.hidden).toBe(false);
+        Reflect.deleteProperty(document, 'hidden');
+
+        childHidden = true;
+        childDoc.dispatchEvent(new Event('visibilitychange'));
+        expect(childOutput?.hidden).toBe(true);
+    } finally {
+        Reflect.deleteProperty(document, 'hidden');
+        childCtrl.dispose();
+    }
+    expect(childDoc.getElementById('johnny-crt-output')).toBeNull();
+});

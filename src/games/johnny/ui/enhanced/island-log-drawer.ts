@@ -1,6 +1,7 @@
 import type { LoadedAdsResource } from '../../../../dgds/resources/ads.ts';
 import { JOHNNY_SCENES } from '../../story-controller.ts';
 import { TIDE_BANDS, bandForPhase, gagsFor, keySceneFor, type DescribedGag, type GagRef } from '../../story-steps.ts';
+import { createOption, ownerDoc } from '../dom-context.ts';
 export interface IslandLogStatus {
     readonly storyDay?: number;
     readonly band?: string | null;
@@ -62,7 +63,8 @@ export function createIslandLogDrawer({
     onAnnounce,
     onStatusChange,
 }: IslandLogDrawerOptions): IslandLogDrawerHandle {
-    const rail = document.createElement('aside');
+    const doc = ownerDoc(hud);
+    const rail = doc.createElement('aside');
     rail.id = 'jc-log';
     rail.setAttribute('aria-label', 'Island Log');
     rail.hidden = true;
@@ -165,7 +167,7 @@ export function createIslandLogDrawer({
             Number(jumpDaySelect.value),
             TIDE_BANDS.find((b) => b.id === jumpBandSelect.value) || TIDE_BANDS[0]!,
         );
-        jumpGagSelect.replaceChildren(...choices.map((g, i) => new Option(gagName(g), String(i))));
+        jumpGagSelect.replaceChildren(...choices.map((g, i) => createOption(doc, gagName(g), String(i))));
         const selected = picked ? previous : status?.active;
         if (selected) {
             const at = choices.findIndex((g) => keyOf(g) === keyOf(selected));

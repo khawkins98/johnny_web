@@ -22,28 +22,9 @@ import {
     type GagRef,
     type VisitStep,
 } from '../story-steps.ts';
+import { ownerDoc, ownerWin } from './dom-context.ts';
 import { islandMapArt, islandMapArtSize } from './island-map-art.ts';
 
-const el = <K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    className?: string | null,
-    text?: string | null,
-): HTMLElementTagNameMap[K] => {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
-};
-
-// A picture with its size set, so its button has the right shape before the file arrives.
-const picture = (name: string, src: string, className?: string): HTMLImageElement => {
-    const img = el('img', className);
-    img.src = src;
-    img.alt = '';
-    const size = islandMapArtSize[name];
-    if (size) [img.width, img.height] = size;
-    return img;
-};
 const sameGag = (a: GagRef | null | undefined, b: GagRef | null | undefined): boolean =>
     Boolean(a && b && a.script === b.script && a.tagId === b.tagId);
 
@@ -99,6 +80,28 @@ export function renderIslandMap(
         conditions = '',
     }: IslandMapOptions,
 ): HTMLDivElement {
+    const doc = ownerDoc(root);
+    const win = ownerWin(root);
+    const el = <K extends keyof HTMLElementTagNameMap>(
+        tag: K,
+        className?: string | null,
+        text?: string | null,
+    ): HTMLElementTagNameMap[K] => {
+        const node = doc.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+    };
+    // A picture with its size set, so its button has the right shape before the file arrives.
+    const picture = (name: string, src: string, className?: string): HTMLImageElement => {
+        const img = el('img', className);
+        img.src = src;
+        img.alt = '';
+        const size = islandMapArtSize[name];
+        if (size) [img.width, img.height] = size;
+        return img;
+    };
+
     const beach = el('div', 'island-beach');
     beach.style.setProperty('--island-beach', `url("${islandMapArt.beach}")`);
     beach.style.setProperty('--island-logbook', `url("${islandMapArt.logbook}")`);
@@ -242,8 +245,14 @@ export function renderIslandMap(
     const checkOverflow = (): void => {
         hint.hidden = scroller.scrollWidth <= scroller.clientWidth + 1;
     };
-    if (typeof ResizeObserver === 'function') {
-        const observer = new ResizeObserver(checkOverflow);
+    const ResizeObserverCtor =
+        typeof (win as Window & typeof globalThis).ResizeObserver === 'function'
+            ? (win as Window & typeof globalThis).ResizeObserver
+            : typeof ResizeObserver === 'function'
+              ? ResizeObserver
+              : null;
+    if (ResizeObserverCtor) {
+        const observer = new ResizeObserverCtor(checkOverflow);
         observer.observe(scroller);
         onObserver?.(observer);
     }

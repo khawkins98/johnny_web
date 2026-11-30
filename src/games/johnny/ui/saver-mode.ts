@@ -15,6 +15,7 @@
  */
 import type { JohnnyUIState } from '../state/ui-events.ts';
 import { SAVER_PARAM, type UrlSyncService } from '../state/url-sync.ts';
+import { ownerWin } from './dom-context.ts';
 
 export const POINTER_IDLE_MS = 3000;
 
@@ -33,8 +34,8 @@ const activeSaverByDocument = new WeakMap<Document, symbol>();
 
 /** `armed` is true from a saver link until Full view has been entered and left. */
 export function setupSaverMode({
-    win = window,
     doc = document,
+    win = ownerWin(doc),
     idleMs = POINTER_IDLE_MS,
     uiState,
     urlSync,

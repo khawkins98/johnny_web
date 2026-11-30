@@ -20,14 +20,25 @@ import objects from './island-art/objects.webp';
 import labels from './island-art/labels.webp';
 import title from './island-art/title.webp';
 import type { JohnnyUIState } from '../state/ui-events.ts';
+import { ownerDoc, ownerWin } from './dom-context.ts';
 
 const LOADING_ART: readonly string[] = Object.freeze([cabinet, shelf, objects, labels, title]);
 const MAX_WAIT_MS = 10000;
 const FADE_MS = 260;
 
-const decode = (url: string): Promise<void> =>
+const decode = (url: string, win: Window): Promise<void> =>
     new Promise((resolve) => {
-        const image = new Image();
+        const ImageCtor =
+            typeof (win as Window & typeof globalThis).Image === 'function'
+                ? (win as Window & typeof globalThis).Image
+                : typeof Image === 'function'
+                  ? Image
+                  : null;
+        if (!ImageCtor) {
+            resolve();
+            return;
+        }
+        const image = new ImageCtor();
         image.onload = () =>
             image.decode
                 ? image.decode().then(
@@ -40,7 +51,11 @@ const decode = (url: string): Promise<void> =>
     });
 
 /** Resolves once the title screen or the missing-data card is showing, or playback has begun. */
-const screenShown = (doc: Document, uiState?: JohnnyUIState): { promise: Promise<void>; cancel: () => void } => {
+const screenShown = (
+    doc: Document,
+    win: Window,
+    uiState?: JohnnyUIState,
+): { promise: Promise<void>; cancel: () => void } => {
     let cleanup = (): void => {};
     const promise = new Promise<void>((resolve) => {
         const targets = [doc.getElementById('start-overlay'), doc.getElementById('data-error')].filter(
@@ -67,12 +82,18 @@ const screenShown = (doc: Document, uiState?: JohnnyUIState): { promise: Promise
             cleanup();
             resolve();
         };
+        const MutationObserverCtor =
+            typeof (win as Window & typeof globalThis).MutationObserver === 'function'
+                ? (win as Window & typeof globalThis).MutationObserver
+                : typeof MutationObserver === 'function'
+                  ? MutationObserver
+                  : null;
         if (uiState) {
             unsubscribe = uiState.subscribe((state) => {
                 if (state.playing || state.overlay !== 'none') done();
             });
-        } else if (typeof MutationObserver === 'function') {
-            observer = new MutationObserver(() => {
+        } else if (MutationObserverCtor) {
+            observer = new MutationObserverCtor(() => {
                 if (domShown()) done();
             });
             for (const target of targets) {
@@ -95,13 +116,15 @@ export function runLoadingScreen({
     maxWait?: number;
     uiState?: JohnnyUIState;
 } = {}): Promise<void> {
-    const cover = doc.getElementById('jc-loading');
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
+    const cover = resolvedDoc.getElementById('jc-loading');
     if (!cover) return Promise.resolve();
     const bar = cover.querySelector<HTMLElement>('.jc-loading-bar');
-    const screen = screenShown(doc, uiState);
+    const screen = screenShown(resolvedDoc, win, uiState);
     const steps: Promise<unknown>[] = [
-        ...art.map(decode),
-        doc.fonts?.ready ? Promise.resolve(doc.fonts.ready).catch(() => {}) : Promise.resolve(),
+        ...art.map((url) => decode(url, win)),
+        resolvedDoc.fonts?.ready ? Promise.resolve(resolvedDoc.fonts.ready).catch(() => {}) : Promise.resolve(),
         screen.promise,
     ];
     let done = 0;
@@ -119,19 +142,19 @@ export function runLoadingScreen({
         const lift = (): void => {
             if (lifted) return;
             lifted = true;
-            window.clearTimeout(cap);
+            win.clearTimeout(cap);
             screen.cancel();
             cover.classList.add('is-done');
-            window.setTimeout(() => {
+            win.setTimeout(() => {
                 cover.remove();
                 resolve();
             }, FADE_MS);
         };
-        cap = window.setTimeout(lift, maxWait);
+        cap = win.setTimeout(lift, maxWait);
         // One more frame after the last step, so the title screen has been laid out and painted.
         Promise.all(steps).then(() =>
-            typeof requestAnimationFrame === 'function'
-                ? requestAnimationFrame(() => requestAnimationFrame(lift))
+            typeof win.requestAnimationFrame === 'function'
+                ? win.requestAnimationFrame(() => win.requestAnimationFrame(lift))
                 : lift(),
         );
     });

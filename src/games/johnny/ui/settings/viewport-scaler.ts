@@ -11,15 +11,20 @@ import {
 } from '../island-layout.ts';
 import type { ScaleMode } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { ownerDoc, ownerWin } from '../dom-context.ts';
 
 interface ViewportScalingOptions {
     crtActive?: boolean;
     requestResample?: (wanted: boolean) => void;
+    doc?: Document;
+    win?: Window;
 }
 
 interface ViewportScalerOptions {
     getScaleMode: () => ScaleMode;
     uiState: JohnnyUIState;
+    doc?: Document;
+    win?: Window;
 }
 
 interface ViewportScalerHandle {
@@ -34,23 +39,27 @@ interface ViewportScalerHandle {
 /** Top of an element where it rests, ignoring any vertical slide still in progress. */
 export function restingTop(element: Element): number {
     const top = element.getBoundingClientRect().top;
-    const shift = /^matrix\((?:[^,]+,){5}\s*([^)]+)\)$/.exec(getComputedStyle(element).transform || '')?.[1];
+    const shift = /^matrix\((?:[^,]+,){5}\s*([^)]+)\)$/.exec(
+        ownerWin(element).getComputedStyle(element).transform || '',
+    )?.[1];
     return top - (Number(shift) || 0);
 }
 
 export function applyScaling(mode: string, fullView: boolean, options: ViewportScalingOptions = {}): void {
-    const { crtActive = false, requestResample = () => {} } = options;
-    const root = document.getElementById('root');
+    const { crtActive = false, requestResample = () => {}, doc, win } = options;
+    const resolvedDoc = ownerDoc(doc);
+    const resolvedWin = win ?? ownerWin(resolvedDoc);
+    const root = resolvedDoc.getElementById('root');
     if (!root) return;
 
     const width = 640;
     const height = 480;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = resolvedWin.devicePixelRatio || 1;
     let automatic = mode === 'auto';
     let smoothScale = 0; // Uniform scale of a picture the browser would otherwise filter smoothly.
     // TV-off and Full view choose the size themselves, whatever size is saved for the cabinet,
     // so they are as free as Automatic to resample evenly.
-    if (document.getElementById('enhanced-hud')?.classList.contains('is-hidden')) {
+    if (resolvedDoc.getElementById('enhanced-hud')?.classList.contains('is-hidden')) {
         mode = 'half-step';
         automatic = true;
     }
@@ -58,35 +67,35 @@ export function applyScaling(mode: string, fullView: boolean, options: ViewportS
         mode = 'freeform';
         automatic = true;
     }
-    const splash = Boolean(document.getElementById('start-overlay')?.classList.contains('visible'));
+    const splash = Boolean(resolvedDoc.getElementById('start-overlay')?.classList.contains('visible'));
     const deck = splash
-        ? document.getElementById('start-actions')
-        : document.body.classList.contains('jc-deck-visible')
-          ? document.getElementById('jc-deck')
+        ? resolvedDoc.getElementById('start-actions')
+        : resolvedDoc.body?.classList.contains('jc-deck-visible')
+          ? resolvedDoc.getElementById('jc-deck')
           : null;
     const cabinet = splash
-        ? document.getElementById('start-cabinet')
+        ? resolvedDoc.getElementById('start-cabinet')
         : deck
-          ? document.getElementById('jc-cabinet')
+          ? resolvedDoc.getElementById('jc-cabinet')
           : null;
     // A receded shelf slides and peeks with a transform; the cabinet follows the mode, not the motion.
-    const receded = !splash && document.body.classList.contains('jc-shelf-receded');
-    const deckTop = deck ? shelfTopFor(window.innerHeight, restingTop(deck), receded) : 0;
-    if (deck) document.body.style.setProperty('--jc-deck-top', `${deckTop}px`);
-    const bottom = deck ? window.innerHeight - deckTop + 12 : 0;
-    const titleCanvas = splash ? (document.getElementById('start-title-picture') as HTMLCanvasElement | null) : null;
+    const receded = !splash && Boolean(resolvedDoc.body?.classList.contains('jc-shelf-receded'));
+    const deckTop = deck ? shelfTopFor(resolvedWin.innerHeight, restingTop(deck), receded) : 0;
+    if (deck) resolvedDoc.body?.style.setProperty('--jc-deck-top', `${deckTop}px`);
+    const bottom = deck ? resolvedWin.innerHeight - deckTop + 12 : 0;
+    const titleCanvas = splash ? (resolvedDoc.getElementById('start-title-picture') as HTMLCanvasElement | null) : null;
     const minimumPicture = titleCanvas ? { width: titleCanvas.width * 0.5, height: titleCanvas.height * 0.5 } : null;
     const layout = cabinet
-        ? islandLayout(window.innerWidth, window.innerHeight, deckTop + (splash ? 12 : 0), minimumPicture)
+        ? islandLayout(resolvedWin.innerWidth, resolvedWin.innerHeight, deckTop + (splash ? 12 : 0), minimumPicture)
         : null;
     if (layout) {
-        const hud = splash ? document.body : document.getElementById('enhanced-hud');
+        const hud = splash ? resolvedDoc.body : resolvedDoc.getElementById('enhanced-hud');
         for (const key of ['left', 'top', 'width', 'height'] as const) {
             hud?.style.setProperty(`--cabinet-${key}`, `${layout[key]}px`);
         }
     }
-    const vw = Math.max(1, layout?.picture.width ?? window.innerWidth);
-    const vh = Math.max(1, layout?.picture.height ?? window.innerHeight - bottom);
+    const vw = Math.max(1, layout?.picture.width ?? resolvedWin.innerWidth);
+    const vh = Math.max(1, layout?.picture.height ?? resolvedWin.innerHeight - bottom);
     // Automatic: a CRT look reconstructs the picture at any size, so fill the opening. Without one,
     // take the whole-device-pixel step when it is nearly as large; otherwise fit smoothly at 4:3.
     if (mode === 'auto') {
@@ -97,7 +106,7 @@ export function applyScaling(mode: string, fullView: boolean, options: ViewportS
 
     // A source-pixel title canvas avoids baking one fractional scale into another.
     if (splash && layout) {
-        const title = document.getElementById('start-title-picture') as HTMLCanvasElement | null;
+        const title = resolvedDoc.getElementById('start-title-picture') as HTMLCanvasElement | null;
         if (title?.width && title?.height) {
             const chosen = titleScale(vw, vh, title.width, title.height);
             title.style.width = `${title.width * chosen}px`;
@@ -177,7 +186,9 @@ export function applyScaling(mode: string, fullView: boolean, options: ViewportS
     requestResample(automatic && !crtActive && !splash && smoothScale * dpr >= RESAMPLE_MIN_DEVICE_PIXELS);
 }
 
-export function createViewportScaler({ getScaleMode, uiState }: ViewportScalerOptions): ViewportScalerHandle {
+export function createViewportScaler({ getScaleMode, uiState, doc, win }: ViewportScalerOptions): ViewportScalerHandle {
+    const resolvedDoc = ownerDoc(doc);
+    const resolvedWin = win ?? ownerWin(resolvedDoc);
     // Whether a CRT look is running; Automatic sizing depends on it (see applyScaling).
     let crtActive = false;
     // Asks the picture compositor for even GPU resampling when Automatic sizing has no clean step.
@@ -188,9 +199,9 @@ export function createViewportScaler({ getScaleMode, uiState }: ViewportScalerOp
 
     const syncOverlayState = (): void => {
         if (destroyed) return;
-        if (document.getElementById('data-error')?.classList.contains('visible')) {
+        if (resolvedDoc.getElementById('data-error')?.classList.contains('visible')) {
             uiState.setOverlay('data-error');
-        } else if (document.getElementById('start-overlay')?.classList.contains('visible')) {
+        } else if (resolvedDoc.getElementById('start-overlay')?.classList.contains('visible')) {
             uiState.setOverlay('title');
         } else {
             uiState.setOverlay('none');
@@ -202,13 +213,15 @@ export function createViewportScaler({ getScaleMode, uiState }: ViewportScalerOp
         applyScaling(mode, uiState.getState().fullView, {
             crtActive,
             requestResample: (wanted) => resampleHandler(wanted),
+            doc: resolvedDoc,
+            win: resolvedWin,
         });
     };
 
     const onResize = (): void => {
         applyLayout();
     };
-    window.addEventListener('resize', onResize);
+    resolvedWin.addEventListener('resize', onResize);
 
     // Moving to a display with another pixel ratio changes the clean steps without a resize.
     const watchPixelRatio = (): void => {
@@ -216,7 +229,7 @@ export function createViewportScaler({ getScaleMode, uiState }: ViewportScalerOp
         if (activeMediaQuery && activeMediaListener) {
             activeMediaQuery.removeEventListener?.('change', activeMediaListener);
         }
-        const query = window.matchMedia?.(`(resolution: ${window.devicePixelRatio || 1}dppx)`) ?? null;
+        const query = resolvedWin.matchMedia?.(`(resolution: ${resolvedWin.devicePixelRatio || 1}dppx)`) ?? null;
         if (!query?.addEventListener) {
             activeMediaQuery = null;
             activeMediaListener = null;
@@ -251,7 +264,7 @@ export function createViewportScaler({ getScaleMode, uiState }: ViewportScalerOp
         destroy: () => {
             if (destroyed) return;
             destroyed = true;
-            window.removeEventListener('resize', onResize);
+            resolvedWin.removeEventListener('resize', onResize);
             if (activeMediaQuery && activeMediaListener) {
                 activeMediaQuery.removeEventListener?.('change', activeMediaListener);
             }

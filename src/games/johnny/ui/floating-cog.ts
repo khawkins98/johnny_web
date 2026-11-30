@@ -1,3 +1,5 @@
+import { ownerDoc, ownerWin } from './dom-context.ts';
+
 const labelIconShortcut = (button: HTMLElement, label: string, shortcut: string): void => {
     button.dataset.tooltip = label;
     button.dataset.shortcut = shortcut;
@@ -18,6 +20,7 @@ export function createFloatingCog({
     shortcut,
     isOpen,
     onOpen,
+    doc,
 }: {
     id: string;
     icon: string;
@@ -25,8 +28,11 @@ export function createFloatingCog({
     shortcut: string;
     isOpen: () => boolean;
     onOpen: () => void;
+    doc?: Document;
 }): FloatingCogHandle {
-    const cog = document.createElement('button');
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
+    const cog = resolvedDoc.createElement('button');
     cog.className = 'jc-floating-cog';
     cog.id = id;
     cog.type = 'button';
@@ -34,13 +40,13 @@ export function createFloatingCog({
     cog.tabIndex = -1;
     labelIconShortcut(cog, label, shortcut);
     cog.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(cog);
+    resolvedDoc.body?.appendChild(cog);
 
     let timer: number | null = null;
     let destroyed = false;
 
     const hide = (): void => {
-        if (timer !== null) window.clearTimeout(timer);
+        if (timer !== null) win.clearTimeout(timer);
         timer = null;
         cog.classList.remove('is-visible');
         cog.tabIndex = -1;
@@ -48,12 +54,12 @@ export function createFloatingCog({
     };
 
     const scheduleHide = (): void => {
-        if (timer !== null) window.clearTimeout(timer);
+        if (timer !== null) win.clearTimeout(timer);
         timer = null;
         if (destroyed) return;
-        timer = window.setTimeout(() => {
+        timer = win.setTimeout(() => {
             if (destroyed) return;
-            if (document.activeElement === cog || cog.matches(':hover')) scheduleHide();
+            if (resolvedDoc.activeElement === cog || cog.matches(':hover')) scheduleHide();
             else hide();
         }, 2400);
     };
@@ -69,7 +75,7 @@ export function createFloatingCog({
     cog.addEventListener('click', onOpen);
     cog.addEventListener('focus', show);
     cog.addEventListener('blur', scheduleHide);
-    window.addEventListener('mousemove', show, { passive: true });
+    win.addEventListener('mousemove', show, { passive: true });
 
     const destroy = (): void => {
         if (destroyed) return;
@@ -78,7 +84,7 @@ export function createFloatingCog({
         cog.removeEventListener('click', onOpen);
         cog.removeEventListener('focus', show);
         cog.removeEventListener('blur', scheduleHide);
-        window.removeEventListener('mousemove', show);
+        win.removeEventListener('mousemove', show);
         cog.remove();
     };
 

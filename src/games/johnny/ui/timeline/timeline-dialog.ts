@@ -14,6 +14,7 @@ import { DEFAULT_START_TIME } from '../../start-time.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
 import { isolateDialog } from '../dialog-background.ts';
+import { isNodeIn, ownerDoc, ownerWin } from '../dom-context.ts';
 import { createFloatingCog } from '../floating-cog.ts';
 import { renderStoryStepper, type StepperState } from '../story-stepper.ts';
 import { playStepEntrance, stepDirection } from '../story-step-motion.ts';
@@ -60,6 +61,7 @@ interface CreateTimelineDialogOptions {
     sequenceTools?: TimelineSequenceTools | null;
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
+    doc?: Document;
 }
 
 type PanelStepState = StepperState & {
@@ -76,58 +78,62 @@ export function createTimelineDialog({
     sequenceTools = null,
     preferences,
     uiState,
+    doc,
 }: CreateTimelineDialogOptions): SceneFlowPanelHandle {
-    const overlay = document.createElement('div');
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
+
+    const overlay = resolvedDoc.createElement('div');
     overlay.id = 'scene-flow-overlay';
     overlay.style.display = 'none';
     overlay.setAttribute('aria-hidden', 'true');
 
-    const modal = document.createElement('div');
+    const modal = resolvedDoc.createElement('div');
     modal.id = 'scene-flow-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'scene-flow-title');
 
-    const closeBtn = document.createElement('button');
+    const closeBtn = resolvedDoc.createElement('button');
     closeBtn.className = 'scene-flow-close';
     closeBtn.type = 'button';
     closeBtn.textContent = '×';
     closeBtn.setAttribute('aria-label', 'Close story timeline');
 
-    const header = document.createElement('header');
+    const header = resolvedDoc.createElement('header');
     header.className = 'scene-flow-header';
     header.appendChild(closeBtn);
 
     // Shown on the map screen only: a small "About this map" box beside the close button.
-    const about = document.createElement('details');
+    const about = resolvedDoc.createElement('details');
     about.id = 'scene-flow-about';
-    const aboutSummary = document.createElement('summary');
+    const aboutSummary = resolvedDoc.createElement('summary');
     aboutSummary.textContent = '?';
     aboutSummary.title = 'About this map';
     aboutSummary.setAttribute('aria-label', 'About this map');
-    const aboutBody = document.createElement('div');
+    const aboutBody = resolvedDoc.createElement('div');
     aboutBody.className = 'scene-flow-about-body';
     about.append(aboutSummary, aboutBody);
     header.appendChild(about);
 
-    const title = document.createElement('h2');
+    const title = resolvedDoc.createElement('h2');
     title.id = 'scene-flow-title';
     header.appendChild(title);
     modal.appendChild(header);
 
-    const subtitle = document.createElement('div');
+    const subtitle = resolvedDoc.createElement('div');
     subtitle.id = 'scene-flow-subtitle';
     modal.appendChild(subtitle);
 
-    const body = document.createElement('div');
+    const body = resolvedDoc.createElement('div');
     modal.appendChild(body);
 
-    const links = document.createElement('div');
+    const links = resolvedDoc.createElement('div');
     links.className = 'scene-flow-links';
     modal.appendChild(links);
 
     overlay.appendChild(modal);
-    document.body.appendChild(overlay);
+    resolvedDoc.body?.appendChild(overlay);
 
     let previousFocus: HTMLElement | null = null;
     let releaseBackground: (() => void) | null = null;
@@ -168,6 +174,7 @@ export function createTimelineDialog({
 
     const clockNotice = createClockNotice({
         preferences,
+        doc: resolvedDoc,
         getStatus: () => sequenceTools?.status?.() ?? null,
         startRun: (request) => sequenceTools?.startRun?.(request),
         keepVisit: () => sequenceTools?.keepVisit?.(),
@@ -283,11 +290,11 @@ export function createTimelineDialog({
             'Shift-click a gag to see how it unfolds, scene by scene, instead of playing it.',
         ];
         for (const line of textLines) {
-            const p = document.createElement('p');
+            const p = resolvedDoc.createElement('p');
             p.textContent = line;
             aboutBody.appendChild(p);
         }
-        aboutBody.append(...renderSourceLinks(adsName));
+        aboutBody.append(...renderSourceLinks(adsName, resolvedDoc));
     };
 
     const renderEmpty = (message: string): void => {
@@ -298,7 +305,7 @@ export function createTimelineDialog({
         subtitle.textContent = '';
         body.replaceChildren();
         links.replaceChildren();
-        const p = document.createElement('div');
+        const p = resolvedDoc.createElement('div');
         p.className = 'scene-flow-empty';
         p.textContent = message;
         body.appendChild(p);
@@ -313,7 +320,7 @@ export function createTimelineDialog({
         subtitle.textContent = clockText;
         // The map is its own screen: a slim header, and the sky and tide go in the diary.
         modal.classList.toggle('is-map-home', currentStep.level !== 'detail' || !currentStep.gag);
-        const shell = document.createElement('div');
+        const shell = resolvedDoc.createElement('div');
         shell.className = 'scene-flow-story-shell';
         faceQueue ??= createCardFaceQueue({ resolveEntry, sequenceTools, preferences });
         stepperRoot = renderStoryStepper(shell, {
@@ -354,7 +361,7 @@ export function createTimelineDialog({
                     // long way on in reading order.
                     focusKey('place-panel');
                     // Only where the diary is stacked under the map: beside it, scrolling would push the chips off the top.
-                    if (!window.matchMedia?.('(min-width: 1180px)')?.matches) {
+                    if (!win.matchMedia?.('(min-width: 1180px)')?.matches) {
                         modal.querySelector('.island-map-panel')?.scrollIntoView?.({ block: 'nearest' });
                     }
                 } else if ('mapDay' in patch) focusKey(`day:${lastDay ?? ''}`);
@@ -389,14 +396,14 @@ export function createTimelineDialog({
             return null;
         }
 
-        const detail = document.createElement('section');
+        const detail = resolvedDoc.createElement('section');
         detail.className = 'scene-flow-matrix-detail';
-        const detailHeading = document.createElement('div');
+        const detailHeading = resolvedDoc.createElement('div');
         detailHeading.className = 'scene-flow-matrix-detail-heading';
-        const detailLabel = document.createElement('span');
+        const detailLabel = resolvedDoc.createElement('span');
         detailLabel.textContent = 'HOW THIS GAG UNFOLDS';
         const isLive = live.gag && step!.gag.script === live.gag.script && step!.gag.tagId === live.gag.tagId;
-        const detailName = document.createElement('strong');
+        const detailName = resolvedDoc.createElement('strong');
         const detailRole = isLive
             ? 'LIVE GAG'
             : step!.gag.index
@@ -442,16 +449,17 @@ export function createTimelineDialog({
     };
 
     function renderCurrent(): void {
-        const held = modal.contains(document.activeElement)
-            ? ((document.activeElement as HTMLElement | null)?.dataset?.focus ?? null)
+        const held = modal.contains(resolvedDoc.activeElement)
+            ? ((resolvedDoc.activeElement as HTMLElement | null)?.dataset?.focus ?? null)
             : null;
         renderBody();
-        if (held && !modal.contains(document.activeElement)) focusKey(held);
+        if (held && !modal.contains(resolvedDoc.activeElement)) focusKey(held);
     }
 
     function open(): void {
         if (destroyed || isOpen || uiState.getState().activeDialog !== 'none') return;
-        previousFocus = document.activeElement === cog.element ? null : (document.activeElement as HTMLElement | null);
+        previousFocus =
+            resolvedDoc.activeElement === cog.element ? null : (resolvedDoc.activeElement as HTMLElement | null);
         isOpen = true;
         step = null;
         // Opened afresh: what an earlier pick left on the map is no longer wanted.
@@ -473,11 +481,12 @@ export function createTimelineDialog({
         shortcut: 'T',
         isOpen: () => isOpen,
         onOpen: open,
+        doc: resolvedDoc,
     });
 
     const onOverlayClick = (event: MouseEvent): void => {
         // A click anywhere else puts the About box away.
-        if (about.open && event.target instanceof Node && !about.contains(event.target)) about.open = false;
+        if (about.open && isNodeIn(win, event.target) && !about.contains(event.target)) about.open = false;
         if (event.target === overlay) close();
     };
 
@@ -507,7 +516,7 @@ export function createTimelineDialog({
 
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', onOverlayClick);
-    window.addEventListener('keydown', onKeydown);
+    win.addEventListener('keydown', onKeydown);
 
     const unsubscribeActiveDialog = uiState.on('activeDialog', (dialog) => {
         if (isOpen && dialog !== 'timeline') {
@@ -550,7 +559,7 @@ export function createTimelineDialog({
         clockNotice.destroy();
         closeBtn.removeEventListener('click', close);
         overlay.removeEventListener('click', onOverlayClick);
-        window.removeEventListener('keydown', onKeydown);
+        win.removeEventListener('keydown', onKeydown);
         overlay.remove();
     };
 

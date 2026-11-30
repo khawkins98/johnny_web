@@ -1,4 +1,5 @@
 import { resolveControlsPreferences, type PreferencesStore } from '../../state/preferences-store.ts';
+import { createOption, ownerDoc } from '../dom-context.ts';
 import { presets, sanitizeSettings, type CrtNumericKey, type CrtSettings, type StorageLike } from './presets.ts';
 
 interface ControlDefinition {
@@ -98,21 +99,22 @@ export function setupCrtControls(
         onPresetsChange?: () => void;
     } = {},
 ): CrtControlsHandle {
+    const doc = ownerDoc(container);
     const prefs = resolveControlsPreferences({ preferences, storage });
     const rows = new Map<
         CrtNumericKey,
         { toggle: HTMLInputElement; slider: HTMLInputElement; value: HTMLOutputElement; definition: ControlDefinition }
     >();
-    const tools = document.createElement('div');
+    const tools = doc.createElement('div');
     tools.className = 'crt-tools';
-    const bypassLabel = document.createElement('label');
+    const bypassLabel = doc.createElement('label');
     bypassLabel.className = 'crt-toggle';
-    const bypass = document.createElement('input');
+    const bypass = doc.createElement('input');
     bypass.type = 'checkbox';
     bypass.id = 'crt-bypass';
     bypassLabel.append(bypass, 'Bypass CRT · retain settings');
     tools.append(bypassLabel);
-    const grid = document.createElement('div');
+    const grid = doc.createElement('div');
     grid.className = 'crt-grid';
     const changed = (): void => {
         sync();
@@ -128,20 +130,20 @@ export function setupCrtControls(
         }
     };
     for (const definition of definitions) {
-        const card = document.createElement('div');
+        const card = doc.createElement('div');
         card.className = 'crt-control';
-        const toggleLabel = document.createElement('label');
+        const toggleLabel = doc.createElement('label');
         toggleLabel.className = 'crt-toggle';
-        const toggle = document.createElement('input');
+        const toggle = doc.createElement('input');
         toggle.type = 'checkbox';
         toggle.id = `crt-${definition.key}-enabled`;
         toggle.checked = definition.enabled;
         toggleLabel.append(toggle, definition.label);
-        const sliderLabel = document.createElement('label');
+        const sliderLabel = doc.createElement('label');
         sliderLabel.className = 'crt-slider-label';
         sliderLabel.htmlFor = `crt-${definition.key}`;
         sliderLabel.textContent = `${definition.label} amount`;
-        const slider = document.createElement('input');
+        const slider = doc.createElement('input');
         slider.type = 'range';
         slider.id = `crt-${definition.key}`;
         Object.assign(slider, {
@@ -150,9 +152,9 @@ export function setupCrtControls(
             step: definition.step,
             value: definition.value,
         });
-        const value = document.createElement('output');
+        const value = doc.createElement('output');
         value.htmlFor = slider.id;
-        const help = document.createElement('p');
+        const help = doc.createElement('p');
         help.id = `${slider.id}-help`;
         help.textContent = definition.help;
         slider.setAttribute('aria-describedby', help.id);
@@ -177,7 +179,7 @@ export function setupCrtControls(
         ['neutral', 'All effects off'],
     ];
     for (const [presetName, label] of presetButtons) {
-        const button = document.createElement('button');
+        const button = doc.createElement('button');
         button.type = 'button';
         button.id = `crt-preset-${presetName}`;
         button.textContent = label;
@@ -187,21 +189,21 @@ export function setupCrtControls(
         };
         tools.append(button);
     }
-    const saved = document.createElement('div');
+    const saved = doc.createElement('div');
     saved.className = 'crt-saved';
-    const select = document.createElement('select');
+    const select = doc.createElement('select');
     select.setAttribute('aria-label', 'Saved CRT presets');
-    const name = document.createElement('input');
+    const name = doc.createElement('input');
     name.type = 'text';
     name.maxLength = 40;
     name.placeholder = 'Preset name';
     name.setAttribute('aria-label', 'CRT preset name');
-    const status = document.createElement('span');
+    const status = doc.createElement('span');
     status.setAttribute('role', 'status');
     let custom = prefs.get('jc-crt-presets-v1');
     function refresh(selected = ''): void {
-        select.replaceChildren(new Option('Choose saved preset…', ''));
-        custom.forEach((p, i) => select.append(new Option(p.name, String(i))));
+        select.replaceChildren(createOption(doc, 'Choose saved preset…', ''));
+        custom.forEach((p, i) => select.append(createOption(doc, p.name, String(i))));
         select.value = selected;
         remove.disabled = selected === '';
     }
@@ -216,7 +218,7 @@ export function setupCrtControls(
             }
         }
     };
-    const save = document.createElement('button');
+    const save = doc.createElement('button');
     save.type = 'button';
     save.textContent = 'Save preset';
     save.onclick = () => {
@@ -244,7 +246,7 @@ export function setupCrtControls(
         onPresetsChange?.();
         status.textContent = index < 0 ? 'Preset saved in this browser.' : 'Preset updated in this browser.';
     };
-    const remove = document.createElement('button');
+    const remove = doc.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Delete preset';
     remove.onclick = () => {

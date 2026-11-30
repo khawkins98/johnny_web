@@ -5,6 +5,7 @@ import { isTextInput, isTyping } from '../../../dgds/hosts/dom-input.ts';
 import type { PreferencesStore } from '../state/preferences-store.ts';
 import type { JohnnyUIState } from '../state/ui-events.ts';
 import { TIDE_BANDS, bandForPhase } from '../story-steps.ts';
+import { ownerDoc, ownerWin } from './dom-context.ts';
 import { createIslandLogDrawer, type IslandLogSequenceTools } from './enhanced/island-log-drawer.ts';
 import { createPlaybackShelf, SHELF_SETTING_KEY } from './enhanced/playback-shelf.ts';
 import { createTvCabinet, PLAYBACK_RATES, TV_TAB_SETTING_KEY } from './enhanced/tv-cabinet.ts';
@@ -36,6 +37,7 @@ interface SetupEnhancedUIOptions {
     preferences: PreferencesStore;
     uiState: JohnnyUIState;
     isCurrentMount?: () => boolean;
+    doc?: Document;
 }
 
 /** Shared playback chrome. The engine and coordinator remain the only playback owners. */
@@ -47,11 +49,19 @@ export function setupEnhancedUI({
     preferences,
     uiState,
     isCurrentMount = () => true,
+    doc,
 }: SetupEnhancedUIOptions): EnhancedUIHandle {
-    const hud = document.createElement('section');
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
+    const scheduleFrame = (cb: FrameRequestCallback): number =>
+        typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame(cb) : requestAnimationFrame(cb);
+    const cancelFrame = (id: number): void =>
+        typeof win.cancelAnimationFrame === 'function' ? win.cancelAnimationFrame(id) : cancelAnimationFrame(id);
+
+    const hud = resolvedDoc.createElement('section');
     hud.id = 'enhanced-hud';
     hud.setAttribute('aria-label', 'Playback controls');
-    document.body.append(hud);
+    resolvedDoc.body?.append(hud);
 
     let destroyed = false;
     let initialized = false;
@@ -176,7 +186,7 @@ export function setupEnhancedUI({
 
     function render(time: number): void {
         if (destroyed || !isCurrentMount()) return;
-        if (!document.hidden && !browserPlayback.paused) {
+        if (!resolvedDoc.hidden && !browserPlayback.paused) {
             if (previousTime != null) watching += (time - previousTime) / 1000;
             previousTime = time;
             if (time - lastPaint >= 250) {
@@ -187,8 +197,8 @@ export function setupEnhancedUI({
             previousTime = null;
             renderStatus();
         }
-        if (!document.hidden) tvCabinet.positionScreenOverlays();
-        animationFrame = requestAnimationFrame(render);
+        if (!resolvedDoc.hidden) tvCabinet.positionScreenOverlays();
+        animationFrame = scheduleFrame(render);
     }
 
     const handleKeydown = (event: KeyboardEvent): void => {
@@ -247,29 +257,29 @@ export function setupEnhancedUI({
     const resetVisibilityClock = (): void => {
         previousTime = null;
     };
-    document.addEventListener('visibilitychange', resetVisibilityClock);
-    window.addEventListener('keydown', handleKeydown, true);
+    resolvedDoc.addEventListener('visibilitychange', resetVisibilityClock);
+    win.addEventListener('keydown', handleKeydown, true);
     const onResize = (): void => {
         if (!isCurrentMount()) return;
         refreshLayout();
     };
-    window.addEventListener('resize', onResize);
+    win.addEventListener('resize', onResize);
 
     initialized = true;
     renderStatus();
-    animationFrame = requestAnimationFrame(render);
+    animationFrame = scheduleFrame(render);
 
     const destroy = (): void => {
         if (destroyed) return;
         destroyed = true;
         if (animationFrame !== null) {
-            cancelAnimationFrame(animationFrame);
+            cancelFrame(animationFrame);
             animationFrame = null;
         }
         unsubscribeSoundPref();
-        document.removeEventListener('visibilitychange', resetVisibilityClock);
-        window.removeEventListener('keydown', handleKeydown, true);
-        window.removeEventListener('resize', onResize);
+        resolvedDoc.removeEventListener('visibilitychange', resetVisibilityClock);
+        win.removeEventListener('keydown', handleKeydown, true);
+        win.removeEventListener('resize', onResize);
         logDrawer.destroy();
         shelf.destroy();
         tvCabinet.destroy();

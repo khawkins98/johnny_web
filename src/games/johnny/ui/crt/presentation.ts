@@ -3,6 +3,7 @@ import { createLottes } from './lottes.ts';
 import { createCrt } from './renderer.ts';
 import { trackCanvasWrites } from './canvas-writes.ts';
 import { crtPresets } from '../../state/preferences-store.ts';
+import { ownerDoc, ownerWin } from '../dom-context.ts';
 import type { ShaderRenderer } from './shader-renderer.ts';
 import '../styles/crt-presentation.css';
 
@@ -32,13 +33,21 @@ export interface CrtPresentationController {
 /** Read completed native layers; never mutate or re-run the game renderer. */
 export function createCrtPresentation({
     root,
+    doc,
     onStatus = () => {},
     onActiveChange = () => {},
 }: {
     root: HTMLElement | null;
+    doc?: Document;
     onStatus?: (text: string) => void;
     onActiveChange?: (active: boolean) => void;
 }): CrtPresentationController {
+    const resolvedDoc = ownerDoc(root ?? doc);
+    const win = ownerWin(root ?? doc);
+    const scheduleFrame = (cb: FrameRequestCallback): number =>
+        typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame(cb) : requestAnimationFrame(cb);
+    const cancelFrame = (id: number): void =>
+        typeof win.cancelAnimationFrame === 'function' ? win.cancelAnimationFrame(id) : cancelAnimationFrame(id);
     // "Active" means a CRT look is wanted and usable; transient context loss does not count,
     // so the picture is not resized while the GPU recovers.
     let active = false;
@@ -66,7 +75,7 @@ export function createCrtPresentation({
     const layers = ['mainCanvas', 'canvas']
         .map((id) => root?.querySelector<HTMLCanvasElement>(`#${id}`) ?? null)
         .filter((layer): layer is HTMLCanvasElement => layer !== null);
-    const source = document.createElement('canvas');
+    const source = resolvedDoc.createElement('canvas');
     source.width = 640;
     source.height = 480;
     let context: CanvasRenderingContext2D | null = null;
@@ -87,7 +96,7 @@ export function createCrtPresentation({
         if (output) output.hidden = true;
     };
     const stop = (): void => {
-        cancelAnimationFrame(frame);
+        cancelFrame(frame);
         frame = 0;
         reveal();
     };
@@ -102,12 +111,12 @@ export function createCrtPresentation({
     function build(): void {
         output?.remove();
         shown = null;
-        output = document.createElement('canvas');
+        output = resolvedDoc.createElement('canvas');
         output.id = 'johnny-crt-output';
         output.setAttribute('aria-hidden', 'true');
         Object.assign(output.style, { position: 'fixed', pointerEvents: 'none', zIndex: '2' });
         output.hidden = true;
-        document.body.append(output);
+        resolvedDoc.body?.append(output);
         const canvas = output;
         output.addEventListener('webglcontextrestored', () => {
             if (disposed || !running() || output !== canvas || !output) return;
@@ -132,7 +141,7 @@ export function createCrtPresentation({
     function tick(): void {
         frame = 0;
         const primaryLayer = layers[0];
-        if (!running() || document.hidden || disposed || lost || failed || !primaryLayer || !renderer || !output) {
+        if (!running() || resolvedDoc.hidden || disposed || lost || failed || !primaryLayer || !renderer || !output) {
             reveal();
             return;
         }
@@ -143,7 +152,7 @@ export function createCrtPresentation({
                 schedule();
                 return;
             }
-            const dpr = window.devicePixelRatio || 1;
+            const dpr = win.devicePixelRatio || 1;
             // Bound GPU allocation on large / high-DPR displays; source remains native.
             const limit = Math.min(4096, renderer.maxOutputSize);
             const ratio = Math.min(dpr, limit / rect.width, limit / rect.height);
@@ -157,7 +166,7 @@ export function createCrtPresentation({
                 return;
             }
             // Base sampling: 0 linear, 1 nearest (whole device multiples), 2 even blocks with blended edges.
-            const sharp = plain ? 2 : getComputedStyle(primaryLayer).imageRendering === 'pixelated' ? 1 : 0;
+            const sharp = plain ? 2 : win.getComputedStyle(primaryLayer).imageRendering === 'pixelated' ? 1 : 0;
             // Put the output on device pixels at exactly its backing size, so the browser does not
             // resample the finished picture a second time.
             const aligned = ratio === dpr;
@@ -211,15 +220,15 @@ export function createCrtPresentation({
         schedule();
     }
     function schedule(): void {
-        if (!frame && running() && !document.hidden && !lost && !failed && !disposed) {
-            frame = requestAnimationFrame(tick);
+        if (!frame && running() && !resolvedDoc.hidden && !lost && !failed && !disposed) {
+            frame = scheduleFrame(tick);
         }
     }
     const visibility = (): void => {
-        if (document.hidden) stop();
+        if (resolvedDoc.hidden) stop();
         else schedule();
     };
-    document.addEventListener('visibilitychange', visibility);
+    resolvedDoc.addEventListener('visibilitychange', visibility);
     // pagehide also releases the context; pageshow recreates it for bfcache returns.
     // A loss belongs to the context being discarded; a rebuilt output starts with a fresh one.
     const release = (): void => {
@@ -242,8 +251,8 @@ export function createCrtPresentation({
             failure(error instanceof Error ? error.message : String(error));
         }
     };
-    window.addEventListener('pagehide', release);
-    window.addEventListener('pageshow', resume);
+    win.addEventListener('pagehide', release);
+    win.addEventListener('pageshow', resume);
     return {
         update(nextEnabled, nextSettings) {
             if (disposed) return;
@@ -298,9 +307,9 @@ export function createCrtPresentation({
             enabled = false;
             release();
             report();
-            document.removeEventListener('visibilitychange', visibility);
-            window.removeEventListener('pagehide', release);
-            window.removeEventListener('pageshow', resume);
+            resolvedDoc.removeEventListener('visibilitychange', visibility);
+            win.removeEventListener('pagehide', release);
+            win.removeEventListener('pageshow', resume);
         },
     };
 }

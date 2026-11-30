@@ -1,5 +1,6 @@
 import { setupCrtSettings } from '../crt/settings.ts';
 import type { CrtPresentationController } from '../crt/presentation.ts';
+import { ownerDoc, ownerWin } from '../dom-context.ts';
 import { saverLinkFor } from '../saver-mode.ts';
 import { DEFAULT_START_TIME, formatStartTime, stepStartTime } from '../../start-time.ts';
 import type {
@@ -50,6 +51,8 @@ export function buildSettingsSections(
         onCrtActiveChange,
     }: SettingsSectionsOptions,
 ): SettingsSectionsHandle {
+    const doc = ownerDoc(modal);
+    const win = ownerWin(modal);
     const cleanups: Array<() => void> = [];
     const recordSetting = (setting: string, value: string | boolean): void => {
         diagnostics.record('user-control', { control: 'setting', setting, value });
@@ -73,17 +76,17 @@ export function buildSettingsSections(
         extra?: HTMLElement;
         useTextContent?: boolean;
     }): { row: HTMLDivElement; select: HTMLSelectElement } => {
-        const row = document.createElement('div');
+        const row = doc.createElement('div');
         row.className = 'settings-row';
-        const labelEl = document.createElement('label');
+        const labelEl = doc.createElement('label');
         if (useTextContent) labelEl.textContent = label;
         else labelEl.innerText = label;
-        const select = document.createElement('select');
+        const select = doc.createElement('select');
         if (setting) select.dataset.setting = setting;
         select.id = id;
         labelEl.htmlFor = id;
         for (const [val, text] of options) {
-            const option = document.createElement('option');
+            const option = doc.createElement('option');
             option.value = val;
             if (useTextContent) option.textContent = text;
             else option.innerText = text;
@@ -92,7 +95,7 @@ export function buildSettingsSections(
         select.value = value;
         select.onchange = () => onChange(select.value as T);
         if (extra) {
-            const controls = document.createElement('span');
+            const controls = doc.createElement('span');
             controls.className = 'settings-inline';
             controls.append(select, extra);
             row.append(labelEl, controls);
@@ -129,15 +132,15 @@ export function buildSettingsSections(
     });
     cleanups.push(() => crt.dispose());
 
-    const fullscreenRow = document.createElement('div');
+    const fullscreenRow = doc.createElement('div');
     fullscreenRow.className = 'settings-row';
-    const fullscreenLabel = document.createElement('span');
+    const fullscreenLabel = doc.createElement('span');
     fullscreenLabel.innerText = 'Full view:';
-    const fullscreenBtn = document.createElement('button');
+    const fullscreenBtn = doc.createElement('button');
     fullscreenBtn.dataset.setting = 'fullscreen';
     const renderFullscreen = (): void => {
         fullscreenBtn.innerText = 'Fill page with screensaver';
-        fullscreenBtn.disabled = !document.getElementById('enhanced-hud');
+        fullscreenBtn.disabled = !doc.getElementById('enhanced-hud');
     };
     fullscreenBtn.onclick = () => {
         onClose();
@@ -152,18 +155,18 @@ export function buildSettingsSections(
     // A link that opens the app as a screensaver: no title screen, straight to Full view.
     // Dragged out of the page it becomes a bookmark, or a file on the desktop to double-click,
     // named after its text.
-    const saverRow = document.createElement('div');
+    const saverRow = doc.createElement('div');
     saverRow.className = 'settings-row';
-    const saverLabel = document.createElement('span');
+    const saverLabel = doc.createElement('span');
     saverLabel.textContent = 'Screensaver link:';
-    const saverLink = document.createElement('a');
+    const saverLink = doc.createElement('a');
     saverLink.className = 'settings-saver-link';
     saverLink.dataset.setting = 'saver-link';
-    saverLink.href = saverLinkFor(window.location);
+    saverLink.href = saverLinkFor(win.location);
     saverLink.textContent = 'Johnny Castaway screensaver';
     saverLink.draggable = true;
     saverLink.addEventListener('dragstart', () => recordSetting('saver-link', 'dragged'));
-    const saverHelp = document.createElement('p');
+    const saverHelp = doc.createElement('p');
     saverHelp.className = 'settings-help';
     saverHelp.id = 'jc-setting-saver-help';
     saverHelp.textContent =
@@ -287,20 +290,20 @@ export function buildSettingsSections(
     // half-hour steps, default 09:00. The story clock counts half hours from it, so
     // it sets when the night sky falls and which gags can appear. The controller
     // reads it when it plans the next batch, as the original does per New Scene.
-    const startRow = document.createElement('div');
+    const startRow = doc.createElement('div');
     startRow.className = 'settings-row';
-    const startLabel = document.createElement('span');
+    const startLabel = doc.createElement('span');
     startLabel.id = 'settings-start-time-label';
     startLabel.innerText = 'Story clock offset (Start Time):';
-    const startControls = document.createElement('span');
+    const startControls = doc.createElement('span');
     startControls.className = 'settings-start-time';
     startControls.setAttribute('role', 'group');
     startControls.setAttribute('aria-labelledby', 'settings-start-time-label');
-    const startValue = document.createElement('output');
+    const startValue = doc.createElement('output');
     startValue.dataset.setting = 'start-time';
     startValue.setAttribute('aria-live', 'polite');
     const startButton = (setting: string, text: string, label: string): HTMLButtonElement => {
-        const button = document.createElement('button');
+        const button = doc.createElement('button');
         button.type = 'button';
         button.dataset.setting = setting;
         button.textContent = text;
@@ -340,7 +343,7 @@ export function buildSettingsSections(
     startRow.appendChild(startLabel);
     startRow.appendChild(startControls);
     modal.appendChild(startRow);
-    const startHelp = document.createElement('p');
+    const startHelp = doc.createElement('p');
     startHelp.id = 'settings-start-time-help';
     startHelp.className = 'settings-help';
     startHelp.textContent =
@@ -350,7 +353,7 @@ export function buildSettingsSections(
         'Explicit timeline playback temporarily overrides both clocks; scene requirements still apply.';
     modal.appendChild(startHelp);
 
-    const debugBtn = document.createElement('button');
+    const debugBtn = doc.createElement('button');
     debugBtn.innerText = 'Panel (D)';
     debugBtn.onclick = () => {
         if (!diagnostics.enabled) diagnostics.setMode('on');
@@ -373,7 +376,7 @@ export function buildSettingsSections(
     });
     modal.appendChild(debugRow);
 
-    const debugStatus = document.createElement('div');
+    const debugStatus = doc.createElement('div');
     debugStatus.id = 'diagnostics-status';
     let enabledAt: Date | null = diagnostics.enabled ? new Date() : null;
     const renderDebugStatus = (): void => {
@@ -392,13 +395,13 @@ export function buildSettingsSections(
     renderDebugStatus();
     modal.appendChild(debugStatus);
 
-    const shortcuts = document.createElement('section');
+    const shortcuts = doc.createElement('section');
     shortcuts.className = 'settings-shortcuts';
     shortcuts.setAttribute('aria-labelledby', 'settings-shortcuts-title');
-    const shortcutsTitle = document.createElement('h3');
+    const shortcutsTitle = doc.createElement('h3');
     shortcutsTitle.id = 'settings-shortcuts-title';
     shortcutsTitle.innerText = 'Deck Shortcuts';
-    const shortcutGrid = document.createElement('div');
+    const shortcutGrid = doc.createElement('div');
     shortcutGrid.className = 'settings-shortcut-grid';
     const shortcutItems: ReadonlyArray<readonly [readonly string[], string]> = [
         [['←', '→'], 'Previous / next scene'],
@@ -414,16 +417,16 @@ export function buildSettingsSections(
         [['Esc'], 'Close this panel'],
     ];
     shortcutItems.forEach(([keys, description]) => {
-        const item = document.createElement('div');
+        const item = doc.createElement('div');
         item.className = 'settings-shortcut';
-        const keyGroup = document.createElement('span');
+        const keyGroup = doc.createElement('span');
         keyGroup.className = 'settings-shortcut-keys';
         keys.forEach((key) => {
-            const keycap = document.createElement('kbd');
+            const keycap = doc.createElement('kbd');
             keycap.innerText = key;
             keyGroup.appendChild(keycap);
         });
-        const label = document.createElement('span');
+        const label = doc.createElement('span');
         label.innerText = description;
         item.append(keyGroup, label);
         shortcutGrid.appendChild(item);
@@ -431,10 +434,10 @@ export function buildSettingsSections(
     shortcuts.append(shortcutsTitle, shortcutGrid);
     modal.appendChild(shortcuts);
 
-    const footer = document.createElement('div');
+    const footer = doc.createElement('div');
     footer.className = 'settings-footer';
 
-    const githubLink = document.createElement('a');
+    const githubLink = doc.createElement('a');
     githubLink.className = 'settings-link';
     githubLink.href = 'https://github.com/khawkins98/johnny_web';
     githubLink.target = '_blank';
@@ -442,16 +445,16 @@ export function buildSettingsSections(
     githubLink.innerText = 'Message in a Bottle (GitHub)';
     footer.appendChild(githubLink);
 
-    const footerActions = document.createElement('div');
+    const footerActions = doc.createElement('div');
     footerActions.className = 'settings-footer-actions';
-    const returnBtn = document.createElement('button');
+    const returnBtn = doc.createElement('button');
     returnBtn.className = 'settings-return';
     returnBtn.dataset.setting = 'restart';
     returnBtn.innerText = '↶ Return to Title';
     returnBtn.onclick = onRestart;
     footerActions.appendChild(returnBtn);
 
-    const doneBtn = document.createElement('button');
+    const doneBtn = doc.createElement('button');
     doneBtn.className = 'settings-done';
     doneBtn.innerText = 'Done';
     doneBtn.onclick = onClose;
@@ -460,17 +463,17 @@ export function buildSettingsSections(
     modal.appendChild(footer);
 
     const disclose = (id: string, heading: string, ...children: Element[]): HTMLDetailsElement => {
-        const section = document.createElement('details');
+        const section = doc.createElement('details');
         section.id = id;
         section.className = 'island-disclosure';
-        const summary = document.createElement('summary');
+        const summary = doc.createElement('summary');
         summary.textContent = heading;
         section.append(summary, ...children);
         modal.insertBefore(section, footer);
         return section;
     };
     // Everyday choices first. Technical controls remain available without dominating.
-    const essentials = document.createElement('section');
+    const essentials = doc.createElement('section');
     essentials.setAttribute('aria-label', 'Everyday options');
     const johnnyPicture = modal.querySelector('.johnny-picture');
     if (johnnyPicture) essentials.append(johnnyPicture);
@@ -485,11 +488,11 @@ export function buildSettingsSections(
     // they are in it and start it over if they'd like.
     let syncStoryStatus = (): void => {};
     if (storyController) {
-        const storyRow = document.createElement('div');
+        const storyRow = doc.createElement('div');
         storyRow.className = 'settings-row';
-        const storyLabel = document.createElement('span');
+        const storyLabel = doc.createElement('span');
         storyLabel.innerText = 'Story:';
-        const storyStatus = document.createElement('span');
+        const storyStatus = doc.createElement('span');
         storyStatus.id = 'settings-story-status';
         const renderStoryStatus = (): void => {
             // Degrade gracefully if the injected controller doesn't expose the story-day
@@ -504,7 +507,7 @@ export function buildSettingsSections(
         renderStoryStatus();
         syncStoryStatus = renderStoryStatus;
         cleanups.push(preferences.subscribe('jc-story-day', () => renderStoryStatus()));
-        const restartStoryBtn = document.createElement('button');
+        const restartStoryBtn = doc.createElement('button');
         restartStoryBtn.innerText = 'Restart story';
         restartStoryBtn.dataset.setting = 'restart-story';
         restartStoryBtn.onclick = () => {

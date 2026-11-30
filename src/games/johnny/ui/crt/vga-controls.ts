@@ -1,4 +1,5 @@
 import { resolveControlsPreferences, type PreferencesStore } from '../../state/preferences-store.ts';
+import { createOption, ownerDoc } from '../dom-context.ts';
 import { vgaDefaults, sanitizeVga, vgaRanges, type VgaNumericKey, type VgaSettings } from './vga-model.ts';
 import { readStored, type StorageLike } from './presets.ts';
 import type { LottesSettings } from './lottes.ts';
@@ -41,30 +42,31 @@ export function setupVgaControls(
         storage?: StorageLike | null;
     } = {},
 ): VgaControlsHandle {
+    const doc = ownerDoc(container);
     const prefs = resolveControlsPreferences({ preferences, storage });
     const isKnownKey = storageKey === 'jc-game-vga-v1' || storageKey === 'jc-lab-vga-v1';
     const adapter = prefs.asStorageAdapter();
     let state = sanitizeVga(
         initial ?? (isKnownKey ? prefs.get(storageKey) : readStored(adapter, storageKey, vgaDefaults)),
     );
-    const tools = document.createElement('div');
+    const tools = doc.createElement('div');
     tools.className = 'crt-tools';
-    const bypassLabel = document.createElement('label');
+    const bypassLabel = doc.createElement('label');
     bypassLabel.className = 'crt-toggle';
-    const bypass = document.createElement('input');
+    const bypass = doc.createElement('input');
     bypass.id = 'vga-bypass';
     bypass.type = 'checkbox';
     bypassLabel.append(bypass, 'Bypass VGA');
-    const inputLabel = document.createElement('label');
+    const inputLabel = doc.createElement('label');
     inputLabel.textContent = 'Source interpretation';
-    const input = document.createElement('select');
+    const input = doc.createElement('select');
     input.id = 'vga-input';
-    input.append(new Option('Nominal CRT drive', 'drive'), new Option('sRGB light reference', 'srgb'));
+    input.append(createOption(doc, 'Nominal CRT drive', 'drive'), createOption(doc, 'sRGB light reference', 'srgb'));
     inputLabel.append(input);
-    const status = document.createElement('span');
+    const status = doc.createElement('span');
     status.setAttribute('role', 'status');
     tools.append(bypassLabel, inputLabel);
-    const grid = document.createElement('div');
+    const grid = doc.createElement('div');
     grid.className = 'crt-grid';
     const rows = new Map<VgaNumericKey, { slider: HTMLInputElement; output: HTMLOutputElement }>();
     const change = (): void => {
@@ -81,19 +83,19 @@ export function setupVgaControls(
         onChange();
     };
     for (const [key, label, step, helpText] of definitions) {
-        const card = document.createElement('div');
+        const card = doc.createElement('div');
         card.className = 'crt-control';
-        const labelElement = document.createElement('label');
+        const labelElement = doc.createElement('label');
         labelElement.htmlFor = `vga-${key}`;
         labelElement.textContent = label;
-        const slider = document.createElement('input');
+        const slider = doc.createElement('input');
         slider.id = `vga-${key}`;
         slider.type = 'range';
         const [min, max] = vgaRanges[key];
         Object.assign(slider, { min, max, step });
-        const output = document.createElement('output');
+        const output = doc.createElement('output');
         output.htmlFor = slider.id;
-        const help = document.createElement('p');
+        const help = doc.createElement('p');
         help.id = `${slider.id}-help`;
         help.textContent = helpText;
         slider.setAttribute('aria-describedby', help.id);
@@ -117,7 +119,7 @@ export function setupVgaControls(
         ['Softer focus', { horizontal: 0.55, beam: 0.38, growth: 0.1 }],
     ];
     for (const [label, overrides] of presetSpecs) {
-        const button = document.createElement('button');
+        const button = doc.createElement('button');
         button.type = 'button';
         button.textContent = label;
         button.onclick = () => {
@@ -147,22 +149,23 @@ export function setupLottesControls(
     onChange: () => void,
     { initial = {} }: { initial?: LottesSettings | null } = {},
 ): LottesControlsHandle {
+    const doc = ownerDoc(container);
     const safeInitial = initial ?? {};
-    const tools = document.createElement('div');
+    const tools = doc.createElement('div');
     tools.className = 'crt-tools';
-    const bypassLabel = document.createElement('label');
+    const bypassLabel = doc.createElement('label');
     bypassLabel.className = 'crt-toggle';
-    const bypass = document.createElement('input');
+    const bypass = doc.createElement('input');
     bypass.id = 'lottes-bypass';
     bypass.type = 'checkbox';
     bypass.checked = safeInitial.bypass === true;
     bypassLabel.append(bypass, 'Bypass Lottes');
-    const label = document.createElement('label');
+    const label = doc.createElement('label');
     label.textContent = 'Upstream mask';
-    const mask = document.createElement('select');
+    const mask = doc.createElement('select');
     mask.id = 'lottes-mask';
     ['Off', 'Compressed TV', 'Aperture grille', 'Stretched VGA (upstream default)', 'VGA'].forEach((text, i) =>
-        mask.append(new Option(text, String(i))),
+        mask.append(createOption(doc, text, String(i))),
     );
     mask.value = String(
         Number.isInteger(safeInitial.maskType) && safeInitial.maskType! >= 0 && safeInitial.maskType! <= 4
@@ -170,9 +173,9 @@ export function setupLottesControls(
             : 3,
     );
     label.append(mask);
-    const bloomLabel = document.createElement('label');
+    const bloomLabel = doc.createElement('label');
     bloomLabel.textContent = 'Upstream bloom';
-    const bloom = document.createElement('input');
+    const bloom = doc.createElement('input');
     bloom.id = 'lottes-bloom';
     bloom.type = 'range';
     Object.assign(bloom, {
@@ -182,7 +185,7 @@ export function setupLottesControls(
         value: Number.isFinite(safeInitial.bloom) ? Math.max(0, Math.min(0.3, safeInitial.bloom!)) : 0.15,
     });
     bloomLabel.append(bloom);
-    const output = document.createElement('output');
+    const output = doc.createElement('output');
     output.htmlFor = bloom.id;
     const change = (): void => {
         mask.disabled = bypass.checked;
@@ -196,7 +199,7 @@ export function setupLottesControls(
     mask.onchange = change;
     bloom.oninput = change;
     output.textContent = Number(bloom.value).toFixed(2);
-    const reset = document.createElement('button');
+    const reset = doc.createElement('button');
     reset.type = 'button';
     reset.textContent = 'Restore upstream defaults';
     reset.onclick = () => {

@@ -2,6 +2,7 @@ import { browserPlayback } from '../../../../dgds/hosts/browser-playback.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { ownerDoc, ownerWin } from '../dom-context.ts';
 import { cabinetArtwork } from '../island-art.ts';
 
 export const PLAYBACK_RATES: readonly number[] = [0.5, 1, 2, 4];
@@ -40,12 +41,14 @@ export function createTvCabinet({
     onTvTabChange,
     onPlaybackChange,
 }: TvCabinetOptions): TvCabinetHandle {
-    const cabinetMatte = document.createElement('div');
+    const doc = ownerDoc(hud);
+    const win = ownerWin(hud);
+    const cabinetMatte = doc.createElement('div');
     cabinetMatte.id = 'jc-cabinet-matte';
     cabinetMatte.setAttribute('aria-hidden', 'true');
     cabinetMatte.innerHTML = '<div></div>';
 
-    const cabinet = document.createElement('div');
+    const cabinet = doc.createElement('div');
     cabinet.id = 'jc-cabinet';
     cabinet.setAttribute('role', 'group');
     cabinet.setAttribute('aria-label', 'TV controls');
@@ -60,20 +63,20 @@ export function createTvCabinet({
 
     hud.append(cabinetMatte, cabinet);
 
-    const pauseOverlay = document.createElement('div');
+    const pauseOverlay = doc.createElement('div');
     pauseOverlay.id = 'jc-pause-overlay';
     pauseOverlay.hidden = true;
     pauseOverlay.innerHTML =
         '<button type="button" aria-label="Resume screensaver"><strong>Paused</strong><small>Click or Space to resume</small></button>';
-    document.body.append(pauseOverlay);
+    doc.body?.append(pauseOverlay);
 
-    const osd = document.createElement('div');
+    const osd = doc.createElement('div');
     osd.id = 'jc-tv-osd';
     osd.setAttribute('role', 'status');
-    document.body.append(osd);
+    doc.body?.append(osd);
 
     let destroyed = false;
-    let osdTimer: ReturnType<typeof setTimeout> | undefined;
+    let osdTimer: number | undefined;
     let pictureTurns = 0;
     let speedTurns = 0;
     let lastSpeedIndex: number | null = null;
@@ -93,7 +96,7 @@ export function createTvCabinet({
 
     const positionScreenOverlays = (): void => {
         if (destroyed || (pauseOverlay.hidden && !osd.classList.contains('is-visible'))) return;
-        const picture = document.getElementById('mainCanvas') || document.getElementById('root');
+        const picture = doc.getElementById('mainCanvas') || doc.getElementById('root');
         if (!picture) return;
         const rect = picture.getBoundingClientRect();
         if (
@@ -121,8 +124,8 @@ export function createTvCabinet({
         osd.textContent = message;
         osd.classList.add('is-visible');
         positionScreenOverlays();
-        clearTimeout(osdTimer);
-        osdTimer = setTimeout(() => {
+        win.clearTimeout(osdTimer);
+        osdTimer = win.setTimeout(() => {
             if (!destroyed) osd.classList.remove('is-visible');
         }, 2200);
     };
@@ -132,7 +135,7 @@ export function createTvCabinet({
         preferences.set(TV_TAB_SETTING_KEY, 'hidden');
         uiState.setTvTab('hidden');
         applyTvTabDetail('hidden');
-        (document.activeElement as HTMLElement | null)?.blur?.();
+        (doc.activeElement as HTMLElement | null)?.blur?.();
         screenMessage('Tab removed · H shows the TV · Options brings the tab back');
     };
 
@@ -207,7 +210,7 @@ export function createTvCabinet({
         if (destroyed) return;
         destroyed = true;
         lastOverlayRect = null;
-        clearTimeout(osdTimer);
+        win.clearTimeout(osdTimer);
         unsubscribePlayback();
         unsubscribeTvTabUi();
         unsubscribeTvTabPref();

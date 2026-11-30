@@ -8,6 +8,7 @@ import type { AdsScene, LoadedAdsResource } from '../../../../dgds/resources/ads
 import type { TtmTag } from '../../../../dgds/resources/ttm.ts';
 import type { PreviewRouteStep } from '../../../../dgds/scripting/runtime.ts';
 import type { GagRef } from '../../story-steps.ts';
+import { ownerDoc } from '../dom-context.ts';
 import { buildSceneFlowMap } from '../scene-flow-graph.ts';
 import type { PreviewTitleStateProvider } from '../preview-runtime.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
@@ -86,8 +87,8 @@ export function describeGagName(resolveEntry: (name: string) => unknown, gag: Ga
     }
 }
 
-const linkTo = (href: string, text: string): HTMLAnchorElement => {
-    const link = document.createElement('a');
+const linkTo = (href: string, text: string, doc: Document): HTMLAnchorElement => {
+    const link = doc.createElement('a');
     link.className = 'scene-flow-link';
     link.href = href;
     link.target = '_blank';
@@ -97,18 +98,20 @@ const linkTo = (href: string, text: string): HTMLAnchorElement => {
 };
 
 /** Build external diagram, extractor source, and methodology links for an ADS gag. */
-export function renderSourceLinks(adsName: string | undefined): HTMLAnchorElement[] {
+export function renderSourceLinks(adsName: string | undefined, doc?: Document | null): HTMLAnchorElement[] {
+    const resolvedDoc = ownerDoc(doc);
     return [
         ...(/\.ADS$/.test(adsName ?? '') && adsName
             ? [
                   linkTo(
                       `${DOCS_BASE}/${encodeURIComponent(adsName)}.md`,
                       `See every gag's full flow for ${adsName} (diagram)`,
+                      resolvedDoc,
                   ),
               ]
             : []),
-        linkTo(EXTRACTOR_URL, 'See the code that reads this straight from the original data'),
-        linkTo(METHODOLOGY_URL, 'How our reverse-engineering works'),
+        linkTo(EXTRACTOR_URL, 'See the code that reads this straight from the original data', resolvedDoc),
+        linkTo(METHODOLOGY_URL, 'How our reverse-engineering works', resolvedDoc),
     ];
 }
 
@@ -144,13 +147,14 @@ export function extractGagOutlineSteps(flow: SceneFlowModel): GagOutlineStep[] {
 export const plainName = (name: string): string => (/[a-z]/.test(name) ? name : name.toLowerCase());
 
 export function appendNames(element: HTMLElement, text: string): void {
+    const doc = ownerDoc(element);
     text.split(/"([^"]*)"/).forEach((part, index) => {
         if (index % 2) {
-            const name = document.createElement('strong');
+            const name = doc.createElement('strong');
             name.textContent = plainName(part);
             element.appendChild(name);
         } else if (part) {
-            element.appendChild(document.createTextNode(part));
+            element.appendChild(doc.createTextNode(part));
         }
     });
 }
@@ -266,14 +270,15 @@ export function createSceneOutline({
         selectedKey =
             restoreKey && sceneKeys.includes(restoreKey) ? restoreKey : (firstAnimated ?? sceneKeys[0] ?? null);
 
-        const layout = document.createElement('div');
+        const doc = ownerDoc(host);
+        const layout = doc.createElement('div');
         layout.className = 'scene-flow-gag';
-        const list = document.createElement('ol');
+        const list = doc.createElement('ol');
         list.className = 'scene-flow-outline';
         list.setAttribute('aria-label', 'This gag as a script');
-        const aside = document.createElement('aside');
+        const aside = doc.createElement('aside');
         aside.className = 'scene-flow-gag-aside';
-        const inspector = document.createElement('div');
+        const inspector = doc.createElement('div');
         inspector.className = 'scene-flow-inspector';
         aside.appendChild(inspector);
         layout.append(list, aside);
@@ -281,27 +286,27 @@ export function createSceneOutline({
 
         const sceneButtons: Array<{ button: HTMLButtonElement; row: HTMLLIElement; key: string }> = [];
         if (!steps.length) {
-            const empty = document.createElement('li');
+            const empty = doc.createElement('li');
             empty.className = 'scene-flow-empty';
             empty.textContent = '(no scripted steps for this gag)';
             list.appendChild(empty);
         }
         steps.forEach((item) => {
-            const row = document.createElement('li');
+            const row = doc.createElement('li');
             row.className = 'scene-flow-step';
-            const guard = document.createElement('div');
+            const guard = doc.createElement('div');
             guard.className = 'scene-flow-guard';
             appendNames(guard, sentence(item.guardText));
-            const targets = document.createElement('div');
+            const targets = doc.createElement('div');
             targets.className = 'scene-flow-targets';
             if (item.random) {
-                const lead = document.createElement('span');
+                const lead = doc.createElement('span');
                 lead.className = 'scene-flow-pick-lead';
                 lead.textContent = 'picks one at random:';
                 targets.appendChild(lead);
             }
             for (const add of item.adds) {
-                const button = document.createElement('button');
+                const button = doc.createElement('button');
                 button.type = 'button';
                 button.className = item.random ? 'scene-flow-pick' : 'scene-flow-target';
                 button.dataset.key = add.key;
@@ -312,7 +317,7 @@ export function createSceneOutline({
                 sceneButtons.push({ button, row, key: add.key });
             }
             for (const stop of item.stops) {
-                const span = document.createElement('span');
+                const span = doc.createElement('span');
                 span.className = 'scene-flow-target is-stop';
                 span.textContent = `stop ${plainName(stop.name)}`;
                 targets.appendChild(span);
@@ -345,23 +350,23 @@ export function createSceneOutline({
             const node = graph.nodes.find((item) => item.key === key);
             const incoming = graph.edges.filter((edge) => edge.to === key && edge.action !== 'stop');
             inspector.replaceChildren();
-            const kicker = document.createElement('div');
+            const kicker = doc.createElement('div');
             kicker.className = 'scene-flow-inspector-kicker';
             kicker.textContent = 'A scene from this gag';
-            const name = document.createElement('h3');
+            const name = doc.createElement('h3');
             name.textContent = plainName(node?.name || key);
             inspector.append(kicker, name);
             if (incoming.length) {
-                const when = document.createElement('p');
+                const when = doc.createElement('p');
                 appendNames(when, sentence([...new Set(incoming.map((edge) => edge.guard))].join(' / ')));
                 inspector.appendChild(when);
             }
             const [slot = 0, childTag = 0] = key.split(':').map(Number);
             const previewRoute = previewRouteTo(key);
-            const stage = document.createElement('div');
+            const stage = doc.createElement('div');
             stage.className = 'scene-flow-preview-stage';
             stage.setAttribute('aria-label', `Preview of ${node?.name || key}`);
-            const caption = document.createElement('small');
+            const caption = doc.createElement('small');
             caption.className = 'scene-flow-preview-caption';
             caption.textContent = 'Preparing an original game animation…';
             inspector.append(stage, caption);
@@ -394,12 +399,12 @@ export function createSceneOutline({
                     }
                 });
             if (typeof sequenceTools?.startRun === 'function') {
-                const play = document.createElement('button');
+                const play = doc.createElement('button');
                 play.type = 'button';
                 play.className = 'scene-flow-play-button';
                 play.dataset.focus = 'outline-play';
                 play.textContent = '▶ Play this scene now';
-                const note = document.createElement('small');
+                const note = doc.createElement('small');
                 note.className = 'scene-flow-preview-note';
                 note.textContent = 'Runs this gag from here, then the visit carries on.';
                 play.addEventListener('click', () => {
@@ -434,7 +439,7 @@ export function createSceneOutline({
             }
         }
         select(selectedKey);
-        linksHost.replaceChildren(...renderSourceLinks(adsName));
+        linksHost.replaceChildren(...renderSourceLinks(adsName, ownerDoc(linksHost)));
     };
 
     const renderDetail = ({
@@ -445,12 +450,13 @@ export function createSceneOutline({
         band,
     }: SceneOutlineRenderParams): 'rendered' | 'pose' | 'missing' => {
         if (destroyed) return 'missing';
+        const doc = ownerDoc(detail);
         const previousGagId = renderedGagId;
         const previousSceneKey = selectedKey;
         cancelPreview();
         renderedGagId = `${target.script}:${target.tagId}`;
         if (target.script === 'POSE') {
-            const pause = document.createElement('p');
+            const pause = doc.createElement('p');
             pause.className = 'scene-flow-possibility-note';
             pause.textContent = 'Johnny pauses here between gags. Pick a gag above to see its scenes.';
             detail.appendChild(pause);
@@ -464,7 +470,7 @@ export function createSceneOutline({
             ads = null;
         }
         if (!ads || !Array.isArray(ads.scenes)) {
-            const missing = document.createElement('p');
+            const missing = doc.createElement('p');
             missing.className = 'scene-flow-possibility-note';
             missing.textContent = "The island's data isn't loaded yet, so this gag cannot be inspected.";
             detail.appendChild(missing);
@@ -473,7 +479,7 @@ export function createSceneOutline({
 
         const scene = findAdsScene(ads, target.tagId);
         if (!scene) {
-            const missing = document.createElement('p');
+            const missing = doc.createElement('p');
             missing.className = 'scene-flow-possibility-note';
             missing.textContent = `Couldn't find gag ${target.tagId} in ${target.script}.`;
             detail.appendChild(missing);
