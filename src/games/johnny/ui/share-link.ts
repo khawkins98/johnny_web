@@ -10,7 +10,7 @@
  * where it always was (the host reads it at startup and plays that gag as a temporary
  * visit); this module also follows a hash edited or pasted into an open page.
  */
-import { formatDebugStageHash, parseDebugStageHash, type DebugStageLink } from '../../../bottle/debug-stage-link.ts';
+import { formatStageHash, parseStageHash, type StageLink } from '../../../bottle/stage-link.ts';
 import { johnnyCastaway } from '../manifest.ts';
 import type { UrlSyncService } from '../state/url-sync.ts';
 import { bandForPhase, findRecord, type GagRef } from '../story-steps.ts';
@@ -25,7 +25,7 @@ export interface ShareLinkStatus {
 
 export interface ShareLinkSequenceTools {
     subscribeStatus?: (listener: (status: ShareLinkStatus | null) => void) => (() => void) | void;
-    startRun?: (request: DebugStageLink) => unknown;
+    startRun?: (request: StageLink) => unknown;
 }
 
 // Idle fillers between gags are not worth linking to: the link keeps the last real gag.
@@ -35,7 +35,7 @@ const isLinkable = (gag: GagRef | null | undefined): gag is GagRef =>
 /** The hash for a playback status, or null when nothing linkable is playing. */
 export const shareHashFor = (status: ShareLinkStatus | null | undefined): string | null => {
     if (!isLinkable(status?.active)) return null;
-    return formatDebugStageHash({
+    return formatStageHash({
         script: status.active.script,
         tagId: status.active.tagId,
         storyDay: status.storyDay ?? 1,
@@ -58,7 +58,7 @@ export function setupShareLink({
         if (hash) urlSync.setStageHash(hash);
     });
     const unsubscribeHash = urlSync.subscribeStageHashChange((hash) => {
-        const stage = parseDebugStageHash(hash, {
+        const stage = parseStageHash(hash, {
             dayCount: johnnyCastaway.debug?.dayCount ?? 11,
             extensions: johnnyCastaway.debug?.scriptExtensions ?? ['.ADS'],
         });

@@ -5,6 +5,7 @@
  * and host adapters must receive these values rather than importing them.
  */
 import { defineGamePackage } from '../../bottle/game-package.ts';
+import { resolveJohnnyBackgroundState } from './title-state.ts';
 
 export const johnnyCastaway = defineGamePackage({
     id: 'johnny-castaway',
@@ -56,7 +57,7 @@ export const johnnyCastaway = defineGamePackage({
             1: Object.freeze({ x: 289 }),
             2: Object.freeze({ x: 17 }),
         }),
-        cloud: Object.freeze({
+        driftingSprite: Object.freeze({
             source: 'bkgRes',
             frames: Object.freeze([15, 16, 17]),
         }),
@@ -66,11 +67,15 @@ export const johnnyCastaway = defineGamePackage({
             Object.freeze({ source: 'bkgRes', frame: 12, x: 77, y: 122 }),
             Object.freeze({ source: 'bkgRes', frame: 14, x: 108, y: 279 }),
         ]),
-        raft: Object.freeze({
+        // The raft prop, placed per tide variant.
+        prop: Object.freeze({
             source: 'bkgRaft',
-            high: Object.freeze({ x: 224, y: 266 }),
-            low: Object.freeze({ x: 241, y: 281 }),
+            positions: Object.freeze({
+                high: Object.freeze({ x: 224, y: 266 }),
+                low: Object.freeze({ x: 241, y: 281 }),
+            }),
         }),
+        // Tide variants, keyed by the resolved BackgroundRenderState.variant.
         tides: Object.freeze({
             high: Object.freeze({
                 staticLayers: Object.freeze([]),
@@ -94,10 +99,13 @@ export const johnnyCastaway = defineGamePackage({
             }),
         }),
         settings: Object.freeze({
-            clouds: 'jc-clouds',
-            waves: 'jc-waves',
+            driftingSprites: 'jc-clouds',
+            animatedLayers: 'jc-waves',
             time: 'jc-time',
         }),
+        // Maps JohnnyTitleState (tide, raft, clouds, island layout) onto the
+        // generic background renderer input.
+        resolveState: resolveJohnnyBackgroundState,
     }),
     audio: Object.freeze({
         archive: 'SCRANTIC.SCR',

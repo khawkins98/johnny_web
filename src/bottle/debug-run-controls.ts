@@ -3,13 +3,13 @@ import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { __DEBUG__, stopProcess } from '../dgds/hosts/browser-process.ts';
 import type { ResourceProvider } from '../dgds/resource-provider.ts';
 import type { LoadedAdsResource } from '../dgds/resources/ads.ts';
-import { formatDebugStageHash, parseDebugStageHash } from './debug-stage-link.ts';
+import { formatStageHash, parseStageHash } from './stage-link.ts';
 import type {
     BottleSessionController,
     BottleStorageAdapter,
-    StorySequenceApi,
-    StorySequenceSelection,
-    StorySequenceStatus,
+    SequenceApi,
+    SequenceSelection,
+    SequenceStatus,
 } from './game-package.ts';
 
 interface DebugRunControlsHandle {
@@ -49,7 +49,7 @@ export const mountDebugRunControls = ({
     isDestroyed,
 }: {
     container: HTMLElement;
-    sequenceTools: StorySequenceApi | null;
+    sequenceTools: SequenceApi | null;
     resourceProvider: ResourceProvider | null;
     storage: BottleStorageAdapter;
     onStageHashChange: ((hash: string) => void) | null;
@@ -57,15 +57,13 @@ export const mountDebugRunControls = ({
     dayCount: number | undefined;
     scriptExtensions: readonly string[] | undefined;
     debugStoryDayKey: string;
-    session: BottleSessionController<StorySequenceSelection> | null;
+    session: BottleSessionController<SequenceSelection> | null;
     isDestroyed: () => boolean;
 }): DebugRunControlsHandle => {
     const resolvedExtensions = (scriptExtensions?.length ? scriptExtensions : ['.ADS']).map((ext) =>
         (ext.startsWith('.') ? ext : `.${ext}`).toUpperCase(),
     );
-    const linkedStage = sequenceTools
-        ? parseDebugStageHash(stageHash, { dayCount, extensions: resolvedExtensions })
-        : null;
+    const linkedStage = sequenceTools ? parseStageHash(stageHash, { dayCount, extensions: resolvedExtensions }) : null;
 
     const scriptsRow = document.createElement('div');
     scriptsRow.className = 'debug-field-row';
@@ -360,7 +358,7 @@ export const mountDebugRunControls = ({
         });
     }
 
-    const syncTargetToPlayback = (status: StorySequenceStatus | null | undefined) => {
+    const syncTargetToPlayback = (status: SequenceStatus | null | undefined) => {
         if (!followPlaybackCheckbox.checked || !status?.active) return;
         populateScripts();
         const { script, tagId } = status.active;
@@ -425,10 +423,10 @@ export const mountDebugRunControls = ({
         actionFeedback.textContent = message;
     };
 
-    let renderSequenceStatus: (nextStatus?: StorySequenceStatus | null) => void = () => {};
+    let renderSequenceStatus: (nextStatus?: SequenceStatus | null) => void = () => {};
 
     const finishSequenceRunStart = (script: string, tagId: number, storyDay: number, mode: 'sequence' | 'preview') => {
-        onStageHashChange?.(formatDebugStageHash({ script, tagId, storyDay, mode }));
+        onStageHashChange?.(formatStageHash({ script, tagId, storyDay, mode }));
         showActionFeedback(
             mode === 'preview'
                 ? 'Selected-scene run started; the current chapter will resume afterward.'
@@ -451,7 +449,7 @@ export const mountDebugRunControls = ({
                 finishSequenceRunStart(script, tagId, storyDay, mode);
                 return;
             }
-            // Fallback when a caller supplies StorySequenceApi without `startRun`.
+            // Fallback when a caller supplies SequenceApi without `startRun`.
             if (mode === 'preview') {
                 session?.setNextSelectionOverride(sequenceTools.preview(script, tagId, { storyDay }));
             } else {
@@ -474,7 +472,7 @@ export const mountDebugRunControls = ({
             showActionFeedback('Choose a valid script and scene first.');
             return;
         }
-        const hash = formatDebugStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value });
+        const hash = formatStageHash({ script, tagId, storyDay, mode: playbackModeSelect.value });
         onStageHashChange?.(hash);
         const baseHref = window.location.href.split('#')[0] ?? '';
         try {
@@ -527,7 +525,7 @@ export const mountDebugRunControls = ({
     const sequenceStatus = document.createElement('div');
     sequenceStatus.dataset.debugStatus = 'sequence';
     sequenceStatus.className = 'debug-status-box debug-sequence-only';
-    renderSequenceStatus = (nextStatus?: StorySequenceStatus | null): void => {
+    renderSequenceStatus = (nextStatus?: SequenceStatus | null): void => {
         if (!sequenceTools || isDestroyed()) return;
         const status = nextStatus !== undefined ? nextStatus : sequenceTools.status?.();
         if (!status) {
@@ -556,7 +554,7 @@ export const mountDebugRunControls = ({
 
     // Real story-day controls: unlike the per-run simulated selector above
     // (a per-run preview value passed to preview/planFrom), these read/write the
-    // persisted story progress state itself via StorySequenceApi
+    // persisted story progress state itself via SequenceApi
     // (getStoryDay/setStoryDay/advanceStoryDay), so a change here
     // sticks across sequences -- taking effect on the next gag.
     const storyDayControlRow = document.createElement('div');

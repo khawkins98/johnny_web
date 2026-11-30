@@ -7,7 +7,9 @@ import { WM_TIMER_MS } from '../scripting/timing.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
-import type { DgdsGameConfig, DgdsTitleState } from '../scripting/runtime.ts';
+import type { BackgroundRenderState, DgdsGameConfig, DgdsTitleState } from '../scripting/runtime.ts';
+
+export type { BackgroundRenderState } from '../scripting/runtime.ts';
 
 const WAVE_REGION_COUNTERS = Object.freeze([0, 1, 2, 0] as const);
 
@@ -44,6 +46,28 @@ export interface BackgroundPresentationReport {
     cloudX: number | null;
 }
 
+const EMPTY_TITLE_STATE: DgdsTitleState = Object.freeze({});
+
+/** Generic mapping used when a game profile has no `resolveState` hook. */
+const defaultRenderState = (titleState: DgdsTitleState): BackgroundRenderState => ({
+    night: titleState.night,
+    forceNight: titleState.forceNight,
+    band: titleState.band,
+    oceanIndex: titleState.oceanIndex,
+    x: titleState.x,
+    y: titleState.y,
+    presentationKey: titleState.presentationKey,
+});
+
+/** Resolve a title state into background renderer input via the game profile. */
+export const resolveBackgroundRenderState = (
+    game: DgdsGameConfig | null | undefined,
+    titleState: DgdsTitleState | null | undefined,
+): BackgroundRenderState => {
+    const source = titleState ?? EMPTY_TITLE_STATE;
+    return game?.background?.resolveState?.(source) ?? defaultRenderState(source);
+};
+
 export const drawBackground = (
     state: BackgroundRendererState,
     context: CanvasRenderingContext2D,
@@ -51,6 +75,7 @@ export const drawBackground = (
 ): BackgroundPresentationReport => {
     if (!policy) throw new TypeError('Background renderer requires a presentation policy');
     const profile = state.game?.background;
+    const view = resolveBackgroundRenderState(state.game, state.titleState);
     const now = policy.now();
     const presentation: BackgroundPresentationReport = {
         layoutId: null,
@@ -63,8 +88,8 @@ export const drawBackground = (
     let backgroundScreen = state.bkgScreen;
     const bkgOcean = state.bkgOcean ?? [];
     if (
-        !state.titleState?.band &&
-        !state.titleState?.forceNight &&
+        !view.band &&
+        !view.forceNight &&
         profile?.settings?.time &&
         policy.setting(profile.settings.time, 'original') === 'local' &&
         bkgOcean.length > 0
@@ -74,10 +99,10 @@ export const drawBackground = (
             hour < 6 || hour >= 18
                 ? (bkgOcean[bkgOcean.length - 1] ?? null)
                 : (bkgOcean[state.dayOceanIndex ?? 0] ?? null);
-    } else if (state.titleState?.night != null && bkgOcean.length > 0) {
-        backgroundScreen = state.titleState.night
+    } else if (view.night != null && bkgOcean.length > 0) {
+        backgroundScreen = view.night
             ? (bkgOcean[bkgOcean.length - 1] ?? null)
-            : (bkgOcean[state.titleState.oceanIndex ?? state.dayOceanIndex ?? 0] ?? null);
+            : (bkgOcean[view.oceanIndex ?? state.dayOceanIndex ?? 0] ?? null);
     }
     if (backgroundScreen) {
         context.clearRect(0, 0, 640, 480);
@@ -86,20 +111,19 @@ export const drawBackground = (
         if (bgCanvas) context.drawImage(bgCanvas, 0, 0);
     }
 
-    const layoutId = state.titleState?.islandLayoutId ?? state.backgroundId;
+    const layoutId = view.layoutId ?? state.backgroundId;
     presentation.layoutId = layoutId ?? null;
     const layout = layoutId !== undefined ? profile?.layouts?.[layoutId] : undefined;
-    if (layout && state.titleState?.island !== false) {
-        const animation = policy.backgroundState(state.titleState?.presentationKey || state);
-        const posX = layout.x + (state.titleState?.x || 0);
-        const posY = state.titleState?.y || 0;
-        const cloudsSettingKey = profile?.settings?.clouds;
+    if (layout && view.showLayout !== false) {
+        const animation = policy.backgroundState(view.presentationKey || state);
+        const posX = layout.x + (view.x || 0);
+        const posY = view.y || 0;
+        const cloudsSettingKey = profile?.settings?.driftingSprites;
         const cloudsOn = cloudsSettingKey ? policy.setting(cloudsSettingKey, 'off') === 'on' : false;
         presentation.cloudsOn = cloudsOn;
-        const wavesSettingKey = profile?.settings?.waves;
+        const wavesSettingKey = profile?.settings?.animatedLayers;
         const wavesOn =
-            (wavesSettingKey ? policy.setting(wavesSettingKey, 'on') === 'on' : true) &&
-            state.titleState?.waves !== false;
+            (wavesSettingKey ? policy.setting(wavesSettingKey, 'on') === 'on' : true) && view.animatedLayers !== false;
 
         if (cloudsOn) {
             if (!animation.cloudElapsed) {
@@ -131,39 +155,41 @@ export const drawBackground = (
             }
         };
 
-        if (state.titleState?.clouds && profile?.cloud) {
+        const driftingSprite = profile?.driftingSprite;
+        if (view.driftingSprites && driftingSprite) {
             const drift = cloudsOn ? animation.cloudX - animation.cloudOriginX : 0;
-            presentation.cloudCount = state.titleState.clouds.length;
+            presentation.cloudCount = view.driftingSprites.length;
             presentation.cloudDrift = drift;
             presentation.cloudX = animation.cloudX;
-            for (const cloud of state.titleState.clouds) {
+            for (const cloud of view.driftingSprites) {
                 const mirrorShift = cloud.flipX ? 1 : 0;
-                blit(profile.cloud.source, cloud.frame, cloud.x + mirrorShift + drift, cloud.y, cloud.flipX);
+                blit(driftingSprite.source, cloud.frame, cloud.x + mirrorShift + drift, cloud.y, cloud.flipX);
             }
-        } else if (profile?.cloud) {
+        } else if (driftingSprite) {
             presentation.cloudCount = state.cloudIdx == null ? 0 : 1;
             presentation.cloudX = animation.cloudX;
             if (state.cloudIdx != null) {
-                blit(profile.cloud.source, state.cloudIdx, animation.cloudX, animation.cloudY);
+                blit(driftingSprite.source, state.cloudIdx, animation.cloudX, animation.cloudY);
             }
         }
 
-        const tideName = state.titleState?.lowTide ? 'low' : 'high';
-        const tide = profile?.tides?.[tideName];
-        if (profile?.raft && (state.titleState?.raft ?? 4) > 0) {
-            const raft = profile.raft[tideName];
-            blit(profile.raft.source, (state.titleState?.raft ?? 4) - 1, posX + raft.x, posY + raft.y);
+        const variantName = view.variant ?? '';
+        const variant = view.variant !== undefined ? profile?.tides?.[view.variant] : undefined;
+        const propFrame = view.propFrame ?? 0;
+        const propPosition = view.variant !== undefined ? profile?.prop?.positions[view.variant] : undefined;
+        if (profile?.prop && propPosition && propFrame > 0) {
+            blit(profile.prop.source, propFrame - 1, posX + propPosition.x, posY + propPosition.y);
         }
         for (const layer of profile?.layers ?? []) {
             blit(layer.source, layer.frame, posX + layer.x, posY + layer.y);
         }
-        for (const layer of tide?.staticLayers || []) {
+        for (const layer of variant?.staticLayers || []) {
             blit(layer.source, layer.frame, posX + layer.x, posY + layer.y);
         }
 
-        const waves = tide?.waves || profile?.animatedLayers || [];
-        if (animation.waveTide !== tideName || animation.waveRegions?.length !== waves.length) {
-            animation.waveTide = tideName;
+        const waves = variant?.waves || profile?.animatedLayers || [];
+        if (animation.waveTide !== variantName || animation.waveRegions?.length !== waves.length) {
+            animation.waveTide = variantName;
             animation.waveCounters = [...BAKED_WAVE_COUNTERS];
             animation.waveStart = now;
             animation.waveStepClock = 0;

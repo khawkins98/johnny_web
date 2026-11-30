@@ -1,25 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDebugRunCoordinator } from '../debug-run-coordinator.ts';
-import type { StorySequenceStatus } from '../game-package.ts';
+import { createRunCoordinator } from '../run-coordinator.ts';
+import type { SequenceStatus } from '../game-package.ts';
 
-describe('debug run coordinator', () => {
+describe('run coordinator', () => {
     const create = () => {
         const preview = vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true }));
         const planFrom = vi.fn();
         const returnToLive = vi.fn();
-        const status = vi.fn<() => StorySequenceStatus | null>(() => ({
+        const status = vi.fn<() => SequenceStatus | null>(() => ({
             storyDay: 4,
             next: { script: 'ACTIVITY.ADS', tagId: 2 },
         }));
         const clearRun = vi.fn(() => status.mockReturnValue(null));
-        let publishStatus!: (status: StorySequenceStatus | null) => void;
-        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
+        let publishStatus!: (status: SequenceStatus | null) => void;
+        const subscribeStatus = vi.fn((listener: (status: SequenceStatus | null) => void) => {
             publishStatus = listener;
             return vi.fn();
         });
         const stopRuntime = vi.fn();
         const stopAudio = vi.fn();
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: { preview, planFrom, returnToLive, clearRun, status, subscribeStatus },
             stopRuntime,
             stopAudio,
@@ -52,7 +52,7 @@ describe('debug run coordinator', () => {
             returnToLive = vi.fn();
         let live: { storyDay: number; band: string | null } = { storyDay: 1, band: null };
         const stopRuntime = vi.fn();
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: {
                 preview,
                 planFrom,
@@ -79,7 +79,7 @@ describe('debug run coordinator', () => {
         expect(holdPlace).toHaveBeenCalledWith('preview');
         coordinator.activate(coordinator.takeOverride()!);
         expect(coordinator.status()).toMatchObject({ storyDay: 3, band: 'early', preview: true });
-        const statuses: Array<StorySequenceStatus | null> = [];
+        const statuses: Array<SequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => statuses.push(status));
         stopRuntime.mockClear();
         expect(coordinator.keep()).toBe(true);
@@ -109,7 +109,7 @@ describe('debug run coordinator', () => {
         expect(coordinator.takeOverride()).toBeNull();
     });
 
-    it('lets the latest repeated debug request win', () => {
+    it('lets the latest repeated run request win', () => {
         const { coordinator } = create();
         const firstAttempt = coordinator.beginAttempt();
         coordinator.request({ mode: 'preview', script: 'ACTIVITY.ADS', tagId: 1, storyDay: 1 });
@@ -225,7 +225,7 @@ describe('debug run coordinator', () => {
 
     it('forwards generic non-Johnny titleState fields and custom canKeep predicates', () => {
         const keepVisit = vi.fn();
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: {
                 preview: (script, tagId, options) => ({
                     script,
@@ -261,8 +261,8 @@ describe('debug run coordinator', () => {
     });
 
     it('updates keptSelection before synchronous keepVisit status cascades and clears it on request()', () => {
-        let publishToCoordinator: (status: StorySequenceStatus | null) => void = () => {};
-        let liveStatus: StorySequenceStatus = { storyDay: 1 };
+        let publishToCoordinator: (status: SequenceStatus | null) => void = () => {};
+        let liveStatus: SequenceStatus = { storyDay: 1 };
         const previewSelection = {
             script: 'VISITOR.ADS',
             tagId: 2,
@@ -273,7 +273,7 @@ describe('debug run coordinator', () => {
             liveStatus = { storyDay: 4, band: 'night' };
             publishToCoordinator(liveStatus);
         });
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: {
                 preview: () => previewSelection,
                 planFrom: vi.fn(),
@@ -291,7 +291,7 @@ describe('debug run coordinator', () => {
         coordinator.request({ mode: 'preview', script: 'VISITOR.ADS', tagId: 2, storyDay: 4, band: 'night' });
         coordinator.activate(coordinator.takeOverride()!);
 
-        const emitted: Array<StorySequenceStatus | null> = [];
+        const emitted: Array<SequenceStatus | null> = [];
         coordinator.subscribeStatus((status) => emitted.push(status));
         emitted.length = 0;
 
@@ -308,9 +308,9 @@ describe('debug run coordinator', () => {
 
     it('unsubscribes upstream status, aborts active attempt, and neutralizes mutators on destroy()', () => {
         const upstreamUnsubscribe = vi.fn();
-        let publishFromUpstream: (status: StorySequenceStatus | null) => void = () => {};
-        const upstreamStatus = vi.fn<() => StorySequenceStatus | null>(() => ({ storyDay: 1, band: 'night' }));
-        const subscribeStatus = vi.fn((listener: (status: StorySequenceStatus | null) => void) => {
+        let publishFromUpstream: (status: SequenceStatus | null) => void = () => {};
+        const upstreamStatus = vi.fn<() => SequenceStatus | null>(() => ({ storyDay: 1, band: 'night' }));
+        const subscribeStatus = vi.fn((listener: (status: SequenceStatus | null) => void) => {
             publishFromUpstream = listener;
             return upstreamUnsubscribe;
         });
@@ -322,7 +322,7 @@ describe('debug run coordinator', () => {
         const clearRun = vi.fn();
         const stopRuntime = vi.fn();
         const stopAudio = vi.fn();
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: {
                 preview,
                 planFrom,
@@ -383,7 +383,7 @@ describe('debug run coordinator', () => {
     it('validates preview target before mutating holdPlace state', () => {
         const holdPlace = vi.fn();
         const stopRuntime = vi.fn();
-        const coordinator = createDebugRunCoordinator({
+        const coordinator = createRunCoordinator({
             sequenceTools: {
                 preview: () => {
                     throw new RangeError('Unknown scene BOGUS.ADS#99');
@@ -403,7 +403,7 @@ describe('debug run coordinator', () => {
         expect(stopRuntime).not.toHaveBeenCalled();
     });
 
-    it('validates required target fields per debug run mode without mutating state', () => {
+    it('validates required target fields per run mode without mutating state', () => {
         const { coordinator, stopRuntime } = create();
 
         expect(() => coordinator.request({ mode: 'preview', tagId: 1 })).toThrow(TypeError);

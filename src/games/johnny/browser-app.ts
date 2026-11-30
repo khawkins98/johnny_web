@@ -194,7 +194,7 @@ export const runJohnnyCastaway = async ({
                 storageKey: HOLIDAY_SETTING_KEY,
                 options: HOLIDAY_THEME_OPTIONS,
             },
-            debugSequence: {
+            sequence: {
                 preview: (script, tagId, options) =>
                     story.preview(script, tagId, withPlayableBand(script, tagId, options)),
                 planFrom: (script, tagId, options) =>

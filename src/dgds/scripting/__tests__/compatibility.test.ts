@@ -8,6 +8,7 @@ import { loadOcean, loadScreen } from '../background-resources.ts';
 import type { BackgroundResourceStateLike } from '../background-resources.ts';
 import type { DgdsRuntimeState } from '../runtime.ts';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
+import { resolveJohnnyBackgroundState } from '../../../games/johnny/title-state.ts';
 
 describe('browser presentation policy', () => {
     it('reads settings with a fallback', () => {
@@ -371,7 +372,8 @@ describe('deterministic background compatibility', () => {
                 background: {
                     layouts: { 1: { x: 288 }, 2: { x: 16 } },
                     layers: [{ source: 'bkgRes', frame: 0, x: 0, y: 279 }],
-                    settings: { clouds: 'clouds', waves: 'waves', time: 'time' },
+                    settings: { driftingSprites: 'clouds', animatedLayers: 'waves', time: 'time' },
+                    resolveState: resolveJohnnyBackgroundState,
                 },
             },
             bkgOcean: [],

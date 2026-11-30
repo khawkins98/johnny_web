@@ -6,7 +6,7 @@ import { createSoftwareSurface, type DgdsSurface } from '../dgds/scripting/surfa
 import type { ResourceProvider } from '../dgds/resource-provider.ts';
 import { isLoadedAdsResource } from '../dgds/resources/ads.ts';
 import { createBrowserPresentationPolicy } from '../dgds/hosts/browser-presentation-policy.ts';
-import { createDebugRunCoordinator, type DebugRunAttempt } from './debug-run-coordinator.ts';
+import { createRunCoordinator, type RunAttempt } from './run-coordinator.ts';
 import { withHostBackground } from './host-background.ts';
 import { diagnostics } from '../dgds/hosts/browser-diagnostics.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
@@ -21,8 +21,8 @@ import {
     type BottleOverlayKind,
     type BottleStorageAdapter,
     type GamePackageDefinition,
-    type StorySequenceApi,
-    type StorySequenceSelection,
+    type SequenceApi,
+    type SequenceSelection,
 } from './game-package.ts';
 import type { DebugThemeConfig, DebugUIHandle, SetupDebugUIOptions } from './debug-ui.ts';
 import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
@@ -103,7 +103,7 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
     setupDebugUI?: (options: SetupDebugUIOptions) => DebugUIHandle | void;
     setupEnhancedUI?: (options: {
         settings: BrowserPresentationSettingsHandle;
-        sequenceTools?: StorySequenceApi | null;
+        sequenceTools?: SequenceApi | null;
         sceneFlow?: BrowserSceneFlowHandle | null;
         resolveEntry: (name: string) => unknown;
         isCurrentMount?: () => boolean;
@@ -111,12 +111,12 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
     setupSettingsUI: (options: {
         getAudioManager: () => BrowserAudioManager | null;
         onRestart: () => void;
-        storyController?: StorySequenceApi | null;
+        storyController?: SequenceApi | null;
         onOpenDebugPanel?: () => void;
     }) => BrowserPresentationSettingsHandle;
     setupSceneFlowUI?: (options: {
         resolveEntry: (name: string) => unknown;
-        sequenceTools?: StorySequenceApi | null;
+        sequenceTools?: SequenceApi | null;
     }) => BrowserSceneFlowHandle | null;
     createBackgroundDecorator?: (options: { resourceProvider: ResourceProvider }) => BackgroundDecorator | null;
     selectScene?: ((options: { resourceProvider: ResourceProvider }) => TSelection) | null;
@@ -132,7 +132,7 @@ interface BrowserPresentationOptions<TSelection extends BrowserSelection = Brows
         | null;
     configureStoryRandom?: (rng: FaithfulRng) => void;
     debugThemes?: DebugThemeConfig | null;
-    debugSequence?: StorySequenceApi | null;
+    sequence?: SequenceApi | null;
     autoStart?: () => boolean;
 }
 
@@ -234,8 +234,8 @@ interface SelectionCycleContext<TSelection extends BrowserSelection> {
     readonly runSequenceTransition: BrowserPresentationOptions<TSelection>['runSequenceTransition'];
     readonly faithfulRandom: FaithfulRng | null;
     readonly faithfulPick: FaithfulRng['pick'] | null;
-    readonly session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>>;
-    readonly debugRuns: ReturnType<typeof createDebugRunCoordinator>;
+    readonly session: ReturnType<typeof createBottleSessionController<SequenceSelection>>;
+    readonly runCoordinator: ReturnType<typeof createRunCoordinator>;
     readonly runtimeOwner: object;
     readonly setOwnsRuntime: (owned: boolean) => void;
     readonly mountSignal: AbortSignal;
@@ -264,21 +264,21 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
         faithfulRandom,
         faithfulPick,
         session,
-        debugRuns,
+        runCoordinator,
         runtimeOwner,
         setOwnsRuntime,
         mountSignal,
         isActive,
     } = ctx;
-    const attempt: DebugRunAttempt | null = debugRuns?.beginAttempt() ?? null;
+    const attempt: RunAttempt | null = runCoordinator?.beginAttempt() ?? null;
     const { signal: cycleSignal, cleanup: cleanupCycleSignal } = linkSignals(mountSignal, attempt?.signal);
     try {
         if (!isActive()) {
             return { outcome: { reason: 'aborted' }, sharedRaster };
         }
-        const override = debugRuns?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
+        const override = runCoordinator?.takeOverride() || (session.takeNextSelectionOverride() as TSelection | null);
         const selection = (override || selectScene?.({ resourceProvider }) || {}) as TSelection;
-        debugRuns?.activate(selection);
+        runCoordinator?.activate(selection);
         const script = selection.script || activityScript;
         const tagId = selection.tagId ?? null;
         const storyDay = readTitleStoryDay(selection.titleState) ?? null;
@@ -322,9 +322,9 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
             });
         }
 
-        if (!isActive() || (attempt && debugRuns?.interrupted(attempt))) {
+        if (!isActive() || (attempt && runCoordinator?.interrupted(attempt))) {
             const outcome = {
-                reason: !isActive() ? 'aborted' : String(debugRuns?.interruptionReason(attempt!) ?? 'aborted'),
+                reason: !isActive() ? 'aborted' : String(runCoordinator?.interruptionReason(attempt!) ?? 'aborted'),
             };
             return { outcome, sharedRaster };
         }
@@ -411,7 +411,7 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
             selection.sequenceEnd &&
             runSequenceTransition &&
             isActive() &&
-            !(attempt && debugRuns?.interrupted(attempt))
+            !(attempt && runCoordinator?.interrupted(attempt))
         ) {
             diagnostics.record('host-interlude', { phase: 'start', interlude: 'transition' });
             await runSequenceTransition({
@@ -436,13 +436,13 @@ const runSelectionCycle = async <TSelection extends BrowserSelection>(
         }
         if (!isActive()) {
             outcome = { reason: 'aborted' };
-        } else if (attempt && debugRuns?.interrupted(attempt)) {
-            outcome = { reason: String(debugRuns.interruptionReason(attempt) ?? 'aborted') };
+        } else if (attempt && runCoordinator?.interrupted(attempt)) {
+            outcome = { reason: String(runCoordinator.interruptionReason(attempt) ?? 'aborted') };
         }
         return { outcome, sharedRaster: nextRaster };
     } finally {
         cleanupCycleSignal();
-        if (attempt) debugRuns?.endAttempt(attempt);
+        if (attempt) runCoordinator?.endAttempt(attempt);
     }
 };
 
@@ -482,7 +482,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     createSelectionPresenter = null,
     configureStoryRandom = () => {},
     debugThemes = null,
-    debugSequence = null,
+    sequence = null,
     autoStart = () => false,
 }: BrowserPresentationOptions<TSelection>): Promise<void> => {
     if (!game) throw new TypeError('Bottle browser host requires a game package');
@@ -527,8 +527,8 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
     let debugUI: DebugUIHandle | null = null;
     let sceneFlow: BrowserSceneFlowHandle | null = null;
     let settings: BrowserPresentationSettingsHandle | null = null;
-    let session: ReturnType<typeof createBottleSessionController<StorySequenceSelection>> | null = null;
-    let debugRuns: ReturnType<typeof createDebugRunCoordinator> | null = null;
+    let session: ReturnType<typeof createBottleSessionController<SequenceSelection>> | null = null;
+    let runCoordinator: ReturnType<typeof createRunCoordinator> | null = null;
     let mountTeardownDone = false;
     let playbackActive = false;
     const setPlaybackActive = (playing: boolean): void => {
@@ -668,22 +668,22 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
         const backgroundDecorator = createBackgroundDecorator?.({ resourceProvider }) ?? null;
         const selectionPresenter = createSelectionPresenter?.({ resourceProvider, game, presentationPolicy }) || null;
 
-        session = createBottleSessionController<StorySequenceSelection>({ stopRuntime: stopOwnedRuntime });
-        debugRuns = createDebugRunCoordinator({
-            sequenceTools: debugSequence,
+        session = createBottleSessionController<SequenceSelection>({ stopRuntime: stopOwnedRuntime });
+        runCoordinator = createRunCoordinator({
+            sequenceTools: sequence,
             stopRuntime: stopOwnedRuntime,
             stopAudio: () => audioManager?.stopAll?.(),
         });
-        const sequenceTools: StorySequenceApi | null =
-            debugSequence && debugRuns
+        const sequenceTools: SequenceApi | null =
+            sequence && runCoordinator
                 ? {
-                      ...debugSequence,
-                      startRun: (request) => debugRuns!.request(request),
-                      keepVisit: () => debugRuns!.keep(),
-                      status: () => debugRuns!.status(),
-                      subscribeStatus: (listener) => debugRuns!.subscribeStatus(listener),
+                      ...sequence,
+                      startRun: (request) => runCoordinator!.request(request),
+                      keepVisit: () => runCoordinator!.keep(),
+                      status: () => runCoordinator!.status(),
+                      subscribeStatus: (listener) => runCoordinator!.subscribeStatus(listener),
                   }
-                : debugSequence;
+                : sequence;
         const canvasEl = mountTargets.canvas;
         const context = canvasEl.getContext('2d')!;
         // Only the first arrival can skip the title screen; "Return to title" always shows it.
@@ -719,13 +719,13 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             getAudioManager: () => audioManager,
             onRestart: () => {
                 if (!mountSession.isOwner()) return;
-                if (debugRuns) debugRuns.reset();
+                if (runCoordinator) runCoordinator.reset();
                 else {
                     audioManager?.stopAll?.();
                     stopOwnedRuntime('restart');
                 }
             },
-            storyController: debugSequence,
+            storyController: sequence,
             ...(debugUI ? { onOpenDebugPanel: () => debugUI?.open() } : {}),
         });
         if (!mountSession.isOwner()) return;
@@ -794,7 +794,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
                 faithfulRandom,
                 faithfulPick,
                 session,
-                debugRuns,
+                runCoordinator,
                 runtimeOwner,
                 setOwnsRuntime: (owned) => {
                     ownsRuntime = owned;
@@ -859,7 +859,7 @@ export const runBrowserPresentation = async <TSelection extends BrowserSelection
             void Promise.resolve(disposed).catch(() => {});
         });
         runCleanup('debug runs destroy', () => {
-            debugRuns?.destroy();
+            runCoordinator?.destroy();
         });
         runCleanup('mount session release', () => {
             mountSession.release();

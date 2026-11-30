@@ -1,57 +1,57 @@
 import {
     readTitleStoryDay,
-    type StorySequenceApi,
-    type StorySequenceRunRequest,
-    type StorySequenceSelection,
-    type StorySequenceStatus,
+    type SequenceApi,
+    type SequenceRunRequest,
+    type SequenceSelection,
+    type SequenceStatus,
 } from './game-package.ts';
 
-export interface DebugRunAttempt {
+export interface RunAttempt {
     readonly generation: number;
     readonly controller: AbortController;
     readonly signal: AbortSignal;
 }
 
-interface DebugRunCoordinator {
-    request: (req: StorySequenceRunRequest) => StorySequenceSelection | null;
+interface RunCoordinator {
+    request: (req: SequenceRunRequest) => SequenceSelection | null;
     keep: () => boolean;
     reset: () => void;
-    status: () => StorySequenceStatus | null;
-    subscribeStatus: (listener: (status: StorySequenceStatus | null) => void) => () => void;
-    activate: (selection: StorySequenceSelection) => void;
-    beginAttempt: () => DebugRunAttempt;
-    endAttempt: (attempt: DebugRunAttempt) => void;
-    interrupted: (attempt: DebugRunAttempt) => boolean;
-    interruptionReason: (attempt: DebugRunAttempt) => unknown;
-    takeOverride: () => StorySequenceSelection | null;
+    status: () => SequenceStatus | null;
+    subscribeStatus: (listener: (status: SequenceStatus | null) => void) => () => void;
+    activate: (selection: SequenceSelection) => void;
+    beginAttempt: () => RunAttempt;
+    endAttempt: (attempt: RunAttempt) => void;
+    interrupted: (attempt: RunAttempt) => boolean;
+    interruptionReason: (attempt: RunAttempt) => unknown;
+    takeOverride: () => SequenceSelection | null;
     destroy: () => void;
 }
 
 /**
- * Coordinate one atomic debug-run handoff across title-owned and DGDS-owned
+ * Coordinate one atomic run handoff across title-owned and DGDS-owned
  * playback. A host attempt spans its walk, ADS runtime, and final transition.
  */
-export const createDebugRunCoordinator = ({
+export const createRunCoordinator = ({
     sequenceTools,
     stopRuntime,
     stopAudio = () => {},
 }: {
-    sequenceTools: StorySequenceApi | null | undefined;
+    sequenceTools: SequenceApi | null | undefined;
     stopRuntime: (reason: string) => unknown;
     stopAudio?: () => void;
-}): DebugRunCoordinator | null => {
+}): RunCoordinator | null => {
     if (!sequenceTools) return null;
-    let pendingOverride: StorySequenceSelection | null = null;
-    let activeAttempt: DebugRunAttempt | null = null;
-    let activeSelection: StorySequenceSelection | null = null;
+    let pendingOverride: SequenceSelection | null = null;
+    let activeAttempt: RunAttempt | null = null;
+    let activeSelection: SequenceSelection | null = null;
     // A preview the viewer chose to keep: it plays on, no longer reported as temporary.
-    let keptSelection: StorySequenceSelection | null = null;
+    let keptSelection: SequenceSelection | null = null;
     let generation = 0;
     let interruptionReason = 'script_override';
     let destroyed = false;
-    const statusListeners = new Set<(status: StorySequenceStatus | null) => void>();
+    const statusListeners = new Set<(status: SequenceStatus | null) => void>();
 
-    const status = (): StorySequenceStatus | null => {
+    const status = (): SequenceStatus | null => {
         const resumedSequence = sequenceTools.status?.() ?? null;
         if (!activeSelection?.preview) return resumedSequence;
 
@@ -93,17 +93,17 @@ export const createDebugRunCoordinator = ({
         slot,
         childTag,
         route,
-    }: StorySequenceRunRequest): StorySequenceSelection | null => {
+    }: SequenceRunRequest): SequenceSelection | null => {
         if (destroyed) return null;
         const requireTarget = (): { readonly script: string; readonly tagId: number } => {
             if (typeof script !== 'string' || !script || typeof tagId !== 'number' || !Number.isFinite(tagId)) {
-                throw new TypeError(`Debug run mode "${mode}" requires a non-empty script and finite tagId`);
+                throw new TypeError(`Run mode "${mode}" requires a non-empty script and finite tagId`);
             }
             return { script, tagId };
         };
 
         const options = band == null ? { storyDay } : { storyDay, band };
-        let override: StorySequenceSelection | null = null;
+        let override: SequenceSelection | null = null;
         switch (mode) {
             case 'live':
                 sequenceTools.returnToLive?.();
@@ -123,7 +123,7 @@ export const createDebugRunCoordinator = ({
                     typeof childTag !== 'number' ||
                     !Number.isFinite(childTag)
                 ) {
-                    throw new TypeError('Debug run mode "preview-child" requires finite slot and childTag');
+                    throw new TypeError('Run mode "preview-child" requires finite slot and childTag');
                 }
                 override = Object.freeze({
                     ...sequenceTools.preview(target.script, target.tagId, options),
@@ -191,20 +191,20 @@ export const createDebugRunCoordinator = ({
             publishStatus();
         },
         status,
-        subscribeStatus(listener: (status: StorySequenceStatus | null) => void) {
+        subscribeStatus(listener: (status: SequenceStatus | null) => void) {
             if (destroyed) return () => {};
             statusListeners.add(listener);
             listener(status());
             return () => statusListeners.delete(listener);
         },
-        activate(selection: StorySequenceSelection) {
+        activate(selection: SequenceSelection) {
             if (destroyed) return;
             activeSelection = selection;
             publishStatus();
         },
-        beginAttempt(): DebugRunAttempt {
+        beginAttempt(): RunAttempt {
             const controller = new AbortController();
-            const attempt: DebugRunAttempt = Object.freeze({ generation, controller, signal: controller.signal });
+            const attempt: RunAttempt = Object.freeze({ generation, controller, signal: controller.signal });
             if (destroyed) {
                 controller.abort('destroy');
                 return attempt;
@@ -212,13 +212,13 @@ export const createDebugRunCoordinator = ({
             activeAttempt = attempt;
             return attempt;
         },
-        endAttempt(attempt: DebugRunAttempt) {
+        endAttempt(attempt: RunAttempt) {
             if (activeAttempt === attempt) activeAttempt = null;
         },
-        interrupted: (attempt: DebugRunAttempt) => attempt.signal.aborted || attempt.generation !== generation,
+        interrupted: (attempt: RunAttempt) => attempt.signal.aborted || attempt.generation !== generation,
         // A second abort cannot replace AbortSignal.reason. Honor the latest
         // request if a title reset overtakes an already queued preview.
-        interruptionReason: (attempt: DebugRunAttempt) =>
+        interruptionReason: (attempt: RunAttempt) =>
             attempt.generation !== generation ? interruptionReason : attempt.signal.reason,
         takeOverride() {
             const override = pendingOverride;

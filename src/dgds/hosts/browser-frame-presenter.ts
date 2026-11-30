@@ -1,6 +1,6 @@
 import { composeTtmFrame } from '../scripting/composition.ts';
 import { getCompositionRevision } from './composition-signature.ts';
-import { drawBackground } from './background-renderer.ts';
+import { drawBackground, resolveBackgroundRenderState } from './background-renderer.ts';
 import type { BackgroundPresentationReport } from './background-renderer.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
@@ -124,7 +124,9 @@ export const createBrowserFramePresenter = ({
             compositionRevision,
             pixels: state.trace.pixelHashes ? (state.surface.fingerprint?.() ?? null) : undefined,
             fading,
-            cloudCount: state.titleState?.clouds?.length ?? (state.cloudIdx == null ? 0 : 1),
+            cloudCount:
+                resolveBackgroundRenderState(state.game, state.titleState).driftingSprites?.length ??
+                (state.cloudIdx == null ? 0 : 1),
             background,
         });
 
