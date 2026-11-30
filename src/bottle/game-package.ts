@@ -1,5 +1,4 @@
-import type { ChildScenePreviewRoute } from '../dgds/hosts/preview-route-stepper.ts';
-import type { DgdsGameBackgroundProfile, PreviewRouteStep } from '../dgds/scripting/runtime.ts';
+import type { DgdsGameBackgroundProfile } from '../dgds/scripting/runtime.ts';
 
 const deepFreeze = <T>(value: T): T => {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -61,181 +60,6 @@ export interface GamePackageDefinition {
     readonly debug?: GameDebugSpec;
 }
 
-export interface BottleStorageAdapter {
-    getItem: (key: string) => string | null;
-    setItem: (key: string, value: string) => void;
-    removeItem?: (key: string) => void;
-}
-
-export type BottleOverlayKind = 'none' | 'title' | 'data-error';
-
-interface BottleTitleShell {
-    readonly onOverlayChange?: (overlay: BottleOverlayKind) => void;
-    readonly onPlaybackChange?: (playing: boolean) => void;
-}
-
-export interface BottleMountTargets {
-    readonly mainCanvas: HTMLCanvasElement;
-    readonly canvas: HTMLCanvasElement;
-    readonly startOverlay?: HTMLElement | null;
-    readonly titlePicture?: HTMLCanvasElement | null;
-    readonly startPlayButton?: HTMLElement | null;
-    readonly startPictureButton?: HTMLElement | null;
-    readonly startHelpButton?: HTMLElement | null;
-    readonly startHelp?: HTMLElement | null;
-    readonly startSettingsButton?: HTMLElement | null;
-    readonly dataErrorOverlay?: HTMLElement | null;
-    readonly dataErrorCard?: HTMLElement | null;
-    readonly dataErrorDetail?: HTMLElement | null;
-    readonly dataErrorInstruction?: HTMLElement | null;
-    readonly uploadInstruction?: HTMLElement | null;
-    readonly filePicker?: HTMLInputElement | null;
-    readonly titleShell?: BottleTitleShell | null;
-    readonly onOverlayChange?: (overlay: BottleOverlayKind) => void;
-    readonly onPlaybackChange?: (playing: boolean) => void;
-    readonly onStartReady?: (start: () => void) => void;
-    readonly onStageHashChange?: (hash: string) => void;
-    readonly initialStageHash?: string;
-    readonly storage?: BottleStorageAdapter | null;
-    readonly isSoundEnabled?: () => boolean;
-}
-
-export interface BottleSessionController<TSelection = StorySequenceSelection> {
-    setNextSelectionOverride: (selection: TSelection | null) => void;
-    takeNextSelectionOverride: () => TSelection | null;
-    stopRuntime: (reason?: string) => boolean;
-    destroy: () => void;
-}
-
-export const createBottleSessionController = <TSelection = StorySequenceSelection>({
-    stopRuntime = () => false,
-}: {
-    stopRuntime?: (reason?: string) => boolean;
-} = {}): BottleSessionController<TSelection> => {
-    let nextSelectionOverride: TSelection | null = null;
-    let destroyed = false;
-
-    return {
-        setNextSelectionOverride(selection) {
-            if (destroyed) return;
-            nextSelectionOverride = selection;
-        },
-        takeNextSelectionOverride() {
-            const selection = nextSelectionOverride;
-            nextSelectionOverride = null;
-            return selection;
-        },
-        stopRuntime(reason) {
-            if (destroyed) return false;
-            return stopRuntime(reason);
-        },
-        destroy() {
-            destroyed = true;
-            nextSelectionOverride = null;
-        },
-    };
-};
-
-interface StorySequenceActiveRef {
-    readonly script: string;
-    readonly tagId: number;
-}
-
-interface StorySequenceTitleState {
-    readonly storyDay?: number;
-    readonly band?: string | null;
-    readonly lowTide?: boolean;
-    readonly night?: boolean;
-    readonly tidePhase?: number;
-    readonly startTime?: number;
-    readonly island?: boolean;
-    readonly forceNight?: boolean;
-    readonly forceHighTide?: boolean;
-}
-
-export interface StorySequenceSelection {
-    readonly script?: string;
-    readonly tagId?: number | null;
-    readonly preview?: boolean;
-    readonly titleState?: StorySequenceTitleState | Record<string, unknown> | null;
-    readonly previewRoute?: ChildScenePreviewRoute;
-    readonly walk?: object | null;
-    readonly pose?: object | null;
-    readonly sequenceEnd?: boolean;
-    readonly transition?: number | null;
-}
-
-interface StorySequenceSnapshotItem extends StorySequenceSelection {
-    readonly script: string;
-    readonly tagId: number;
-    readonly sequence?: { readonly index?: number };
-}
-
-export interface StorySequenceStatus {
-    readonly storyDay: number;
-    readonly band?: string | null;
-    readonly lowTide?: boolean;
-    readonly night?: boolean;
-    readonly tidePhase?: number;
-    readonly startTime?: number;
-    readonly island?: boolean;
-    readonly forceNight?: boolean;
-    readonly forceHighTide?: boolean;
-    readonly preview?: boolean;
-    readonly active?: StorySequenceActiveRef | null;
-    readonly next?: StorySequenceActiveRef | null;
-    readonly final?: StorySequenceActiveRef | null;
-    readonly anchor?: StorySequenceActiveRef | null;
-    readonly current?: number;
-    readonly total?: number;
-    readonly remaining?: number;
-    readonly resume?: StorySequenceStatus | null;
-}
-
-interface StorySequenceSceneDescription {
-    readonly script?: string;
-    readonly tagId?: number;
-    readonly fixedDay?: number | null;
-    readonly final?: boolean;
-    readonly first?: boolean;
-    readonly action?: string;
-}
-
-export interface StorySequenceRunRequest {
-    mode: 'live' | 'preview' | 'preview-child' | 'sequence';
-    script?: string;
-    tagId?: number;
-    storyDay?: number;
-    band?: string | null;
-    slot?: number;
-    childTag?: number;
-    route?: readonly PreviewRouteStep[];
-}
-
-export interface StorySequenceApi {
-    preview: (
-        script: string,
-        tagId: number,
-        options?: { storyDay?: number; band?: string | null },
-    ) => StorySequenceSelection;
-    planFrom: (script: string, tagId: number, options?: { storyDay?: number; band?: string | null }) => unknown;
-    returnToLive?: () => void;
-    clearRun?: () => void;
-    holdPlace?: (reason: string) => void;
-    keepVisit?: (visit?: { storyDay?: number; band?: string | null; preview?: boolean }) => void;
-    status?: () => StorySequenceStatus | null;
-    subscribeStatus?: (listener: (status: StorySequenceStatus | null) => void) => (() => void) | void;
-    describe?: (script: string, tagId: number) => StorySequenceSceneDescription | null;
-    getStoryDay?: () => number;
-    getStartTime?: () => number | null;
-    setStoryDay?: (day: number) => number;
-    advanceStoryDay?: () => number;
-    resetStory?: () => number;
-    snapshot?: () => readonly StorySequenceSnapshotItem[];
-    startRun?: (request: StorySequenceRunRequest) => unknown;
-    canKeep?: (status: StorySequenceStatus) => boolean;
-}
-
 /**
  * Validate and freeze the title/version knowledge supplied to Bottle DGDS.
  *
@@ -259,16 +83,27 @@ export const defineGamePackage = <T extends GamePackageDefinition>(definition: T
 export const abortReason = (signal?: AbortSignal): unknown =>
     signal?.reason ?? new DOMException('Aborted', 'AbortError');
 
-export const readTitleStoryDay = (titleState: unknown): number | undefined =>
-    titleState &&
-    typeof titleState === 'object' &&
-    'storyDay' in titleState &&
-    typeof (titleState as { storyDay?: unknown }).storyDay === 'number'
-        ? (titleState as { storyDay: number }).storyDay
-        : undefined;
-
 /**
  * Return the deduplicated list of top-level files required to boot and run a
  * Bottle game package (map, resource archive, and optional audio archive).
  */
 export { getRequiredPackageFiles } from '../dgds/archive/validate-package.ts';
+
+// Cohesive Bottle contracts live in their own modules; re-export them so the
+// package definition stays the single import point for existing consumers.
+export type { BottleMountTargets, BottleOverlayKind, BottleStorageAdapter, BottleTitleShell } from './mount-targets.ts';
+export { createBottleSessionController, type BottleSessionController } from './session-controller.ts';
+export {
+    readTitleStoryDay,
+    type SequenceActiveRef,
+    type SequenceApi,
+    type SequenceRunRequest,
+    type SequenceSceneDescription,
+    type SequenceSelection,
+    type SequenceSnapshotItem,
+    type SequenceStatus,
+    type StorySequenceApi,
+    type StorySequenceRunRequest,
+    type StorySequenceSelection,
+    type StorySequenceStatus,
+} from './sequence-contract.ts';

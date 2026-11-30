@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createBrowserFramePresenter } from '../browser-frame-presenter.ts';
 import type { BrowserPresentationPolicy } from '../browser-presentation-policy.ts';
+import { cacheSpriteCanvas } from '../canvas-graphics.ts';
 import type { DgdsRuntimeState } from '../../scripting/runtime.ts';
 
 const createContext = () =>
@@ -206,5 +207,91 @@ describe('browser frame presenter', () => {
         presenter.presentBackground(state);
 
         expect(backgroundDecorator).toHaveBeenCalledWith(state, mainContext);
+    });
+
+    it('resolves a single-source title state once per traced frame and reports one cloud count', () => {
+        const clouds = [
+            { frame: 0, x: 0, y: 0 },
+            { frame: 0, x: 10, y: 0 },
+        ];
+        // A non-idempotent resolver: two clouds on its first call, none after.
+        const resolveState = vi.fn().mockReturnValueOnce({ layoutId: 1, driftingSprites: clouds }).mockReturnValue({
+            layoutId: 1,
+            driftingSprites: [],
+        });
+        const records: Array<[string, Record<string, unknown>]> = [];
+        const state = Object.assign(createState(), {
+            game: {
+                background: {
+                    layouts: { 1: { x: 0 } },
+                    driftingSprite: { source: 'bkgRes', frames: [0] },
+                    resolveState,
+                },
+            },
+            titleState: {},
+            trace: { record: (kind: string, data: Record<string, unknown>) => records.push([kind, data]) },
+        }) as unknown as DgdsRuntimeState;
+        const presenter = createBrowserFramePresenter({
+            context: createContext(),
+            mainContext: createContext(),
+            presentationPolicy,
+        });
+
+        presenter.present(state, { clearForeground: false, backgroundOnly: false, compose: true });
+
+        expect(resolveState).toHaveBeenCalledOnce();
+        const [, record] = records.find(([kind]) => kind === 'browser-presentation')!;
+        expect(record.cloudCount).toBe(2);
+        expect((record.background as { cloudCount: number }).cloudCount).toBe(2);
+    });
+
+    it.each([
+        ['traced', true],
+        ['untraced', false],
+    ])('resolves a child TTM background sharing the parent game and title state once (%s)', (_label, traced) => {
+        const clouds = [
+            { frame: 0, x: 0, y: 0 },
+            { frame: 0, x: 10, y: 0 },
+        ];
+        // A non-idempotent resolver: two clouds on its first call, none after.
+        const resolveState = vi.fn().mockReturnValueOnce({ layoutId: 1, driftingSprites: clouds }).mockReturnValue({
+            layoutId: 1,
+            driftingSprites: [],
+        });
+        const game = {
+            background: { layouts: { 1: { x: 0 } }, driftingSprite: { source: 'bkgRes', frames: [0] }, resolveState },
+        };
+        const titleState = {};
+        const cloudImage = { width: 1, height: 1, pixels: [] };
+        cacheSpriteCanvas(cloudImage, { name: 'cloud' } as unknown as HTMLCanvasElement);
+        const child = {
+            game,
+            titleState,
+            layerRevision: 0,
+            bkgScreen: { images: [] },
+            bkgOcean: [],
+            bkgRes: { images: [cloudImage] },
+        };
+        const records: Array<[string, Record<string, unknown>]> = [];
+        const state = Object.assign(createState(), {
+            game,
+            titleState,
+            scenes: [{ sceneIdx: 1, tagId: 1, runState: 'running', state: child }],
+            trace: traced
+                ? { record: (kind: string, data: Record<string, unknown>) => records.push([kind, data]) }
+                : undefined,
+        }) as unknown as DgdsRuntimeState;
+        const mainContext = createContext();
+        const presenter = createBrowserFramePresenter({ context: createContext(), mainContext, presentationPolicy });
+
+        presenter.present(state, { clearForeground: false, backgroundOnly: false, compose: true });
+
+        expect(resolveState).toHaveBeenCalledOnce();
+        expect(mainContext.drawImage).toHaveBeenCalledTimes(2);
+        if (traced) {
+            const [, record] = records.find(([kind]) => kind === 'browser-presentation')!;
+            expect(record.cloudCount).toBe(2);
+            expect((record.background as { cloudCount: number }).cloudCount).toBe(2);
+        }
     });
 });

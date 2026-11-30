@@ -12,9 +12,9 @@ import { mountDebugRunControls } from './debug-run-controls.ts';
 import type {
     BottleSessionController,
     BottleStorageAdapter,
-    StorySequenceApi,
-    StorySequenceSelection,
-    StorySequenceStatus,
+    SequenceApi,
+    SequenceSelection,
+    SequenceStatus,
 } from './game-package.ts';
 
 interface DebugThemeOption {
@@ -37,7 +37,7 @@ export interface DebugUIHandle {
 
 export interface SetupDebugUIOptions {
     themes?: DebugThemeConfig | null;
-    sequenceTools?: StorySequenceApi | null;
+    sequenceTools?: SequenceApi | null;
     resourceProvider?: ResourceProvider | null;
     storage?: BottleStorageAdapter | null;
     onStageHashChange?: ((hash: string) => void) | null;
@@ -45,7 +45,7 @@ export interface SetupDebugUIOptions {
     dayCount?: number;
     scriptExtensions?: readonly string[];
     debugStoryDayKey?: string;
-    session?: BottleSessionController<StorySequenceSelection> | null;
+    session?: BottleSessionController<SequenceSelection> | null;
     onDebugAdapterReady?: ((adapter: typeof __DEBUG__) => void) | null;
     logSource?: BrowserLogSource | null;
 }
@@ -160,7 +160,7 @@ export function setupDebugUI({
         __DEBUG__.setNightMode((e.target as HTMLInputElement).checked);
     });
 
-    const syncNightCheckbox = (status?: StorySequenceStatus | null, preferRuntimeState = true): void => {
+    const syncNightCheckbox = (status?: SequenceStatus | null, preferRuntimeState = true): void => {
         const state = __DEBUG__.getState();
         if (preferRuntimeState && state && (state.titleState?.night !== undefined || state.isNightMode !== undefined)) {
             timeCheckbox.checked = state.titleState?.night ?? state.isNightMode === true;

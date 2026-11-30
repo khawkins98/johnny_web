@@ -90,7 +90,7 @@ describe('browser-process diagnostic trace initialization', () => {
             mainContext: bgCtx,
             data: { name: 'test', resources: [], scenes: [] } as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete,
         });
@@ -156,7 +156,7 @@ describe('browser-process diagnostic trace initialization', () => {
             mainContext: bgCtx,
             data: adsData,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete: ({ reason }) => {
                 if (reason === 'replaced' && !startedB) {
@@ -168,7 +168,7 @@ describe('browser-process diagnostic trace initialization', () => {
                         mainContext: bgCtx,
                         data: adsData,
                         entries: [],
-                        game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                        game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
                         random: () => 0,
                         onComplete: onCompleteB,
                     });
@@ -184,7 +184,7 @@ describe('browser-process diagnostic trace initialization', () => {
             mainContext: bgCtx,
             data: adsData,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete: onCompleteC,
         });

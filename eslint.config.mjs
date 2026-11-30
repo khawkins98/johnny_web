@@ -178,22 +178,22 @@ export default [
                                 'src/index.{mjs,ts}',
                                 'src/games/johnny/browser-app.{mjs,ts}',
                                 'src/games/johnny/ui/**',
-                                'src/bottle/!(game-package|debug-stage-link).{mjs,ts}',
+                                'src/bottle/!(game-package|stage-link).{mjs,ts}',
                                 ...NODE_CLI_FROM,
                             ],
                             message:
-                                'games/johnny domain and state cannot import UI, CLI modules, or non-domain bottle modules (only game-package and debug-stage-link).',
+                                'games/johnny domain and state cannot import UI, CLI modules, or non-domain bottle modules (only game-package and stage-link).',
                         },
                         {
                             target: 'src/games/johnny/ui/**',
                             from: [
                                 'src/index.{mjs,ts}',
                                 'src/games/johnny/browser-app.{mjs,ts}',
-                                'src/bottle/!(host-background|debug-stage-link).{mjs,ts}',
+                                'src/bottle/!(host-background|stage-link).{mjs,ts}',
                                 ...NODE_CLI_FROM,
                             ],
                             message:
-                                'games/johnny/ui cannot import the App Composition Root, CLI modules, or non-UI bottle modules (only host-background and debug-stage-link).',
+                                'games/johnny/ui cannot import the App Composition Root, CLI modules, or non-UI bottle modules (only host-background and stage-link).',
                         },
                         {
                             target: 'src/**',

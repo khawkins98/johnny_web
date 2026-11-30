@@ -33,7 +33,7 @@ describe('browser process lifecycle', () => {
             mainContext: context(),
             data: { name: 'test', resources: [], scenes: [] } as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete,
         });
@@ -54,7 +54,7 @@ describe('browser process lifecycle', () => {
             mainContext: context(),
             data: { name: 'test', resources: [], scenes: [] } as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
         });
 
@@ -104,7 +104,7 @@ describe('browser process lifecycle', () => {
                 mainContext: context(),
                 data: { name: 'test', resources: [], scenes: [] } as never,
                 entries: [],
-                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
                 random: () => 0,
             });
 
@@ -145,7 +145,7 @@ describe('browser process lifecycle', () => {
                 mainContext: context(),
                 data: { name: 'test2', resources: [], scenes: [] } as never,
                 entries: [],
-                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
                 random: () => 0,
             });
             stopProcess('observed-glitch-2');
@@ -186,7 +186,7 @@ describe('browser process lifecycle', () => {
             mainContext: context(),
             data: { name: 'a', resources: [], scenes: [] } as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete: onCompleteA,
         });
@@ -198,7 +198,7 @@ describe('browser process lifecycle', () => {
             mainContext: context(),
             data: { name: 'b', resources: [], scenes: [] } as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete: onCompleteB,
         });
@@ -236,7 +236,7 @@ describe('browser process lifecycle', () => {
                 },
                 names: () => [],
             },
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete,
         });
@@ -256,7 +256,7 @@ describe('browser process lifecycle', () => {
                 mainContext: context(),
                 data: null as never,
                 entries: [],
-                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
                 random: () => 0,
             }),
         ).not.toThrow();
@@ -271,7 +271,7 @@ describe('browser process lifecycle', () => {
                 mainContext: context(),
                 data: null as never,
                 entries: [],
-                game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+                game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
                 random: () => 0,
             }),
         ).toThrow(RangeError);
@@ -300,7 +300,7 @@ describe('browser process lifecycle', () => {
             mainContext: bgCtx,
             data: null as never,
             entries: [],
-            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            game: { background: { driftingSprite: { source: 'bkgRes', frames: [0] }, oceans: [] } },
             random: () => 0,
             onComplete,
         });

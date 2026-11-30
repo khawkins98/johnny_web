@@ -1,3 +1,4 @@
+import type { SequenceStatus } from '../../../bottle/game-package.ts';
 import type { StartTimeStorage } from '../start-time.ts';
 import type { PreferencesStore, StorageAdapter } from '../state/preferences-store.ts';
 import {
@@ -24,7 +25,8 @@ import {
 } from './story-planner.ts';
 import { createStoryProgress } from './story-progress.ts';
 
-export interface StorySequenceStatus {
+/** Johnny's sequence status: the generic Bottle status plus tide and island state. */
+export interface StorySequenceStatus extends SequenceStatus {
     readonly storyDay: number;
     readonly total: number;
     readonly current: number;

@@ -1,16 +1,16 @@
 const MODES = new Set(['preview', 'sequence'] as const);
 
-type DebugStageMode = 'preview' | 'sequence';
+type StageMode = 'preview' | 'sequence';
 
-export interface DebugStageLink {
+export interface StageLink {
     readonly script: string;
     readonly tagId: number;
     readonly storyDay: number;
-    readonly mode: DebugStageMode;
+    readonly mode: StageMode;
     readonly band?: string;
 }
 
-interface DebugStageInput {
+interface StageInput {
     script: string;
     tagId: number;
     storyDay?: number;
@@ -18,12 +18,12 @@ interface DebugStageInput {
     band?: string | null;
 }
 
-interface DebugStageLinkOptions {
+interface StageLinkOptions {
     readonly dayCount?: number;
     readonly extensions?: readonly string[];
 }
 
-export const parseDebugStageHash = (hash = '', options: DebugStageLinkOptions = {}): DebugStageLink | null => {
+export const parseStageHash = (hash = '', options: StageLinkOptions = {}): StageLink | null => {
     const params = new URLSearchParams(String(hash).replace(/^#/, ''));
     const stage = params.get('stage');
     const separator = stage?.lastIndexOf(':') ?? -1;
@@ -49,7 +49,7 @@ export const parseDebugStageHash = (hash = '', options: DebugStageLinkOptions = 
         !Number.isInteger(storyDay) ||
         storyDay < 1 ||
         (maxDay !== undefined && storyDay > maxDay) ||
-        !MODES.has(mode as DebugStageMode)
+        !MODES.has(mode as StageMode)
     ) {
         return null;
     }
@@ -59,22 +59,16 @@ export const parseDebugStageHash = (hash = '', options: DebugStageLinkOptions = 
         script,
         tagId,
         storyDay,
-        mode: mode as DebugStageMode,
+        mode: mode as StageMode,
         ...(band && /^[a-z]{1,16}$/.test(band) ? { band } : {}),
     });
 };
 
-export const formatDebugStageHash = ({
-    script,
-    tagId,
-    storyDay = 1,
-    mode = 'preview',
-    band = null,
-}: DebugStageInput): string => {
+export const formatStageHash = ({ script, tagId, storyDay = 1, mode = 'preview', band = null }: StageInput): string => {
     const params = new URLSearchParams();
     params.set('stage', `${script}:${tagId}`);
     params.set('day', String(storyDay));
-    params.set('mode', MODES.has(mode as DebugStageMode) ? mode : 'preview');
+    params.set('mode', MODES.has(mode as StageMode) ? mode : 'preview');
     if (band) params.set('time', band);
     // A colon is legal in a fragment; leaving it unescaped keeps the link readable.
     return `#${params}`.replace(/%3A/g, ':');

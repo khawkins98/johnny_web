@@ -4,11 +4,12 @@ import type { BrowserPresentationPolicy } from '../../dgds/hosts/browser-present
 import type { ResourceProvider } from '../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../dgds/resources/bmp.ts';
 import type { LoadedScrResource } from '../../dgds/resources/scr.ts';
-import type { DgdsGameConfig, DgdsTitleState } from '../../dgds/scripting/runtime.ts';
+import type { DgdsGameConfig } from '../../dgds/scripting/runtime.ts';
 import type { GamePackageDefinition } from '../../bottle/game-package.ts';
+import type { JohnnyTitleState } from './title-state.ts';
 
 interface SelectionWithTitleState {
-    readonly titleState?: DgdsTitleState | Record<string, unknown> | null;
+    readonly titleState?: JohnnyTitleState | Record<string, unknown> | null;
 }
 
 interface JohnnyIslandPresentationState {
@@ -25,7 +26,7 @@ interface JohnnyIslandPresentationState {
     cloudElapsed: number;
     waveElapsed: number;
     waveFrame: number;
-    titleState: DgdsTitleState | null;
+    titleState: JohnnyTitleState | null;
 }
 
 export const createJohnnyIslandPresentationState = ({
@@ -47,7 +48,7 @@ export const createJohnnyIslandPresentationState = ({
         bkgRes: (resourceProvider.resolve('BACKGRND.BMP') as LoadedBmpResource | undefined) ?? null,
         bkgRaft: (resourceProvider.resolve('MRAFT.BMP') as LoadedBmpResource | undefined) ?? null,
         dayOceanIndex: 0,
-        cloudIdx: bg?.cloud?.frames[0] ?? 0,
+        cloudIdx: bg?.driftingSprite?.frames[0] ?? 0,
         cloudX: 0,
         cloudY: 0,
         cloudElapsed: 0,
@@ -72,7 +73,7 @@ export const createJohnnySelectionPresenter = ({
 ) => JohnnyIslandPresentationState | null) => {
     const state = createJohnnyIslandPresentationState({ game, resourceProvider });
     return (selection, mainContext) => {
-        const titleState = selection.titleState as DgdsTitleState | null | undefined;
+        const titleState = selection.titleState as JohnnyTitleState | null | undefined;
         if (!titleState?.island) return null;
         state.titleState = titleState;
         state.dayOceanIndex = titleState.oceanIndex ?? 0;
@@ -89,7 +90,7 @@ export const createJohnnySelectionPresenter = ({
  * the island state when it painted the island, else null.
  */
 export const createPreviewHostPainter =
-    <TIsland extends BackgroundRendererState>({
+    <TIsland extends BackgroundRendererState & { readonly titleState?: JohnnyTitleState | null }>({
         island,
         presentationPolicy,
     }: {

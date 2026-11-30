@@ -300,7 +300,7 @@ describe('non-Johnny Bottle game package integration', () => {
             onComplete({ reason: 'stopped' });
         });
 
-        const debugSequence = {
+        const sequence = {
             preview: vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true })),
             planFrom: vi.fn(),
             status: vi.fn(() => null),
@@ -312,7 +312,7 @@ describe('non-Johnny Bottle game package integration', () => {
             game: spaceQuestMini,
             mountTargets,
             setupDebugUI,
-            debugSequence,
+            sequence,
             debugStoryDayKey: 'sq-debug-day',
             setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
             selectScene: () => ({ script: 'BRIDGE.SCN', tagId: 1 }),
@@ -632,7 +632,7 @@ describe('non-Johnny Bottle game package integration', () => {
         }
     });
 
-    it('unsubscribes debugSequence upstream status when runBrowserPresentation exits', async () => {
+    it('unsubscribes sequence upstream status when runBrowserPresentation exits', async () => {
         const { mountTargets } = createMountDom();
         const buf = new Uint8Array([1, 2, 3]).buffer;
         mocks.loadFiles.mockResolvedValue([buf, buf, buf]);
@@ -651,7 +651,7 @@ describe('non-Johnny Bottle game package integration', () => {
 
         const unsubscribeSpy = vi.fn();
         let publishUpstream: ((status: { storyDay: number } | null) => void) | undefined;
-        const debugSequence = {
+        const sequence = {
             preview: vi.fn((script: string, tagId: number) => ({ script, tagId, preview: true })),
             planFrom: vi.fn(),
             status: vi.fn(() => ({ storyDay: 1 })),
@@ -670,16 +670,16 @@ describe('non-Johnny Bottle game package integration', () => {
                 game: spaceQuestMini,
                 mountTargets,
                 autoStart: () => true,
-                debugSequence,
+                sequence,
                 setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
             }),
         ).rejects.toThrow('presentation exit');
 
-        expect(debugSequence.subscribeStatus).toHaveBeenCalledOnce();
+        expect(sequence.subscribeStatus).toHaveBeenCalledOnce();
         expect(unsubscribeSpy).toHaveBeenCalledOnce();
-        debugSequence.status.mockClear();
+        sequence.status.mockClear();
         publishUpstream?.({ storyDay: 2 });
-        expect(debugSequence.status).not.toHaveBeenCalled();
+        expect(sequence.status).not.toHaveBeenCalled();
     });
 
     it('surfaces blocked reset guidance when IndexedDB deletion is blocked by another open tab', async () => {

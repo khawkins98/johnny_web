@@ -4,6 +4,7 @@ import type { DgdsRuntimeState, DgdsTitleState, PreviewRouteStep } from '../../.
 import { createJohnnyPreviewRuntime, createPreviewCanvas, type PreviewTitleStateProvider } from './preview-runtime.ts';
 import type { PreferencesStore } from '../state/preferences-store.ts';
 import { bandForPhase } from '../story-steps.ts';
+import type { JohnnyTitleState } from '../title-state.ts';
 
 // Reuse the live island only when the preview represents the same day and band.
 export const sceneFlowPreviewTitleState = ({
@@ -24,9 +25,9 @@ export const sceneFlowPreviewTitleState = ({
     const currentGag =
         live?.data?.name === script &&
         (live.data?.scenes?.[live.currentScene]?.tagId as { id?: number } | undefined)?.id === gagTag;
+    const liveTitleState = live?.titleState as JohnnyTitleState | null | undefined;
     const sameContext =
-        band == null ||
-        (bandForPhase(live?.titleState?.tidePhase)?.id === band && live?.titleState?.storyDay === storyDay);
+        band == null || (bandForPhase(liveTitleState?.tidePhase)?.id === band && liveTitleState?.storyDay === storyDay);
     if (currentGag && sameContext && live?.titleState) {
         // Preserve the live island's placement, but pin an explicit browsing
         // band so Live Local Clock cannot change the preview's selected sky.

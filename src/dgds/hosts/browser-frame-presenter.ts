@@ -1,7 +1,7 @@
 import { composeTtmFrame } from '../scripting/composition.ts';
 import { getCompositionRevision } from './composition-signature.ts';
-import { drawBackground } from './background-renderer.ts';
-import type { BackgroundPresentationReport } from './background-renderer.ts';
+import { drawBackground, resolveBackgroundRenderState } from './background-renderer.ts';
+import type { BackgroundPresentationReport, BackgroundRenderState } from './background-renderer.ts';
 import type { BrowserPresentationPolicy } from './browser-presentation-policy.ts';
 import type { LoadedBmpResource } from '../resources/bmp.ts';
 import type { LoadedScrResource } from '../resources/scr.ts';
@@ -38,6 +38,26 @@ export interface BrowserFramePresenter {
     presentBackground: (state: DgdsRuntimeState) => BackgroundPresentationReport;
 }
 
+type FrameViewResolver = (source: BackgroundDecoratorState) => BackgroundRenderState;
+
+/**
+ * Per-frame memo of resolved background views keyed by the source's background
+ * profile and title state. A child TTM that shares its parent's game and title
+ * state reuses the parent's resolution; distinct inputs resolve separately.
+ */
+const createFrameViewResolver = (): FrameViewResolver => {
+    const views: Array<{ profile: object | undefined; titleState: object | null; view: BackgroundRenderState }> = [];
+    return (source) => {
+        const profile = source.game?.background;
+        const titleState = (source.titleState ?? null) as object | null;
+        const cached = views.find((entry) => entry.profile === profile && entry.titleState === titleState);
+        if (cached) return cached.view;
+        const view = resolveBackgroundRenderState(source.game, source.titleState as DgdsTitleState | null | undefined);
+        views.push({ profile, titleState, view });
+        return view;
+    };
+};
+
 /** Browser adapter for final composition, backgrounds, fades, and Canvas. */
 export const createBrowserFramePresenter = ({
     context,
@@ -57,10 +77,10 @@ export const createBrowserFramePresenter = ({
     };
     const backgroundState = (state: DgdsRuntimeState): DgdsRuntimeState | TtmRuntimeState =>
         state.scenes.find((scene) => scene?.state?.bkgScreen)?.state ?? state;
-    const presentBackground = (state: DgdsRuntimeState) => {
+    const presentBackground = (state: DgdsRuntimeState, viewOf: FrameViewResolver = createFrameViewResolver()) => {
         mainContext.clearRect(0, 0, 640, 480);
         const source = backgroundState(state);
-        const presentation = drawBackground(source, mainContext, presentationPolicy);
+        const presentation = drawBackground(source, mainContext, presentationPolicy, viewOf(source));
         backgroundDecorator?.(source, mainContext);
         return presentation;
     };
@@ -80,8 +100,11 @@ export const createBrowserFramePresenter = ({
     const present = (state: DgdsRuntimeState, directive: DgdsPresentationDirective) => {
         const cleared = Boolean(directive.clearForeground && !directive.compose);
         if (cleared) clear();
+        // One resolution per (profile, title state) for this frame, shared by the
+        // drawn background and the trace; resolved only when something needs it.
+        const viewOf = createFrameViewResolver();
         if (directive.backgroundOnly) {
-            const background = drawBackground(state, mainContext, presentationPolicy);
+            const background = drawBackground(state, mainContext, presentationPolicy, viewOf(state));
             backgroundDecorator?.(state, mainContext);
             state.trace?.record('browser-background', { tick: state.tick ?? null, ...background });
         }
@@ -111,7 +134,7 @@ export const createBrowserFramePresenter = ({
             }
             lastCompositionRevision = compositionRevision;
         }
-        const background = presentBackground(state);
+        const background = presentBackground(state, viewOf);
 
         state.trace?.record('browser-presentation', {
             tick: state.tick ?? null,
@@ -124,7 +147,7 @@ export const createBrowserFramePresenter = ({
             compositionRevision,
             pixels: state.trace.pixelHashes ? (state.surface.fingerprint?.() ?? null) : undefined,
             fading,
-            cloudCount: state.titleState?.clouds?.length ?? (state.cloudIdx == null ? 0 : 1),
+            cloudCount: viewOf(state).driftingSprites?.length ?? (state.cloudIdx == null ? 0 : 1),
             background,
         });
 

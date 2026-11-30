@@ -2,7 +2,7 @@ import { buildSpriteCanvas } from '../../../dgds/hosts/canvas-graphics.ts';
 import type { BackgroundDecoratorState } from '../../../dgds/hosts/browser-frame-presenter.ts';
 import type { ResourceProvider } from '../../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../../dgds/resources/bmp.ts';
-import type { DgdsTitleState } from '../../../dgds/scripting/runtime.ts';
+import type { JohnnyTitleState } from '../title-state.ts';
 import type { StartTimeStorage } from '../start-time.ts';
 import { resolveBrowserStorage, type HolidayThemePreference, type StorageAdapter } from '../state/preferences-store.ts';
 
@@ -90,7 +90,7 @@ export const createHolidayOverlay = ({
                 : theme === 'none'
                   ? null
                   : HOLIDAYS.find((candidate) => candidate.name === theme) || null;
-        const titleState = state.titleState as (DgdsTitleState & { holidayAllowed?: boolean }) | null | undefined;
+        const titleState = state.titleState as JohnnyTitleState | null | undefined;
         const layoutId = titleState?.islandLayoutId ?? state.backgroundId;
         const layout = layoutId !== undefined ? state.game?.background?.layouts?.[layoutId] : undefined;
         if (!holiday || !layout || titleState?.island === false || titleState?.holidayAllowed === false) {

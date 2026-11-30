@@ -53,69 +53,115 @@ interface TimingCompatibilityProfile {
 
 export type { DgdsSceneNode, TtmEnvironment, TtmRuntimeState } from './scene-factory.ts';
 
-interface DgdsCloudDescriptor {
-    frame: number;
-    x: number;
-    y: number;
-    flipX?: boolean;
-}
-
+/**
+ * Generic presentation state a host selection hands to the DGDS runtime.
+ *
+ * Titles extend this with their own fields; DGDS only reads what the
+ * compositor and background renderer need. Title-specific fields reach the
+ * background renderer through `DgdsGameBackgroundProfile.resolveState`.
+ */
 export interface DgdsTitleState {
-    storyDay?: number;
-    tidePhase?: number;
-    band?: string | null;
+    sceneOffset?: { x: number; y: number };
     night?: boolean;
-    lowTide?: boolean;
-    forceNight?: boolean;
-    forceHighTide?: boolean;
-    island?: boolean;
-    islandLayoutId?: number;
-    oceanIndex?: number;
-    raft?: number;
-    waves?: boolean;
-    clouds?: readonly DgdsCloudDescriptor[];
+    presentationKey?: object;
     x?: number;
     y?: number;
-    sceneOffset?: { x: number; y: number };
-    presentationKey?: object;
-    startTime?: number;
+    band?: string | null;
+    forceNight?: boolean;
+    oceanIndex?: number;
 }
 
-interface DgdsGameBackgroundLayer {
+/** A sprite drawn from the profile's drifting-sprite sheet at a fixed spot. */
+export interface DgdsDriftingSpriteDescriptor {
+    readonly frame: number;
+    readonly x: number;
+    readonly y: number;
+    readonly flipX?: boolean;
+}
+
+/**
+ * Background renderer input, resolved from a title state by the game profile.
+ *
+ * - `layoutId`: profile layout to draw (falls back to the runtime backgroundId).
+ * - `showLayout`: false suppresses every layout layer.
+ * - `animatedLayers`: false freezes animated layers on their baked frames.
+ * - `variant`: key into the profile's layout variants (static + animated layers).
+ * - `propFrame`: 1-based frame of the profile prop; 0 or undefined hides it.
+ * - `driftingSprites`: fixed drifting sprites; undefined uses the runtime sprite.
+ */
+export interface BackgroundRenderState {
+    readonly layoutId?: number;
+    readonly showLayout?: boolean;
+    readonly animatedLayers?: boolean;
+    readonly variant?: string;
+    readonly propFrame?: number;
+    readonly driftingSprites?: readonly DgdsDriftingSpriteDescriptor[];
+    readonly night?: boolean;
+    readonly forceNight?: boolean;
+    readonly band?: string | null;
+    readonly oceanIndex?: number;
+    readonly x?: number;
+    readonly y?: number;
+    readonly presentationKey?: object;
+}
+
+export interface DgdsGameBackgroundLayer {
     readonly source: string;
     readonly frame: number;
     readonly x: number;
     readonly y: number;
 }
 
-interface DgdsGameWaveLayer {
+export interface DgdsGameAnimatedLayer {
     readonly source: string;
     readonly frames: readonly number[];
     readonly x: number;
     readonly y: number;
 }
 
+/** Extra layers drawn for one layout variant (`BackgroundRenderState.variant`). */
+export interface DgdsGameLayoutVariant {
+    readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
+    readonly animatedLayers?: readonly DgdsGameAnimatedLayer[];
+}
+
+/**
+ * Frame schedule for animated layers. The renderer keeps one counter list per
+ * presentation, resets it when the variant or layer count changes, holds it on
+ * `reset` while animation is off, and calls `step` every `stepTicks` game ticks.
+ * Each layer draws `frames[layerCounter(counters, index) % frames.length]`.
+ */
+export interface DgdsAnimatedLayerCadence {
+    readonly stepTicks: number;
+    readonly reset: (layers: readonly DgdsGameAnimatedLayer[]) => readonly number[];
+    readonly step: (counters: readonly number[], layers: readonly DgdsGameAnimatedLayer[]) => readonly number[];
+    readonly layerCounter: (counters: readonly number[], layerIndex: number) => number;
+}
+
 export interface DgdsGameBackgroundProfile extends BackgroundProfile {
-    readonly cloud?: { readonly source: string; readonly frames: readonly number[] };
-    readonly settings?: { readonly clouds?: string; readonly waves?: string; readonly time?: string };
+    /** Sprite sheet for drifting sprites (fixed descriptors or the runtime sprite). */
+    readonly driftingSprite?: { readonly source: string; readonly frames: readonly number[] };
+    /** Preference keys: drifting-sprite motion, animated layers, local-time ocean. */
+    readonly settings?: {
+        readonly driftingSprites?: string;
+        readonly animatedLayers?: string;
+        readonly time?: string;
+    };
     readonly layouts?: Readonly<Record<number, { readonly x: number }>>;
     readonly layers?: readonly DgdsGameBackgroundLayer[];
-    readonly animatedLayers?: readonly DgdsGameWaveLayer[];
-    readonly raft?: {
+    /** Animated layers drawn when the resolved variant supplies none. */
+    readonly animatedLayers?: readonly DgdsGameAnimatedLayer[];
+    /** One prop sprite, positioned per layout variant. */
+    readonly prop?: {
         readonly source: string;
-        readonly low: { readonly x: number; readonly y: number };
-        readonly high: { readonly x: number; readonly y: number };
+        readonly positions: Readonly<Record<string, { readonly x: number; readonly y: number }>>;
     };
-    readonly tides?: {
-        readonly low?: {
-            readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
-            readonly waves?: readonly DgdsGameWaveLayer[];
-        };
-        readonly high?: {
-            readonly staticLayers?: readonly DgdsGameBackgroundLayer[];
-            readonly waves?: readonly DgdsGameWaveLayer[];
-        };
-    };
+    /** Layout variants keyed by `BackgroundRenderState.variant`. */
+    readonly variants?: Readonly<Record<string, DgdsGameLayoutVariant | undefined>>;
+    /** Animated-layer frame schedule; defaults to stepping every layer one frame at a time. */
+    readonly animatedLayerCadence?: DgdsAnimatedLayerCadence;
+    /** Map a title state onto generic background renderer input. */
+    readonly resolveState?: (titleState: DgdsTitleState) => BackgroundRenderState;
 }
 
 export interface DgdsGameConfig {
@@ -291,7 +337,7 @@ export class DgdsRuntime {
         }
 
         const { random, surfaceFactory } = initialState;
-        const cloudFrames = initialState.game?.background?.cloud?.frames || [0];
+        const cloudFrames = initialState.game?.background?.driftingSprite?.frames || [0];
         const initialCloudIdx = cloudFrames[Math.floor(random() * cloudFrames.length)] ?? cloudFrames[0] ?? 0;
 
         this.state = {
@@ -880,7 +926,7 @@ export class DgdsRuntime {
         const state = this.state;
         if (state.type !== 'ADS') return;
         state.isNightMode = isNight;
-        // A Johnny host selection owns day/night in titleState. Keep that
+        // A host selection may own day/night in titleState. Keep that
         // presentation contract in sync with the legacy runtime control so
         // drawBackground does not immediately override the selected ocean.
         if (state.titleState) state.titleState = Object.freeze({ ...state.titleState, night: isNight });
