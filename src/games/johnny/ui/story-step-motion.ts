@@ -8,6 +8,8 @@
  * motion, or when the browser can't animate elements.
  */
 
+import { ownerWin } from './dom-context.ts';
+
 const STEP_LEVELS = Object.freeze(['home', 'detail'] as const);
 type StepLevel = (typeof STEP_LEVELS)[number];
 type StepDirection = 'forward' | 'back';
@@ -20,9 +22,9 @@ export function stepDirection(fromLevel: StepLevel, toLevel: StepLevel): StepDir
     return to > from ? 'forward' : 'back';
 }
 
-const prefersReducedMotion = (): boolean => {
+const prefersReducedMotion = (node?: Node | null): boolean => {
     try {
-        return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+        return Boolean(ownerWin(node).matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     } catch {
         return false;
     }
@@ -73,7 +75,7 @@ export function playStepEntrance(
     root: HTMLElement | null | undefined,
     motion: { direction: StepDirection | null; from?: DOMRect | null } | null | undefined,
 ): void {
-    if (!root || !motion?.direction || prefersReducedMotion()) return;
+    if (!root || !motion?.direction || prefersReducedMotion(root)) return;
     if (typeof root.animate !== 'function') return;
 
     const hero = root.querySelector('.story-steps-hero');

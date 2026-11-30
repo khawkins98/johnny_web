@@ -1,4 +1,5 @@
 import { isolateDialog } from '../dialog-background.ts';
+import { ownerDoc, ownerWin } from '../dom-context.ts';
 import { createFloatingCog } from '../floating-cog.ts';
 import { isTextInput, isTyping } from '../../../../dgds/hosts/dom-input.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
@@ -7,6 +8,7 @@ interface SettingsDialogOptions {
     uiState: JohnnyUIState;
     onRestart: () => void;
     onBeforeOpen?: () => void;
+    doc?: Document;
 }
 
 interface SettingsDialogHandle {
@@ -22,35 +24,38 @@ export function createSettingsDialog({
     uiState,
     onRestart,
     onBeforeOpen = () => {},
+    doc,
 }: SettingsDialogOptions): SettingsDialogHandle {
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
     let beforeOpen = onBeforeOpen;
     let previousFocus: HTMLElement | null = null;
     let releaseBackground: (() => void) | null = null;
     let isOpen = false;
     let destroyed = false;
 
-    const overlay = document.createElement('div');
+    const overlay = resolvedDoc.createElement('div');
     overlay.id = 'settings-overlay';
     overlay.style.display = 'none';
     overlay.setAttribute('aria-hidden', 'true');
 
-    const modal = document.createElement('div');
+    const modal = resolvedDoc.createElement('div');
     modal.id = 'settings-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'settings-title');
 
-    const closeBtn = document.createElement('button');
+    const closeBtn = resolvedDoc.createElement('button');
     closeBtn.className = 'close-btn';
     closeBtn.type = 'button';
     closeBtn.innerText = '×';
     closeBtn.setAttribute('aria-label', 'Close settings');
 
-    const header = document.createElement('header');
+    const header = resolvedDoc.createElement('header');
     header.className = 'settings-header';
     header.appendChild(closeBtn);
 
-    const title = document.createElement('h2');
+    const title = resolvedDoc.createElement('h2');
     title.id = 'settings-title';
     title.innerText = 'Island Options';
     header.appendChild(title);
@@ -86,7 +91,8 @@ export function createSettingsDialog({
         beforeOpen();
         isOpen = true;
         uiState.setActiveDialog('settings');
-        previousFocus = document.activeElement === cog.element ? null : (document.activeElement as HTMLElement | null);
+        previousFocus =
+            resolvedDoc.activeElement === cog.element ? null : (resolvedDoc.activeElement as HTMLElement | null);
         overlay.style.display = 'flex';
         overlay.setAttribute('aria-hidden', 'false');
         releaseBackground = isolateDialog(overlay);
@@ -101,6 +107,7 @@ export function createSettingsDialog({
         shortcut: 'S',
         isOpen: () => isOpen,
         onOpen: open,
+        doc: resolvedDoc,
     });
 
     const onOverlayClick = (event: MouseEvent): void => {
@@ -137,7 +144,7 @@ export function createSettingsDialog({
 
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', onOverlayClick);
-    window.addEventListener('keydown', onKeyDown);
+    win.addEventListener('keydown', onKeyDown);
 
     const unsubscribeActiveDialog = uiState.on('activeDialog', (dialog) => {
         if (isOpen && dialog !== 'settings') {
@@ -146,7 +153,7 @@ export function createSettingsDialog({
     });
 
     overlay.appendChild(modal);
-    document.body.appendChild(overlay);
+    resolvedDoc.body?.appendChild(overlay);
 
     return {
         overlay,
@@ -164,7 +171,7 @@ export function createSettingsDialog({
             unsubscribeActiveDialog();
             closeBtn.removeEventListener('click', close);
             overlay.removeEventListener('click', onOverlayClick);
-            window.removeEventListener('keydown', onKeyDown);
+            win.removeEventListener('keydown', onKeyDown);
             overlay.remove();
         },
     };

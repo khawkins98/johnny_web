@@ -1,5 +1,6 @@
 import { bandById, type GagRef } from '../../story-steps.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
+import { ownerDoc } from '../dom-context.ts';
 
 export interface ClockNoticeStatus {
     readonly storyDay?: number;
@@ -26,6 +27,7 @@ interface ClockNoticeOptions {
     keepVisit?: () => void;
     onReturnToMap?: (resume: MapResumeState | null) => void;
     container?: HTMLElement;
+    doc?: Document;
 }
 
 interface ClockNoticeHandle {
@@ -63,23 +65,26 @@ export function createClockNotice({
     startRun,
     keepVisit,
     onReturnToMap,
-    container = document.body,
+    container,
+    doc,
 }: ClockNoticeOptions): ClockNoticeHandle {
-    const clockNotice = document.createElement('aside');
+    const resolvedDoc = ownerDoc(container ?? doc);
+    const targetContainer = container ?? resolvedDoc.body;
+    const clockNotice = resolvedDoc.createElement('aside');
     clockNotice.id = 'timeline-clock-notice';
     clockNotice.hidden = true;
 
-    const clockMessage = document.createElement('span');
+    const clockMessage = resolvedDoc.createElement('span');
     clockMessage.setAttribute('role', 'status');
 
-    const returnLive = document.createElement('button');
+    const returnLive = resolvedDoc.createElement('button');
     returnLive.type = 'button';
     returnLive.className = 'story-steps-play';
     returnLive.id = 'timeline-go-back';
     returnLive.textContent = 'Go back';
     returnLive.title = 'Return now to the day and gag you left. Nothing from this visit is saved.';
 
-    const saveClock = document.createElement('button');
+    const saveClock = resolvedDoc.createElement('button');
     saveClock.type = 'button';
     saveClock.id = 'timeline-save-clock';
     saveClock.className = 'story-steps-play';
@@ -87,7 +92,7 @@ export function createClockNotice({
     saveClock.title = 'Carry on from here: this day and time of day become your saved place in the story.';
 
     clockNotice.append(clockMessage, returnLive, saveClock);
-    container.appendChild(clockNotice);
+    targetContainer?.appendChild(clockNotice);
 
     let destroyed = false;
     // A visit started from the map: Go back then returns to the map as well as to the gag that
@@ -148,7 +153,7 @@ export function createClockNotice({
         // to the Timeline's own status line.
         clockMessage.replaceChildren();
         if (band) {
-            const where = document.createElement('strong');
+            const where = resolvedDoc.createElement('strong');
             where.textContent = `Visiting Day ${status?.storyDay ?? 1} · ${band.label}`;
             const textLines = [
                 status?.preview
@@ -158,7 +163,7 @@ export function createClockNotice({
             if (status?.forceNight && status.band !== 'night') textLines.push('This scene always plays at night.');
             clockMessage.append(
                 where,
-                ...textLines.map((text) => Object.assign(document.createElement('span'), { textContent: text })),
+                ...textLines.map((text) => Object.assign(resolvedDoc.createElement('span'), { textContent: text })),
             );
         }
     };

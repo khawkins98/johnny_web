@@ -1,4 +1,5 @@
 import { getSharedPreferencesStore, type PreferencesStore } from '../../state/preferences-store.ts';
+import { createOption, ownerDoc } from '../dom-context.ts';
 import { setupCrtControls } from './controls.ts';
 import { setupVgaControls, setupLottesControls } from './vga-controls.ts';
 import {
@@ -30,51 +31,52 @@ export function setupCrtSettings(
         preferences,
     }: { onActiveChange?: (active: boolean) => void; preferences?: PreferencesStore } = {},
 ): CrtPresentationController {
+    const doc = ownerDoc(container);
     const prefs = preferences ?? getSharedPreferencesStore();
     const saved = prefs.get('jc-crt-v1');
-    const picture = document.createElement('section');
+    const picture = doc.createElement('section');
     picture.className = 'johnny-picture';
-    const lookRow = document.createElement('div');
+    const lookRow = doc.createElement('div');
     lookRow.className = 'settings-row';
-    const lookLabel = document.createElement('label');
+    const lookLabel = doc.createElement('label');
     lookLabel.textContent = 'Picture look:';
     lookLabel.htmlFor = 'jc-crt-look';
-    const look = document.createElement('select');
+    const look = doc.createElement('select');
     look.id = 'jc-crt-look';
     lookRow.append(lookLabel, look);
     picture.append(lookRow);
     container.append(picture);
-    const details = document.createElement('details');
+    const details = doc.createElement('details');
     details.className = 'johnny-crt island-disclosure';
-    const summary = document.createElement('summary');
+    const summary = doc.createElement('summary');
     summary.textContent = 'Advanced CRT tuning';
-    const label = document.createElement('label');
-    const enabled = document.createElement('input');
+    const label = doc.createElement('label');
+    const enabled = doc.createElement('input');
     enabled.type = 'checkbox';
     enabled.id = 'jc-crt-enabled';
     enabled.checked = typeof saved?.enabled === 'boolean' ? saved.enabled : true;
     label.append(enabled, ' Enable CRT picture');
-    const modelLabel = document.createElement('label');
+    const modelLabel = doc.createElement('label');
     modelLabel.textContent = 'Picture model';
-    const model = document.createElement('select');
+    const model = doc.createElement('select');
     model.id = 'jc-crt-model';
     model.append(
-        new Option('Creative CRT · Balanced & custom', 'creative'),
-        new Option('VGA beam · experimental', 'vga'),
-        new Option('CRT-Lottes · Libretro', 'lottes'),
+        createOption(doc, 'Creative CRT · Balanced & custom', 'creative'),
+        createOption(doc, 'VGA beam · experimental', 'vga'),
+        createOption(doc, 'CRT-Lottes · Libretro', 'lottes'),
     );
     model.value = saved?.model === 'vga' || saved?.model === 'lottes' ? saved.model : 'creative';
     modelLabel.append(model);
-    const help = document.createElement('p');
-    const status = document.createElement('p');
+    const help = doc.createElement('p');
+    const status = doc.createElement('p');
     status.setAttribute('role', 'status');
-    const saveStatus = document.createElement('p');
+    const saveStatus = doc.createElement('p');
     saveStatus.dataset.crtSaveStatus = '';
     saveStatus.setAttribute('role', 'status');
     saveStatus.hidden = true;
-    const creativePanel = document.createElement('div');
-    const vgaPanel = document.createElement('div');
-    const lottesPanel = document.createElement('div');
+    const creativePanel = doc.createElement('div');
+    const vgaPanel = doc.createElement('div');
+    const lottesPanel = doc.createElement('div');
     creativePanel.dataset.crtPanel = 'creative';
     vgaPanel.dataset.crtPanel = 'vga';
     lottesPanel.dataset.crtPanel = 'lottes';
@@ -82,7 +84,8 @@ export function setupCrtSettings(
     container.append(details);
     let lastStatus = '';
     const presentation = createCrtPresentation({
-        root: document.getElementById('root'),
+        root: doc.getElementById('root'),
+        doc,
         onActiveChange,
         onStatus: (text) => {
             if (text !== lastStatus) {
@@ -163,8 +166,8 @@ export function setupCrtSettings(
     }
     function syncLook(): void {
         const options = choices();
-        look.replaceChildren(...options.map((p) => new Option(p.name, p.id)));
-        const customOption = new Option('Custom tuning', 'custom');
+        look.replaceChildren(...options.map((p) => createOption(doc, p.name, p.id)));
+        const customOption = createOption(doc, 'Custom tuning', 'custom');
         customOption.disabled = true;
         look.append(customOption);
         look.value = currentChoice(options)?.id ?? 'custom';

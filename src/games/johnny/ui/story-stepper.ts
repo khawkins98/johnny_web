@@ -24,6 +24,7 @@ import {
 } from '../story-steps.ts';
 import { CARD_HEIGHT, CARD_WIDTH, paintCardFace, type CardFaceQueue } from './story-card-faces.ts';
 import { DEFAULT_START_TIME, bandClockRanges } from '../start-time.ts';
+import { ownerDoc, ownerWin } from './dom-context.ts';
 import { renderIslandMap } from './island-map.ts';
 
 const pad = (value: number | null | undefined): string => String(value ?? 0).padStart(2, '0');
@@ -43,6 +44,7 @@ function cardButton({
     onClick,
     priority = false,
     onObserver,
+    doc,
 }: {
     gag: DescribedGag;
     name: string;
@@ -54,8 +56,11 @@ function cardButton({
     onClick?: ((event: MouseEvent) => void) | null;
     priority?: boolean;
     onObserver?: ((observer: { disconnect: () => void }) => void) | null;
+    doc?: Document;
 }): HTMLElement {
-    const button = document.createElement(onClick ? 'button' : 'div');
+    const resolvedDoc = ownerDoc(doc);
+    const win = ownerWin(resolvedDoc);
+    const button = resolvedDoc.createElement(onClick ? 'button' : 'div');
     if (onClick) {
         (button as HTMLButtonElement).type = 'button';
         button.addEventListener('click', onClick as EventListener);
@@ -64,13 +69,13 @@ function cardButton({
     } else button.setAttribute('role', 'img');
     button.className = 'story-steps-card';
     button.setAttribute('aria-label', label);
-    const canvas = document.createElement('canvas');
+    const canvas = resolvedDoc.createElement('canvas');
     canvas.width = CARD_WIDTH;
     canvas.height = CARD_HEIGHT;
     canvas.setAttribute('aria-hidden', 'true');
     button.appendChild(canvas);
     if (badge) {
-        const tag = document.createElement('span');
+        const tag = resolvedDoc.createElement('span');
         tag.className = 'story-steps-badge';
         tag.textContent = badge;
         tag.setAttribute('aria-hidden', 'true');
@@ -106,9 +111,15 @@ function cardButton({
         );
         if (priority) faces?.prioritize(gag);
     };
-    if (priority || typeof IntersectionObserver !== 'function') requestFace();
+    const IntersectionObserverCtor =
+        typeof (win as Window & typeof globalThis).IntersectionObserver === 'function'
+            ? (win as Window & typeof globalThis).IntersectionObserver
+            : typeof IntersectionObserver === 'function'
+              ? IntersectionObserver
+              : null;
+    if (priority || !IntersectionObserverCtor) requestFace();
     else {
-        const observer = new IntersectionObserver(
+        const observer = new IntersectionObserverCtor(
             (entries) => {
                 if (!entries.some((entry) => entry.isIntersecting)) return;
                 observer.disconnect();
@@ -120,7 +131,7 @@ function cardButton({
         onObserver?.(observer);
     }
     // Repaint if the browser resolves a delayed system-font fallback.
-    document.fonts?.ready?.then(paint).catch(() => {});
+    resolvedDoc.fonts?.ready?.then(paint).catch(() => {});
     return button;
 }
 
@@ -171,7 +182,8 @@ export function renderStoryStepper(
         conditions = '',
     }: StoryStepperOptions,
 ): HTMLElement {
-    const root = document.createElement('section');
+    const doc = ownerDoc(host);
+    const root = doc.createElement('section');
     root.className = 'story-steps';
     root.setAttribute('aria-label', 'Story timeline');
     host.appendChild(root);
@@ -183,7 +195,7 @@ export function renderStoryStepper(
         className?: string | null,
         text?: string | null,
     ): HTMLElementTagNameMap[K] => {
-        const node = document.createElement(tag);
+        const node = doc.createElement(tag);
         if (className) node.className = className;
         if (text != null) node.textContent = text;
         return node;
@@ -277,7 +289,7 @@ export function renderStoryStepper(
                 ? (gag, day) => onPlayGag(gag, day, bandForGag(gag, filter?.id ?? live.band, live.band))
                 : null,
             onObserver,
-            makeCard: (options) => cardButton({ ...options, faces, onObserver }),
+            makeCard: (options) => cardButton({ ...options, doc, faces, onObserver }),
         });
         return root;
     }
@@ -316,13 +328,14 @@ export function renderStoryStepper(
             live: isLive,
             label: gagName(gag),
             priority: true,
+            doc,
         }),
     );
-    const info = document.createElement('div');
+    const info = doc.createElement('div');
     info.appendChild(
         el('h3', 'story-steps-hero-name', gag.keyDay ? `Day ${gag.keyDay}: ${gagName(gag)}` : gagName(gag)),
     );
-    const facts = document.createElement('ul');
+    const facts = doc.createElement('ul');
     const fact = (text: string): HTMLLIElement => facts.appendChild(el('li', null, text));
     if (isLive) fact('Johnny is playing this now.');
     if (gag.keyDay) fact(`✦ The story scene for day ${gag.keyDay}. In normal play, reaching it unlocks the next day.`);

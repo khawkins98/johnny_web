@@ -2,6 +2,7 @@ import { diagnostics } from '../../../../dgds/hosts/browser-diagnostics.ts';
 import { __DEBUG__ } from '../../../../dgds/hosts/browser-process.ts';
 import type { PreferencesStore } from '../../state/preferences-store.ts';
 import type { JohnnyUIState } from '../../state/ui-events.ts';
+import { isElementIn, isNodeIn, ownerDoc, ownerWin } from '../dom-context.ts';
 import { islandTitle, paintedControl, type PaintedControlName } from '../island-art.ts';
 import { SOUND_SETTING_KEY } from '../settings.ts';
 import { PLAYBACK_RATES } from './tv-cabinet.ts';
@@ -73,12 +74,10 @@ export function createPlaybackShelf({
     onSpeedChange,
     onSoundChange,
 }: PlaybackShelfOptions): PlaybackShelfHandle {
-    const doc = hud.ownerDocument ?? document;
-    const win = (doc.defaultView ?? window) as Window & typeof globalThis;
-    const isNode = (value: EventTarget | null): value is Node =>
-        (typeof win.Node === 'function' && value instanceof win.Node) || value instanceof Node;
-    const isElement = (value: EventTarget | null): value is Element =>
-        (typeof win.Element === 'function' && value instanceof win.Element) || value instanceof Element;
+    const doc = ownerDoc(hud);
+    const win = ownerWin(hud);
+    const isNode = (value: EventTarget | null): value is Node => isNodeIn(win, value);
+    const isElement = (value: EventTarget | null): value is Element => isElementIn(win, value);
     const scheduleFrame = (cb: FrameRequestCallback): number =>
         typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame(cb) : requestAnimationFrame(cb);
     const cancelFrame = (id: number): void =>
@@ -149,7 +148,7 @@ export function createPlaybackShelf({
     let peekPinned = false;
     let pointerOnShelf = false;
     let suppressPointerEnterUntilMove = false;
-    let peekTimer: ReturnType<typeof setTimeout> | undefined;
+    let peekTimer: number | undefined;
     let keyboardInput = false;
     let lastPointerType = '';
     let instantFrame1: number | null = null;
@@ -262,7 +261,7 @@ export function createPlaybackShelf({
 
     function setShelfPeek(value: boolean, { moveFocus = true }: { moveFocus?: boolean } = {}): void {
         if (destroyed) return;
-        clearTimeout(peekTimer);
+        win.clearTimeout(peekTimer);
         const next = Boolean(value && shelfReceded && hudVisible);
         if (!next) peekPinned = false;
         if (next === shelfPeeking) return;
@@ -283,9 +282,9 @@ export function createPlaybackShelf({
     }
 
     const settleShelfPeek = (): void => {
-        clearTimeout(peekTimer);
+        win.clearTimeout(peekTimer);
         if (!shelfPeeking) return;
-        peekTimer = setTimeout(() => {
+        peekTimer = win.setTimeout(() => {
             if (!destroyed && !peekPinned && !pointerOnShelf && !keyboardFocusOnShelf()) setShelfPeek(false);
         }, PEEK_LINGER_MS);
     };
@@ -456,8 +455,8 @@ export function createPlaybackShelf({
     };
 
     const ResizeObserverCtor =
-        typeof win.ResizeObserver === 'function'
-            ? win.ResizeObserver
+        typeof (win as Window & typeof globalThis).ResizeObserver === 'function'
+            ? (win as Window & typeof globalThis).ResizeObserver
             : typeof ResizeObserver === 'function'
               ? ResizeObserver
               : null;
@@ -505,7 +504,7 @@ export function createPlaybackShelf({
         if (isShelfOwner()) {
             uiState.setFullView(false);
         }
-        clearTimeout(peekTimer);
+        win.clearTimeout(peekTimer);
         doc.removeEventListener('pointermove', onPointerMove, true);
         doc.removeEventListener('pointerdown', onOutsidePointerDown, true);
         win.removeEventListener('wheel', onShelfWheel);
