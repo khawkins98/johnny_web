@@ -343,6 +343,23 @@ export const LOAD_SCREEN = (state: TtmOpcodeState, name: string): void => {
     if (root !== state) {
         root.bkgScreen = state.bkgScreen;
         root.backgroundId = state.backgroundId;
+        if (state.backgroundId) {
+            if (state.dayOceanIndex !== undefined) {
+                root.dayOceanIndex = state.dayOceanIndex;
+            }
+            if (state.bkgOcean && state.bkgOcean.length > 0) {
+                root.bkgOcean = [...state.bkgOcean];
+            }
+            const rootRecord = root as unknown as Record<string, unknown>;
+            const stateRecord = state as unknown as Record<string, unknown>;
+            for (const asset of state.game?.background?.assets ?? []) {
+                if (stateRecord[asset.stateKey] !== undefined) {
+                    rootRecord[asset.stateKey] = stateRecord[asset.stateKey];
+                }
+            }
+        } else {
+            root.bkgOcean = [];
+        }
     }
     // On the original engine LOAD_SCREEN repaints the whole framebuffer, wiping any
     // save-under plate a PREVIOUS scene left standing. The retained-surface

@@ -420,6 +420,10 @@ describe('F2: Production build (vite build) & static output', () => {
             for (const f of [...indexJs, ...indexCss, ...previewChunk]) {
                 expect(fs.statSync(path.join(assetsDir, f)).size).toBeGreaterThan(0);
             }
+
+            const bundleText = fs.readFileSync(path.join(assetsDir, indexJs[0]!), 'utf8');
+            expect(bundleText).toContain('manual-download');
+            expect(bundleText).not.toContain('vite-localhost');
         });
 
         it('[cli] F2-T1-04: vite preview serves dist/ over HTTP with 200 and valid MIME types', async () => {

@@ -106,6 +106,48 @@ describe('starting playback', () => {
         expect(playingStates).toEqual([true]);
     });
 
+    it('closes the title About popover on Escape, restores focus, and closes it when Options opens', async () => {
+        const { playButton, mountTargets } = page();
+        const helpBtn = document.getElementById('custom-help-btn') as HTMLButtonElement;
+        const help = document.getElementById('custom-help')!;
+        const settingsBtn = document.getElementById('custom-settings-btn') as HTMLButtonElement;
+        const openSettings = vi.fn();
+        const start = waitForStart(
+            options(manager('running'), mountTargets, {
+                settings: { open: openSettings, refreshLayout: vi.fn() },
+            }),
+        );
+        await Promise.resolve();
+
+        helpBtn.click();
+        expect(help.classList.contains('visible')).toBe(true);
+        expect(helpBtn.getAttribute('aria-expanded')).toBe('true');
+
+        const focusSpy = vi.spyOn(helpBtn, 'focus');
+        const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        document.dispatchEvent(escapeEvent);
+        expect(escapeEvent.defaultPrevented).toBe(true);
+        expect(help.classList.contains('visible')).toBe(false);
+        expect(helpBtn.getAttribute('aria-expanded')).toBe('false');
+        expect(focusSpy).toHaveBeenCalledOnce();
+
+        helpBtn.click();
+        expect(help.classList.contains('visible')).toBe(true);
+        settingsBtn.click();
+        expect(help.classList.contains('visible')).toBe(false);
+        expect(helpBtn.getAttribute('aria-expanded')).toBe('false');
+        expect(openSettings).toHaveBeenCalledOnce();
+
+        // After starting playback, the title Escape handler is detached.
+        help.classList.add('visible');
+        playButton.click();
+        await start;
+        const postPlayEscape = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+        document.dispatchEvent(postPlayEscape);
+        expect(postPlayEscape.defaultPrevented).toBe(false);
+        expect(help.classList.contains('visible')).toBe(true);
+    });
+
     it('auto-start skips the title screen and honours the injected sound preference', async () => {
         const { overlay, mountTargets } = page();
         const overlays: BottleOverlayKind[] = [];

@@ -11,6 +11,7 @@ import { hasData } from './support/drive-gag.ts';
 
 import type { LoadedTtmResource } from '../../resources/ttm.ts';
 import type { LoadedResource } from '../../resource.ts';
+import type { DgdsGameConfig } from '../runtime.ts';
 
 const op = (opcode: number, ...params: Array<number | string>) => ({ opcode, params });
 
@@ -127,5 +128,75 @@ describe('TTM frame-zero prologue edge cases', () => {
         runtime.tick(20);
         runtime.tick(20);
         expect(resolveScreen).toHaveBeenCalledTimes(1);
+    });
+
+    it('mirrors island assets and oceans onto root on LOAD_SCREEN and clears root.bkgOcean for non-island screens', () => {
+        const resources = new Map<string, unknown>([
+            ['OCEAN00.SCR', { name: 'OCEAN00.SCR', images: [] }],
+            ['NIGHT.SCR', { name: 'NIGHT.SCR', images: [] }],
+            ['BACKGRND.BMP', { name: 'BACKGRND.BMP', images: [] }],
+            ['MRAFT.BMP', { name: 'MRAFT.BMP', images: [] }],
+            ['SUZBEACH.SCR', { name: 'SUZBEACH.SCR', images: [] }],
+        ]);
+        const game: DgdsGameConfig = {
+            background: {
+                screens: { 'ISLETEMP.SCR': 1, 'SUZBEACH.SCR': 0 },
+                oceans: ['OCEAN00.SCR', 'NIGHT.SCR'],
+                assets: [
+                    { stateKey: 'bkgRes', name: 'BACKGRND.BMP' },
+                    { stateKey: 'bkgRaft', name: 'MRAFT.BMP' },
+                ],
+            },
+        };
+        const islandTtm = {
+            scenes: [
+                { tagId: 0, script: [op(0xf010, 'ISLETEMP.SCR'), op(0x0ff0)] },
+                { tagId: 3, script: [op(0x1110, 3), op(0x0ff0)] },
+            ],
+        };
+        const suzyTtm = {
+            scenes: [{ tagId: 4, script: [op(0x1110, 4), op(0xf010, 'SUZBEACH.SCR'), op(0x0ff0)] }],
+        };
+        resources.set('ISLAND.TTM', islandTtm);
+        resources.set('SUZY.TTM', suzyTtm);
+        const runtime = new DgdsRuntime({
+            type: 'ADS',
+            game,
+            data: {
+                name: 'prologue-fixture',
+                resources: [
+                    { id: 1, name: 'ISLAND.TTM' },
+                    { id: 2, name: 'SUZY.TTM' },
+                ],
+                tags: [{ id: 1, description: 'tag1' }],
+                scenes: [{ tagId: { id: 1, description: 'tag1' }, script: [op(0xf010, -1), op(0xffff)] }],
+            } as never,
+            adsSceneTag: 1,
+            singleAdsScene: true,
+            resourceProvider: { resolve: (name) => resources.get(name) as LoadedResource | undefined },
+            random: () => 0,
+            timingCompatibility: createTimingCompatibility(),
+            surfaceFactory: createRecordingSurface,
+            wmTimerMs: 20,
+        });
+        runtime.state.isNightMode = true;
+
+        addSceneNode(runtime.state, 1, 3, 1, 1);
+
+        expect(runtime.state.backgroundId).toBe(1);
+        expect(runtime.state.bkgScreen).toBe(resources.get('NIGHT.SCR'));
+        expect(runtime.state.bkgOcean).toEqual([resources.get('OCEAN00.SCR'), resources.get('NIGHT.SCR')]);
+        expect(runtime.state.bkgRes).toBe(resources.get('BACKGRND.BMP'));
+        expect((runtime.state as unknown as Record<string, unknown>).bkgRaft).toBe(resources.get('MRAFT.BMP'));
+
+        runtime.setNightMode(false);
+        expect(runtime.state.bkgScreen).toBe(resources.get('OCEAN00.SCR'));
+        expect(runtime.state.bkgRes).toBe(resources.get('BACKGRND.BMP'));
+
+        const nonIslandThread = addSceneNode(runtime.state, 2, 4, 2, 1)!;
+        expect(nonIslandThread.state.bkgScreen).toBe(resources.get('SUZBEACH.SCR'));
+        expect(runtime.state.backgroundId).toBe(0);
+        expect(runtime.state.bkgScreen).toBe(resources.get('SUZBEACH.SCR'));
+        expect(runtime.state.bkgOcean).toEqual([]);
     });
 });

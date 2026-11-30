@@ -342,6 +342,32 @@ it('cycles the physical picture dial through actual CRT presets and models', () 
     expect((document.getElementById('jc-crt-enabled') as HTMLInputElement).checked).toBe(false);
 });
 
+it('reports and publishes picture preset changes made through Options', () => {
+    document.body.innerHTML = '<div id="root"><canvas></canvas></div>';
+    localStorage.clear();
+    resetSharedPreferencesStore();
+    const settings = setupTestSettingsUI();
+    const changes: string[] = [];
+    const unsubscribe = settings.subscribePicturePreset((name) => changes.push(name));
+    expect(settings.getPicturePresetName()).toBe('Balanced CRT');
+
+    const look = document.getElementById('jc-crt-look') as HTMLSelectElement;
+    look.value = 'original';
+    look.dispatchEvent(new Event('change'));
+    expect(settings.getPicturePresetName()).toBe('Original picture');
+
+    look.value = 'balanced';
+    look.dispatchEvent(new Event('change'));
+    expect(settings.getPicturePresetName()).toBe('Balanced CRT');
+    expect(changes).toEqual(['Original picture', 'Balanced CRT']);
+
+    unsubscribe();
+    look.value = 'soft';
+    look.dispatchEvent(new Event('change'));
+    expect(changes).toEqual(['Original picture', 'Balanced CRT']);
+    settings.destroy();
+});
+
 // TV-off fits the page at half steps without changing the saved cabinet preference.
 it.each([
     [1940, 1200, 2.5],

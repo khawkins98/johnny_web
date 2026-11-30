@@ -28,6 +28,8 @@ export interface CrtPresentationController {
     dispose: () => void;
     openPicture?: () => void;
     cyclePreset?: () => string;
+    getPresetName?: () => string;
+    subscribePresetChange?: (listener: (name: string) => void) => () => void;
 }
 
 /** Read completed native layers; never mutate or re-run the game renderer. */

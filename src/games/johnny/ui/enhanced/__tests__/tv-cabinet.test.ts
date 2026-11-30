@@ -115,6 +115,32 @@ describe('tv-cabinet', () => {
         cab2.destroy();
     });
 
+    it('syncs picture dial label on mount and updates it from subscribePicturePreset until destroy', () => {
+        const listeners = new Set<(name: string) => void>();
+        const unsubscribe = vi.fn((fn: (name: string) => void) => {
+            listeners.delete(fn);
+        });
+        const { cabinet } = mountCabinet({
+            getPicturePresetName: () => 'Balanced CRT',
+            subscribePicturePreset: (fn) => {
+                listeners.add(fn);
+                return () => unsubscribe(fn);
+            },
+        });
+
+        const pictureBtn = document.getElementById('jc-tv-picture')!;
+        expect(pictureBtn.title).toBe('Picture · Balanced CRT');
+        expect(pictureBtn.getAttribute('aria-label')).toBe('Picture preset Balanced CRT; next preset');
+
+        for (const fn of listeners) fn('Original picture');
+        expect(pictureBtn.title).toBe('Picture · Original picture');
+        expect(pictureBtn.getAttribute('aria-label')).toBe('Picture preset Original picture; next preset');
+
+        cabinet.destroy();
+        expect(unsubscribe).toHaveBeenCalledOnce();
+        expect(listeners.size).toBe(0);
+    });
+
     it('cycles speed knob, resets OSD timer on repeated messages, and clears .is-visible after 2200ms', () => {
         vi.useFakeTimers();
         const onCycleSpeed = vi.fn(() => {
