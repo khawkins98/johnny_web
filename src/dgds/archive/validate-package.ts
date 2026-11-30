@@ -1,6 +1,6 @@
 import { validateRiffSampleArchive } from '../audio-samples.ts';
 import { isSupportedResourceType, loadResourceEntry, loadResources, type LoadedResource } from '../resource.ts';
-import { isLoadedAdsResource } from '../resources/ads.ts';
+import { isPlayableAdsResource } from '../resources/ads.ts';
 
 export interface PackageValidationSpec {
     readonly resources: {
@@ -108,7 +108,7 @@ export const validateExtractedPackageData = (
         if (!activityFound) {
             throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
         }
-        if (!isLoadedAdsResource(activityLoaded)) {
+        if (!isPlayableAdsResource(activityLoaded)) {
             throw new Error(`Invalid game data: ${spec.resources.activity} is not a valid ADS activity script.`);
         }
     }

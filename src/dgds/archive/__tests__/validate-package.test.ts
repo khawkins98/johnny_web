@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
-import { buildSyntheticDgds } from '../../../../test/e2e/fixtures/synthetic-dgds.ts';
+import { buildSyntheticAds, buildSyntheticDgds } from '../../../../test/e2e/fixtures/synthetic-dgds.ts';
+import { loadResources } from '../../resource.ts';
 import { getRequiredPackageFiles, validateExtractedPackageData } from '../validate-package.ts';
 
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer =>
@@ -31,6 +32,23 @@ describe('validateExtractedPackageData', () => {
         delete outputs['SCRANTIC.SCR'];
         expect(() => validateExtractedPackageData(outputs, johnnyCastaway)).toThrow(
             /Invalid game data: missing required file\(s\): SCRANTIC\.SCR/,
+        );
+    });
+
+    it('rejects a configured ADS activity with no scenes', () => {
+        const outputs = validOutputs();
+        const map = outputs['RESOURCE.MAP']!;
+        const archive = outputs['RESOURCE.001']!;
+        const entries = loadResources(map, archive).getResource('RESOURCE.001')!.entries;
+        const index = entries.findIndex((entry) => entry.name === 'ACTIVITY.ADS');
+        const { offset, data } = entries[index]!;
+        const emptyActivity = buildSyntheticAds([]);
+        new Uint8Array(archive).set(emptyActivity, data.byteOffset);
+        new DataView(archive).setUint32(offset + 13, emptyActivity.length, true);
+        new DataView(map).setUint16(21 + index * 8, emptyActivity.length, true);
+
+        expect(() => validateExtractedPackageData(outputs, johnnyCastaway)).toThrow(
+            /Invalid game data: ACTIVITY\.ADS is not a valid ADS activity script/,
         );
     });
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { loadADSResourceEntry } from '../ads.ts';
+import { buildSyntheticAds } from '../../../../test/e2e/fixtures/synthetic-dgds.ts';
+import { isLoadedAdsResource, isPlayableAdsResource, loadADSResourceEntry } from '../ads.ts';
 import type { ResourceEntry } from '../../resource.ts';
 
 function ws(arr: Uint8Array, off: number, str: string) {
@@ -115,6 +116,23 @@ describe('loadADSResourceEntry', () => {
         expect(scenes).toHaveLength(1);
         expect(scenes[0]!.script).toHaveLength(1);
         expect(scenes[0]!.script[0]!.opcode).toBe(0xffff);
+    });
+
+    it('requires at least one scene for a decoded ADS to be playable', () => {
+        const entry = makeADSEntry();
+        expect(isPlayableAdsResource(loadADSResourceEntry(entry))).toBe(true);
+
+        const buffer = buildSyntheticAds([]).slice().buffer;
+        const sceneLess = loadADSResourceEntry({
+            ...entry,
+            size: buffer.byteLength,
+            compressedSize: buffer.byteLength,
+            data: new DataView(buffer),
+            buffer,
+        });
+        expect(sceneLess.scenes).toHaveLength(0);
+        expect(isLoadedAdsResource(sceneLess)).toBe(true);
+        expect(isPlayableAdsResource(sceneLess)).toBe(false);
     });
 
     it('throws an Error instance when the VER header is wrong', () => {

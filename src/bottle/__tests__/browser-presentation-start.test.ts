@@ -593,8 +593,6 @@ describe('starting playback', () => {
         const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
         try {
             document.body.innerHTML = `
-                <canvas id="bg"></canvas>
-                <canvas id="fg"></canvas>
                 <div id="err-overlay">
                     <div id="err-card">
                         <p id="err-detail"></p>
@@ -616,8 +614,6 @@ describe('starting playback', () => {
             showDataError({
                 game,
                 mountTargets: {
-                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
-                    canvas: document.getElementById('fg') as HTMLCanvasElement,
                     dataErrorOverlay: document.getElementById('err-overlay'),
                     dataErrorCard: card,
                     dataErrorDetail: document.getElementById('err-detail'),
@@ -698,8 +694,6 @@ describe('starting playback', () => {
         const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
         try {
             document.body.innerHTML = `
-                <canvas id="bg"></canvas>
-                <canvas id="fg"></canvas>
                 <div id="err-overlay">
                     <div id="err-card">
                         <p id="err-detail"></p>
@@ -720,8 +714,6 @@ describe('starting playback', () => {
             showDataError({
                 game,
                 mountTargets: {
-                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
-                    canvas: document.getElementById('fg') as HTMLCanvasElement,
                     dataErrorOverlay: document.getElementById('err-overlay'),
                     dataErrorCard: card,
                     dataErrorDetail: document.getElementById('err-detail'),
@@ -1152,58 +1144,102 @@ describe('starting playback', () => {
         staleTrigger?.();
     });
 
+    const buildBootBuffers = (sceneTags: readonly number[]) => {
+        const writeAscii = (arr: Uint8Array, offset: number, text: string) => {
+            for (let i = 0; i < text.length; i++) arr[offset + i] = text.charCodeAt(i);
+        };
+        const scr = new Uint8Array(35);
+        const scrView = new DataView(scr.buffer);
+        writeAscii(scr, 0, 'SCR');
+        writeAscii(scr, 8, 'DIM');
+        scrView.setUint32(12, 4, true);
+        scrView.setUint16(16, 4, true);
+        scrView.setUint16(18, 1, true);
+        writeAscii(scr, 20, 'BIN');
+        scrView.setUint32(24, 7, true);
+        scr[28] = 0; // uncompressed
+        scrView.setUint32(29, 2, true);
+        scr[33] = 0x12;
+        scr[34] = 0x34;
+
+        const ads = buildSyntheticAds(sceneTags);
+        const adsOffset = 17 + scr.length;
+
+        const arc = new Uint8Array(adsOffset + 17 + ads.length);
+        const arcView = new DataView(arc.buffer);
+        writeAscii(arc, 0, 'INTRO.SCR');
+        arcView.setUint32(13, scr.length, true);
+        arc.set(scr, 17);
+        writeAscii(arc, adsOffset, 'ACTIVITY.ADS');
+        arcView.setUint32(adsOffset + 13, ads.length, true);
+        arc.set(ads, adsOffset + 17);
+
+        const map = new Uint8Array(37);
+        const mapView = new DataView(map.buffer);
+        map[4] = 1;
+        writeAscii(map, 6, 'GAME.PAK');
+        mapView.setUint16(19, 2, true);
+        mapView.setUint16(21, scr.length, true);
+        mapView.setUint32(25, 0, true);
+        mapView.setUint16(29, ads.length, true);
+        mapView.setUint32(33, adsOffset, true);
+
+        const snd = new Uint8Array(0);
+        return {
+            map: () => map.buffer.slice(0),
+            arc: () => arc.buffer.slice(0),
+            snd: () => snd.buffer.slice(0),
+        };
+    };
+
+    it('shows a data error at startup when the configured ADS activity has no scenes', async () => {
+        const { mountTargets } = page();
+        const dataErrorOverlay = document.createElement('div');
+        const dataErrorDetail = document.createElement('p');
+        dataErrorOverlay.append(dataErrorDetail);
+        document.body.append(dataErrorOverlay);
+        const onOverlayChange = vi.fn();
+        const game = defineGamePackage({
+            id: 'sceneless-activity-test',
+            title: 'Sceneless Activity Test',
+            version: '1.0',
+            resources: { map: 'WORLD.MAP', archive: 'GAME.PAK', intro: 'INTRO.SCR', activity: 'ACTIVITY.ADS' },
+            background: {},
+            audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
+        });
+        const buffers = buildBootBuffers([]);
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(
+                async (url: string) =>
+                    new Response(
+                        url.endsWith('WORLD.MAP')
+                            ? buffers.map()
+                            : url.endsWith('GAME.PAK')
+                              ? buffers.arc()
+                              : buffers.snd(),
+                    ),
+            ),
+        );
+
+        await expect(
+            loadBrowserPresentationResources({
+                game,
+                mountTargets: { ...mountTargets, dataErrorOverlay, dataErrorDetail },
+                resetStorage: false,
+                baseUrl: '/',
+                onOverlayChange,
+            }),
+        ).resolves.toBeNull();
+        expect(onOverlayChange).toHaveBeenCalledExactlyOnceWith('data-error');
+        expect(dataErrorOverlay.classList.contains('visible')).toBe(true);
+        expect(dataErrorDetail.textContent).toMatch(/ACTIVITY\.ADS is not a valid ADS activity script/);
+    });
+
     it('prevents an older superseded startup attempt from clobbering a newer retry in both completion orders', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const extractSpy = vi.spyOn(extractorModule, 'extractArchiveToIndexedDB');
-
-        const buildValidBuffers = () => {
-            const writeAscii = (arr: Uint8Array, offset: number, text: string) => {
-                for (let i = 0; i < text.length; i++) arr[offset + i] = text.charCodeAt(i);
-            };
-            const scr = new Uint8Array(35);
-            const scrView = new DataView(scr.buffer);
-            writeAscii(scr, 0, 'SCR');
-            writeAscii(scr, 8, 'DIM');
-            scrView.setUint32(12, 4, true);
-            scrView.setUint16(16, 4, true);
-            scrView.setUint16(18, 1, true);
-            writeAscii(scr, 20, 'BIN');
-            scrView.setUint32(24, 7, true);
-            scr[28] = 0; // uncompressed
-            scrView.setUint32(29, 2, true);
-            scr[33] = 0x12;
-            scr[34] = 0x34;
-
-            const ads = buildSyntheticAds([1]);
-            const adsOffset = 17 + scr.length;
-
-            const arc = new Uint8Array(adsOffset + 17 + ads.length);
-            const arcView = new DataView(arc.buffer);
-            writeAscii(arc, 0, 'INTRO.SCR');
-            arcView.setUint32(13, scr.length, true);
-            arc.set(scr, 17);
-            writeAscii(arc, adsOffset, 'ACTIVITY.ADS');
-            arcView.setUint32(adsOffset + 13, ads.length, true);
-            arc.set(ads, adsOffset + 17);
-
-            const map = new Uint8Array(37);
-            const mapView = new DataView(map.buffer);
-            map[4] = 1;
-            writeAscii(map, 6, 'GAME.PAK');
-            mapView.setUint16(19, 2, true);
-            mapView.setUint16(21, scr.length, true);
-            mapView.setUint32(25, 0, true);
-            mapView.setUint16(29, ads.length, true);
-            mapView.setUint32(33, adsOffset, true);
-
-            const snd = new Uint8Array(0);
-            return {
-                map: () => map.buffer.slice(0),
-                arc: () => arc.buffer.slice(0),
-                snd: () => snd.buffer.slice(0),
-            };
-        };
 
         const createDeferred = <T>() => {
             let resolve!: (value: T) => void;
@@ -1229,7 +1265,7 @@ describe('starting playback', () => {
             background: {},
             audio: { archive: 'AUDIO.SND', sampleOffsets: [-1] },
         });
-        const valid = buildValidBuffers();
+        const valid = buildBootBuffers([1]);
         const okResponse = (url: string) => ({
             ok: true,
             headers: new Headers({ 'content-type': 'application/octet-stream' }),
@@ -1392,6 +1428,30 @@ describe('starting playback', () => {
             warnSpy.mockRestore();
             errSpy.mockRestore();
         }
+    });
+
+    it('clears previous data-error listeners when the replacement overlay is missing', () => {
+        const game = defineGamePackage({
+            id: 'missing-data-error-overlay-test',
+            title: 'Missing Data Error Overlay Test',
+            version: '1.0',
+            resources: { map: 'WORLD.MAP', archive: 'GAME.PAK' },
+        });
+        const dataErrorOverlay = document.createElement('div');
+        const dataErrorCard = document.createElement('div');
+        dataErrorOverlay.append(dataErrorCard);
+        document.body.append(dataErrorOverlay);
+
+        showDataError({ game, mountTargets: { dataErrorOverlay, dataErrorCard }, missing: ['WORLD.MAP'] });
+        const activeDrag = new Event('dragover', { cancelable: true });
+        window.dispatchEvent(activeDrag);
+        expect(activeDrag.defaultPrevented).toBe(true);
+
+        showDataError({ game, mountTargets: {}, missing: [] });
+        const nextDrag = new Event('dragover', { cancelable: true });
+        window.dispatchEvent(nextDrag);
+        expect(nextDrag.defaultPrevented).toBe(false);
+        expect(dataErrorCard.classList.contains('dragover')).toBe(false);
     });
 
     it('clears stale .detail on dismiss or empty transition, parses RFC 2483/query URLs, preserves #-named files, and skips filePicker self-clicks', async () => {

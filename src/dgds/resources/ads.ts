@@ -57,6 +57,9 @@ export const isLoadedAdsResource = (value: unknown): value is LoadedAdsResource 
     Array.isArray((value as { resources?: unknown }).resources) &&
     Array.isArray((value as { scenes?: unknown }).scenes);
 
+export const isPlayableAdsResource = (value: unknown): value is LoadedAdsResource =>
+    isLoadedAdsResource(value) && value.scenes.length > 0;
+
 export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource => {
     let offset = 0;
     const type = getString(entry.data, offset, 3);
