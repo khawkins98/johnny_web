@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 
@@ -20,10 +20,29 @@ export interface AtomicWriteFsOps {
 }
 
 const LOCK_FILENAME = '.extract.lock';
+const RESERVED_PREFIXES = ['.tmp-', '.bak-', '.lock-stage-'];
+const OWNER_ENTRY_RE = /^owner-([0-9a-f]+)$/;
 
 const errorCode = (error: unknown): string | undefined =>
     typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** Runs `fn`, returning what it threw (or undefined on success). */
+const failureOf = (fn: () => void): unknown => {
+    try {
+        fn();
+        return undefined;
+    } catch (error) {
+        return error ?? new Error('unknown error');
+    }
+};
+const ignoring = (codes: readonly string[], fn: () => void): void => {
+    const error = failureOf(fn);
+    if (error && !codes.includes(errorCode(error) ?? '')) throw error;
+};
+const warnOnFailure = (what: string, fn: () => void): void => {
+    const error = failureOf(fn);
+    if (error) console.warn(`⚠  Could not ${what}: ${messageOf(error)}`);
+};
 
 const isPidAlive = (pid: number): boolean => {
     if (pid === process.pid) return true;
@@ -47,100 +66,127 @@ const defaultFsOps: AtomicWriteFsOps = {
 const validateNames = (names: readonly string[]): void => {
     const seen = new Set<string>();
     for (const name of names) {
-        if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name) || name.toLowerCase() === LOCK_FILENAME) {
+        const lower = name.toLowerCase();
+        const reserved = lower === LOCK_FILENAME || RESERVED_PREFIXES.some((prefix) => lower.startsWith(prefix));
+        if (!name || name === '.' || name === '..' || /[/\\\0]/.test(name) || reserved) {
             throw new Error(`Invalid destination filename: ${JSON.stringify(name)}`);
         }
-        if (seen.has(name.toLowerCase())) throw new Error(`Duplicate destination path: ${name}`);
-        seen.add(name.toLowerCase());
+        if (seen.has(lower)) throw new Error(`Duplicate destination path: ${name}`);
+        seen.add(lower);
     }
 };
 
-/** Parses `key=value` lock lines; returns null unless a positive integer `pid` is present. */
-const parseLock = (content: string): { pid: number; token?: string } | null => {
+/** Strictly parses an owner file (`pid`, `token`, `createdAt`, one each); null if anything is off. */
+const parseOwner = (content: string): { pid: number; token: string } | null => {
+    const lines = content.split(/\r?\n/);
+    while (lines.at(-1) === '') lines.pop();
     const fields = new Map<string, string>();
-    for (const line of content.split('\n')) {
-        const eq = line.indexOf('=');
-        if (eq > 0) fields.set(line.slice(0, eq), line.slice(eq + 1));
+    for (const line of lines) {
+        const match = /^(pid|token|createdAt)=(.+)$/.exec(line);
+        if (!match || fields.has(match[1]!)) return null;
+        fields.set(match[1]!, match[2]!);
     }
-    const pid = Number(fields.get('pid'));
-    const token = fields.get('token');
-    if (!Number.isSafeInteger(pid) || pid <= 0) return null;
-    return token && /^[0-9a-f]+$/.test(token) ? { pid, token } : { pid };
+    const pid = fields.get('pid') ?? '';
+    const token = fields.get('token') ?? '';
+    if (!/^[1-9]\d*$/.test(pid) || !/^[0-9a-f]+$/.test(token) || !fields.has('createdAt')) return null;
+    return { pid: Number(pid), token };
 };
 
-/** Takes `.extract.lock` exclusively, reclaiming it once if its owner PID is dead. */
-const acquireLock = (targetDir: string, lockPath: string, token: string, ops: AtomicWriteFsOps): void => {
-    const content = `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`;
-    const tryCreate = (): boolean => {
-        try {
-            writeFileSync(lockPath, content, { flag: 'wx' });
-            return true;
-        } catch (error) {
-            if (errorCode(error) === 'EEXIST') return false;
-            throw error;
-        }
-    };
+class LockContentionError extends Error {}
+
+/**
+ * Takes `.extract.lock`: a directory holding one `owner-<token>` file, staged off-path and published
+ * by one rename, so a held lock is never moved aside. Reclaiming a dead owner removes only its observed
+ * entry; a newer owner has a different entry, so the retry rename fails safely. Returns the dead token.
+ */
+const acquireLock = (targetDir: string, lockPath: string, token: string, ops: AtomicWriteFsOps): string | undefined => {
+    const stageDir = path.join(targetDir, `.lock-stage-${token}`);
     const contention = (detail: string) =>
-        new Error(
+        new LockContentionError(
             `Another extraction is already writing to ${targetDir} (${detail}). ` +
                 `If no extraction is running, delete ${lockPath} and retry.`,
         );
-    if (tryCreate()) return;
+    const tryPublish = (): boolean => {
+        const error = failureOf(() => renameSync(stageDir, lockPath));
+        if (error && !['EEXIST', 'ENOTEMPTY', 'ENOTDIR', 'EPERM'].includes(errorCode(error) ?? '')) throw error;
+        return !error;
+    };
+    /** Returns the dead owner's entry, null if the lock is absent or empty; throws if it must be refused. */
+    const inspect = (): { entryPath: string; token: string } | null => {
+        let stat: Stats | undefined;
+        ignoring(['ENOENT'], () => (stat = lstatSync(lockPath)));
+        if (!stat) return null;
+        if (!stat.isDirectory()) throw contention('not a lock directory; it may be from an older version');
+        const entries = readdirSync(lockPath);
+        if (entries.length === 0) return null;
+        const match = entries.length === 1 ? OWNER_ENTRY_RE.exec(entries[0]!) : null;
+        const entryPath = path.join(lockPath, entries[0]!);
+        if (!match || !lstatSync(entryPath).isFile()) throw contention('malformed lock');
+        const owner = parseOwner(readFileSync(entryPath, 'utf8'));
+        if (!owner || owner.token !== match[1]) throw contention('malformed lock');
+        if (ops.isProcessAlive(owner.pid)) throw contention(`held by live pid ${owner.pid}`);
+        return { entryPath, token: owner.token };
+    };
 
-    let existing: string;
     try {
-        existing = readFileSync(lockPath, 'utf8');
+        mkdirSync(stageDir);
+        const content = `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`;
+        writeFileSync(path.join(stageDir, `owner-${token}`), content, { flag: 'wx' });
+        if (tryPublish()) return undefined;
+        let dead = null as { entryPath: string; token: string } | null;
+        const inspectError = failureOf(() => (dead = inspect()));
+        if (inspectError instanceof LockContentionError) throw inspectError;
+        if (inspectError) throw contention(`unreadable lock: ${messageOf(inspectError)}`);
+        if (dead) rmSync(dead.entryPath, { force: true });
+        ignoring(['ENOENT', 'ENOTEMPTY', 'EEXIST'], () => rmdirSync(lockPath));
+        if (!tryPublish()) throw contention('lock re-acquired by another run');
+        return dead?.token;
     } catch (error) {
-        throw contention(`unreadable lock: ${messageOf(error)}`);
+        rmSync(stageDir, { recursive: true, force: true });
+        throw error;
     }
-    const owner = parseLock(existing);
-    if (!owner) throw contention('malformed lock');
-    if (ops.isProcessAlive(owner.pid)) throw contention(`held by live pid ${owner.pid}`);
-
-    // Dead owner: move the lock aside under a unique name so only one contender wins the reclaim.
-    const stalePath = path.join(targetDir, `.stale-lock-${token}`);
-    try {
-        renameSync(lockPath, stalePath);
-    } catch (error) {
-        throw contention(`lock changed during reclaim: ${messageOf(error)}`);
-    }
-    if (readFileSync(stalePath, 'utf8') !== existing) {
-        // Another contender re-locked between our read and rename: put its lock back untouched.
-        try {
-            linkSync(stalePath, lockPath);
-        } finally {
-            rmSync(stalePath, { force: true });
-        }
-        throw contention('lock changed during reclaim');
-    }
-    rmSync(stalePath, { force: true });
-    for (const leftover of owner.token ? readdirSync(targetDir) : []) {
-        if (leftover.startsWith(`.tmp-${owner.token}-`)) rmSync(path.join(targetDir, leftover), { force: true });
-    }
-    if (!tryCreate()) throw contention('lock reappeared during reclaim');
 };
 
-const releaseLock = (lockPath: string, token: string): void => {
-    try {
-        if (parseLock(readFileSync(lockPath, 'utf8'))?.token === token) rmSync(lockPath, { force: true });
-    } catch {
-        // Lock already gone; nothing to release.
+const releaseLock = (lockPath: string, token: string, unwinding: boolean): void => {
+    const release = () => {
+        rmSync(path.join(lockPath, `owner-${token}`), { force: true });
+        ignoring(['ENOENT', 'ENOTEMPTY'], () => rmdirSync(lockPath));
+    };
+    if (unwinding) {
+        warnOnFailure(`release ${lockPath}`, release); // never mask the error already unwinding
+        return;
     }
+    const error = failureOf(release);
+    if (error) throw new Error(`Could not release ${lockPath}: ${messageOf(error)}`, { cause: error });
+};
+
+/** Best-effort removal of a dead run's `.tmp-<token>-*` files, done while holding the new lock. */
+const sweepStaleTemps = (targetDir: string, staleToken: string): void => {
+    warnOnFailure(`scan ${targetDir} for stale temp files`, () => {
+        for (const leftover of readdirSync(targetDir)) {
+            if (!leftover.startsWith(`.tmp-${staleToken}-`)) continue;
+            const leftoverPath = path.join(targetDir, leftover);
+            warnOnFailure(`remove stale temp file ${leftoverPath}`, () => rmSync(leftoverPath, { force: true }));
+        }
+    });
 };
 
 /**
- * Writes `files` into `targetDir` as one all-or-nothing batch for the local `pnpm run extract` CLI.
+ * Writes `files` into `targetDir` for the local `pnpm run extract` CLI: single-writer publication
+ * with in-process rollback.
  *
- * - Names are validated (no separators, `.`/`..`, `.extract.lock`, or case-insensitive duplicates)
- *   and every existing destination must be a regular file, before any destination is touched.
- * - `.extract.lock` (pid, token, createdAt) gives single-writer protection: a live owner or a
- *   malformed lock is refused; a dead owner's lock is reclaimed along with its `.tmp-*` files.
- * - Payloads are staged as `.tmp-*` files, existing targets moved to `.bak-*`, then the temps are
- *   renamed into place. Any in-process failure restores the backups and removes files this run
- *   published. If that rollback itself fails, the error names what is left and the lock is kept so
- *   a human notices the mixed state.
- * - There is no `fsync` and no crash journal: after a power loss or SIGKILL, re-run
- *   `pnpm run extract` (it is idempotent) to rewrite every file.
+ * - Names are validated (no separators, `.`/`..`, `.extract.lock`, internal `.tmp-`/`.bak-`/
+ *   `.lock-stage-` prefixes, or case-insensitive duplicates) and every existing destination must
+ *   be a regular file (not a directory or symlink) before any destination is touched.
+ * - `.extract.lock` refuses a live or malformed owner and reclaims a dead one (then sweeps its
+ *   `.tmp-*` files). Only writers that take the lock are excluded: other readers may see missing or
+ *   mixed-generation files during the sequential renames.
+ * - Payloads are staged as `.tmp-*`, existing targets moved to `.bak-*`, then temps renamed into
+ *   place. Any in-process failure restores the backups and removes files this run published. If
+ *   rollback itself fails, the error lists what was left (surviving `.bak-*` files are kept for
+ *   inspection) and the lock is released.
+ * - There is no `fsync` and no crash journal. After a crash or failed rollback, re-run
+ *   `pnpm run extract`: it is idempotent and rewrites every target.
  */
 export const writeFilesAtomically = (
     targetDir: string,
@@ -153,9 +199,10 @@ export const writeFilesAtomically = (
 
     const token = randomBytes(8).toString('hex');
     const lockPath = path.join(targetDir, LOCK_FILENAME);
-    acquireLock(targetDir, lockPath, token, ops);
-    let keepLock = false;
+    const staleToken = acquireLock(targetDir, lockPath, token, ops);
+    let failed = true;
     try {
+        if (staleToken) sweepStaleTemps(targetDir, staleToken);
         const entries = Object.entries(files).map(([name, data], index) => {
             const targetPath = path.join(targetDir, name);
             let existed = false;
@@ -183,35 +230,36 @@ export const writeFilesAtomically = (
             }
         } catch (error) {
             const failures: string[] = [];
+            const attempt = (action: string, fn: () => void) => {
+                const cleanupError = failureOf(fn);
+                if (cleanupError) failures.push(`${action}: ${messageOf(cleanupError)}`);
+            };
             for (const entry of [...entries].reverse()) {
-                try {
-                    if (entry.backedUp) ops.renameSync(entry.backupPath, entry.targetPath);
-                    else if (entry.published) ops.rmSync(entry.targetPath, { force: true });
-                } catch (rollbackError) {
-                    const action = entry.backedUp
-                        ? `restore ${entry.targetPath} from ${entry.backupPath}`
-                        : `remove ${entry.targetPath}`;
-                    failures.push(`${action}: ${messageOf(rollbackError)}`);
+                if (entry.backedUp) {
+                    attempt(`restore ${entry.targetPath} from ${entry.backupPath}`, () =>
+                        ops.renameSync(entry.backupPath, entry.targetPath),
+                    );
+                } else if (entry.published) {
+                    attempt(`remove ${entry.targetPath}`, () => ops.rmSync(entry.targetPath, { force: true }));
                 }
             }
             for (const entry of entries) {
-                try {
-                    if (!entry.published) ops.rmSync(entry.tmpPath, { force: true });
-                } catch (cleanupError) {
-                    failures.push(`remove ${entry.tmpPath}: ${messageOf(cleanupError)}`);
-                }
+                if (!entry.published)
+                    attempt(`remove ${entry.tmpPath}`, () => ops.rmSync(entry.tmpPath, { force: true }));
             }
             if (failures.length === 0) throw error;
-            keepLock = true;
-            const detail = `rollback incomplete (${failures.join('; ')}); keeping ${lockPath} for recovery`;
+            const detail = `rollback incomplete (${failures.join('; ')}); re-run pnpm run extract to rewrite all targets`;
             throw new Error(`${messageOf(error)}; ${detail}`, { cause: error });
         }
 
         for (const entry of entries) {
-            if (entry.backedUp) ops.rmSync(entry.backupPath, { force: true });
+            if (!entry.backedUp) continue;
+            const backup = entry.backupPath; // publication succeeded: a leftover backup is only a warning
+            warnOnFailure(`remove old backup ${backup}`, () => ops.rmSync(backup, { force: true }));
         }
+        failed = false;
         return entries.map(({ name, targetPath, data }) => ({ name, targetPath, byteLength: data.byteLength }));
     } finally {
-        if (!keepLock) releaseLock(lockPath, token);
+        releaseLock(lockPath, token, failed);
     }
 };

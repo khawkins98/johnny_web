@@ -1,6 +1,6 @@
-import fs, { renameSync, writeFileSync } from 'node:fs';
+import fs, { renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanupAllSandboxes, createTempSandbox } from '../../../test/e2e/support/cli-sandbox.ts';
 import { writeFilesAtomically } from '../atomic-write.ts';
 
@@ -11,6 +11,7 @@ const toBuf = (text: string): ArrayBuffer => {
 
 const read = (dir: string, name: string): string => fs.readFileSync(path.join(dir, name), 'utf8');
 const listing = (dir: string): string[] => fs.readdirSync(dir).sort();
+const CONTENTION = /Another extraction is already writing/i;
 
 const makeOutDir = (prefix: string, existing: Record<string, string> = {}): string => {
     const outDir = createTempSandbox(prefix).path('out');
@@ -19,8 +20,19 @@ const makeOutDir = (prefix: string, existing: Record<string, string> = {}): stri
     return outDir;
 };
 
+/** Writes a directory lock with the given owner entries (`entryName -> content`). */
+const writeLock = (outDir: string, entries: Record<string, string>): string => {
+    const lockPath = path.join(outDir, '.extract.lock');
+    fs.mkdirSync(lockPath);
+    for (const [name, content] of Object.entries(entries)) fs.writeFileSync(path.join(lockPath, name), content);
+    return lockPath;
+};
+const ownerFile = (pid: number | string, token: string, eol = '\n'): string =>
+    [`pid=${pid}`, `token=${token}`, 'createdAt=2026-01-01T00:00:00.000Z', ''].join(eol);
+
 describe('writeFilesAtomically', () => {
     afterEach(() => {
+        vi.restoreAllMocks();
         cleanupAllSandboxes();
     });
 
@@ -50,9 +62,14 @@ describe('writeFilesAtomically', () => {
         expect(listing(outDir)).toEqual(['RESOURCE.001', 'RESOURCE.MAP', 'SCRANTIC.SCR']);
     });
 
-    it('rejects a directory destination before touching any file', () => {
-        const outDir = makeOutDir('atomic-write-dir-', { 'RESOURCE.MAP': 'old-map', 'SCRANTIC.SCR': 'old-snd' });
-        fs.mkdirSync(path.join(outDir, 'RESOURCE.001'));
+    it.each([
+        ['a directory', (target: string) => fs.mkdirSync(target)],
+        ['a symlink', (target: string) => fs.symlinkSync('RESOURCE.MAP', target)],
+        ['a dangling symlink', (target: string) => fs.symlinkSync('MISSING.BIN', target)],
+    ])('rejects %s destination before touching any file', (_label, makeTarget) => {
+        const outDir = makeOutDir('atomic-write-nonfile-', { 'RESOURCE.MAP': 'old-map', 'SCRANTIC.SCR': 'old-snd' });
+        makeTarget(path.join(outDir, 'RESOURCE.001'));
+        const before = listing(outDir);
 
         expect(() =>
             writeFilesAtomically(outDir, {
@@ -64,14 +81,16 @@ describe('writeFilesAtomically', () => {
 
         expect(read(outDir, 'RESOURCE.MAP')).toBe('old-map');
         expect(read(outDir, 'SCRANTIC.SCR')).toBe('old-snd');
-        expect(fs.lstatSync(path.join(outDir, 'RESOURCE.001')).isDirectory()).toBe(true);
-        expect(listing(outDir)).toEqual(['RESOURCE.001', 'RESOURCE.MAP', 'SCRANTIC.SCR']);
+        expect(listing(outDir)).toEqual(before);
     });
 
     it.each([
         [{ 'RESOURCE.MAP': 'upper', 'resource.map': 'lower' }, /Duplicate destination path/i],
         [{ '.extract.lock': 'x' }, /Invalid destination filename/i],
         [{ '.EXTRACT.LOCK': 'x' }, /Invalid destination filename/i],
+        [{ '.tmp-deadbeef-0-A.BIN': 'x' }, /Invalid destination filename/i],
+        [{ '.BAK-1-A.BIN': 'x' }, /Invalid destination filename/i],
+        [{ '.Lock-Stage-abc': 'x' }, /Invalid destination filename/i],
         [{ 'sub/dir/A.BIN': 'x' }, /Invalid destination filename/i],
         [{ '..\\A.BIN': 'x' }, /Invalid destination filename/i],
         [{ '..': 'x' }, /Invalid destination filename/i],
@@ -137,7 +156,7 @@ describe('writeFilesAtomically', () => {
         expect(listing(outDir)).toEqual(['EXISTING_A.BIN', 'EXISTING_C.BIN']);
     });
 
-    it('surfaces rollback failure details, keeps the backup and lock, and preserves the original error as cause', () => {
+    it('surfaces rollback failure with cause and paths, keeps the backup, releases the lock and allows a retry', () => {
         const outDir = makeOutDir('atomic-write-rollback-err-', { 'A.BIN': 'orig-A', 'B.BIN': 'orig-B' });
         const publishError = Object.assign(new Error('simulated publish crash'), { code: 'EIO' });
         let thrown: unknown;
@@ -147,9 +166,9 @@ describe('writeFilesAtomically', () => {
                 { 'A.BIN': toBuf('new-A'), 'B.BIN': toBuf('new-B') },
                 {
                     renameSync: (oldPath, newPath) => {
-                        if (path.basename(oldPath).startsWith('.tmp-') && path.basename(newPath) === 'B.BIN')
-                            throw publishError;
-                        if (path.basename(oldPath).startsWith('.bak-') && path.basename(newPath) === 'A.BIN') {
+                        const [from, to] = [path.basename(oldPath), path.basename(newPath)];
+                        if (from.startsWith('.tmp-') && to === 'B.BIN') throw publishError;
+                        if (from.startsWith('.bak-') && to === 'A.BIN') {
                             throw Object.assign(new Error('restore denied'), { code: 'EACCES' });
                         }
                         renameSync(oldPath, newPath);
@@ -167,19 +186,46 @@ describe('writeFilesAtomically', () => {
         expect(message).toMatch(/rollback incomplete/i);
         expect(message).toMatch(/\.bak-.*-A\.BIN/);
         expect(message).toMatch(/restore denied/i);
-        expect(message).toMatch(/keeping .*\.extract\.lock.* for recovery/i);
+        expect(message).toMatch(/re-run pnpm run extract/i);
 
         expect(read(outDir, 'B.BIN')).toBe('orig-B');
-        const files = listing(outDir);
-        expect(files).toContain('.extract.lock');
-        const backup = files.find((name) => name.startsWith('.bak-') && name.endsWith('-A.BIN'));
+        const backup = listing(outDir).find((name) => name.startsWith('.bak-') && name.endsWith('-A.BIN'));
         expect(backup && read(outDir, backup)).toBe('orig-A');
-        expect(files.some((name) => name.startsWith('.tmp-'))).toBe(false);
+        expect(listing(outDir)).toEqual([backup, 'A.BIN', 'B.BIN']);
 
-        // The retained lock blocks a silent overwrite of the mixed state.
-        expect(() => writeFilesAtomically(outDir, { 'A.BIN': toBuf('x') })).toThrow(
-            /Another extraction is already writing/i,
+        // The lock was released, so a fresh run rewrites every target and leaves the old backup alone.
+        writeFilesAtomically(outDir, { 'A.BIN': toBuf('retry-A'), 'B.BIN': toBuf('retry-B') });
+        expect(read(outDir, 'A.BIN')).toBe('retry-A');
+        expect(read(outDir, 'B.BIN')).toBe('retry-B');
+        expect(listing(outDir)).toEqual([backup, 'A.BIN', 'B.BIN']);
+    });
+
+    it('warns and still returns the summary when removing a backup fails after publication', () => {
+        const outDir = makeOutDir('atomic-write-bak-cleanup-', { 'A.BIN': 'orig-A', 'B.BIN': 'orig-B' });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const attempted: string[] = [];
+
+        const summary = writeFilesAtomically(
+            outDir,
+            { 'A.BIN': toBuf('new-A'), 'B.BIN': toBuf('new-B') },
+            {
+                rmSync: (targetPath, options) => {
+                    if (path.basename(targetPath).startsWith('.bak-')) attempted.push(path.basename(targetPath));
+                    if (/^\.bak-.*-A\.BIN$/.test(path.basename(targetPath))) throw new Error('EBUSY');
+                    rmSync(targetPath, options);
+                },
+            },
         );
+
+        expect(summary.map((entry) => entry.name)).toEqual(['A.BIN', 'B.BIN']);
+        expect(attempted).toHaveLength(2);
+        expect(read(outDir, 'A.BIN')).toBe('new-A');
+        expect(read(outDir, 'B.BIN')).toBe('new-B');
+        const leftover = listing(outDir).filter((name) => name.startsWith('.bak-'));
+        expect(leftover).toHaveLength(1);
+        expect(read(outDir, leftover[0]!)).toBe('orig-A');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining(leftover[0]!));
+        expect(listing(outDir)).toEqual([leftover[0], 'A.BIN', 'B.BIN']);
     });
 
     it('refuses an overlapping writer while the lock is held without mixing generations', () => {
@@ -196,7 +242,7 @@ describe('writeFilesAtomically', () => {
                         overlappingAttempted = true;
                         expect(() =>
                             writeFilesAtomically(outDir, { 'A.BIN': toBuf('genB-1'), 'B.BIN': toBuf('genB-2') }),
-                        ).toThrow(/Another extraction is already writing/i);
+                        ).toThrow(CONTENTION);
                     }
                 },
             },
@@ -208,12 +254,12 @@ describe('writeFilesAtomically', () => {
         expect(listing(outDir)).toEqual(['A.BIN', 'B.BIN']);
     });
 
-    it('reclaims a dead-PID lock and sweeps that run’s temp files, leaving unrelated files alone', () => {
+    it('reclaims a dead-PID lock (CRLF owner file) and sweeps only that run’s temp files', () => {
         const outDir = makeOutDir('atomic-write-stale-', {
-            '.extract.lock': 'pid=999999\ntoken=deadbeef\ncreatedAt=2026-01-01T00:00:00.000Z\n',
             '.tmp-deadbeef-0-A.BIN': 'half-written',
             '.tmp-cafe-0-A.BIN': 'someone-else',
         });
+        writeLock(outDir, { 'owner-deadbeef': ownerFile(999999, 'deadbeef', '\r\n') });
 
         const summary = writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh') }, { isProcessAlive: () => false });
 
@@ -222,36 +268,63 @@ describe('writeFilesAtomically', () => {
         expect(listing(outDir)).toEqual(['.tmp-cafe-0-A.BIN', 'A.BIN']);
     });
 
-    it('puts back a lock that another contender re-acquired during our dead-PID reclaim', () => {
-        const outDir = makeOutDir('atomic-write-race-', { 'A.BIN': 'keep', '.extract.lock': 'pid=999999\n' });
-        const lockPath = path.join(outDir, '.extract.lock');
-        const winnerLock = `pid=${process.pid}\ntoken=abc123\n`;
+    it('reclaims an empty lock directory left by an interrupted release', () => {
+        const outDir = makeOutDir('atomic-write-empty-lock-');
+        writeLock(outDir, {});
+
+        writeFilesAtomically(outDir, { 'A.BIN': toBuf('fresh') });
+        expect(listing(outDir)).toEqual(['A.BIN']);
+    });
+
+    it('never displaces a newer live owner that re-acquires the lock during a dead-PID reclaim', () => {
+        const outDir = makeOutDir('atomic-write-race-', { 'A.BIN': 'keep' });
+        const lockPath = writeLock(outDir, { 'owner-deadbeef': ownerFile(999999, 'deadbeef') });
+        const winner = ownerFile(process.pid, 'abc123');
+        let thirdWriter: unknown;
 
         expect(() =>
             writeFilesAtomically(
                 outDir,
-                { 'A.BIN': toBuf('loser') },
+                { 'A.BIN': toBuf('slow-contender') },
                 {
                     isProcessAlive: () => {
-                        // A faster contender reclaims and re-locks between our read and our rename.
-                        fs.writeFileSync(lockPath, winnerLock);
+                        // A faster contender reclaims and re-locks between our inspection and our reclaim...
+                        fs.rmSync(lockPath, { recursive: true });
+                        writeLock(outDir, { 'owner-abc123': winner });
+                        // ...and a third writer arriving at this boundary must still see the live owner.
+                        try {
+                            writeFilesAtomically(outDir, { 'A.BIN': toBuf('third-writer') });
+                        } catch (error) {
+                            thirdWriter = error;
+                        }
                         return false;
                     },
                 },
             ),
-        ).toThrow(/Another extraction is already writing.*changed during reclaim/i);
-        expect(read(outDir, '.extract.lock')).toBe(winnerLock);
+        ).toThrow(CONTENTION);
+
+        expect(thirdWriter).toBeInstanceOf(Error);
+        expect((thirdWriter as Error).message).toMatch(CONTENTION);
         expect(read(outDir, 'A.BIN')).toBe('keep');
+        expect(fs.readdirSync(lockPath)).toEqual(['owner-abc123']);
+        expect(read(lockPath, 'owner-abc123')).toBe(winner);
         expect(listing(outDir)).toEqual(['.extract.lock', 'A.BIN']);
     });
 
     it.each([
-        ['a live owner PID', `pid=${process.pid}\ncreatedAt=2026-01-01T00:00:00.000Z\n`],
-        ['an empty lock', ''],
-        ['a malformed lock', 'garbage\n'],
-        ['a non-numeric PID', 'pid=abc\n'],
-    ])('fails closed on %s and preserves the lock', (_label, lockContent) => {
-        const outDir = makeOutDir('atomic-write-refuse-', { 'A.BIN': 'keep', '.extract.lock': lockContent });
+        ['a live owner PID', { 'owner-abc': ownerFile(process.pid, 'abc') }],
+        ['a duplicate pid', { 'owner-abc': `pid=999999\npid=${process.pid}\ntoken=abc\ncreatedAt=x\n` }],
+        ['a non-decimal pid', { 'owner-abc': ownerFile('9e5', 'abc') }],
+        ['a padded pid', { 'owner-abc': ownerFile(' 999999', 'abc') }],
+        ['a malformed line', { 'owner-abc': `${ownerFile(999999, 'abc')}garbage\n` }],
+        ['a missing createdAt', { 'owner-abc': 'pid=999999\ntoken=abc\n' }],
+        ['a token mismatch', { 'owner-abc': ownerFile(999999, 'def') }],
+        ['an empty owner file', { 'owner-abc': '' }],
+        ['two owner entries', { 'owner-abc': ownerFile(999999, 'abc'), 'owner-def': ownerFile(999999, 'def') }],
+        ['an unexpected entry', { 'notes.txt': 'hello' }],
+    ])('fails closed on %s and preserves the lock', (_label, entries) => {
+        const outDir = makeOutDir('atomic-write-refuse-', { 'A.BIN': 'keep' });
+        const lockPath = writeLock(outDir, entries);
 
         expect(() =>
             writeFilesAtomically(
@@ -261,7 +334,17 @@ describe('writeFilesAtomically', () => {
             ),
         ).toThrow(/Another extraction is already writing.*delete .*\.extract\.lock/i);
         expect(read(outDir, 'A.BIN')).toBe('keep');
-        expect(read(outDir, '.extract.lock')).toBe(lockContent);
+        expect(fs.readdirSync(lockPath).sort()).toEqual(Object.keys(entries).sort());
+        expect(listing(outDir)).toEqual(['.extract.lock', 'A.BIN']);
+    });
+
+    it('fails closed on a regular-file .extract.lock from an older version', () => {
+        const outDir = makeOutDir('atomic-write-legacy-lock-', { 'A.BIN': 'keep', '.extract.lock': 'pid=999999\n' });
+
+        expect(() =>
+            writeFilesAtomically(outDir, { 'A.BIN': toBuf('should-not-overwrite') }, { isProcessAlive: () => false }),
+        ).toThrow(/Another extraction is already writing.*delete .*\.extract\.lock/i);
+        expect(read(outDir, '.extract.lock')).toBe('pid=999999\n');
         expect(listing(outDir)).toEqual(['.extract.lock', 'A.BIN']);
     });
 });
