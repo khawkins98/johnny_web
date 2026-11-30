@@ -23,6 +23,14 @@ export const spritePixelReader = (image: SpriteImageLike): ((index: number) => P
     return (index) => pixels?.[index];
 };
 
+export const hasOpaquePixel = (image: SpriteImageLike): boolean => {
+    if ('palette' in image) {
+        const { buffer, palette } = image;
+        return buffer.some((index) => ((palette[index] ?? palette[0])?.a ?? 0) > 0);
+    }
+    return image.pixels?.some((pixel) => (pixel?.a ?? 0) > 0) ?? false;
+};
+
 export const MAX_TOTAL_IMAGE_PIXELS = 4 * 1024 * 1024;
 
 export const resolvePixelDecompressionLimit = (
@@ -55,7 +63,7 @@ export const unpack4BitImages = (
     dimensions: readonly SpriteDimensions[],
     palette: readonly PaletteColor[],
     resourceName?: string,
-): SpriteImage[] => {
+): readonly SpriteImage[] => {
     let totalPixels = 0;
     for (const image of dimensions) {
         totalPixels += image.width * image.height;
@@ -79,19 +87,21 @@ export const unpack4BitImages = (
     }
 
     let pixelIndex = 0;
-    return dimensions.map(({ width, height }) => {
-        const nextIndex = pixelIndex + width * height;
-        const buffer = indices.subarray(pixelIndex, nextIndex);
-        pixelIndex = nextIndex;
-        let colors: readonly PaletteColor[] | undefined;
-        return {
-            width,
-            height,
-            buffer,
-            palette,
-            get pixels() {
-                return (colors ??= Object.freeze(Array.from(buffer, (index) => palette[index] ?? palette[0]!)));
-            },
-        };
-    });
+    return Object.freeze(
+        dimensions.map(({ width, height }) => {
+            const nextIndex = pixelIndex + width * height;
+            const buffer = indices.subarray(pixelIndex, nextIndex);
+            pixelIndex = nextIndex;
+            let colors: readonly PaletteColor[] | undefined;
+            return Object.freeze({
+                width,
+                height,
+                buffer,
+                palette,
+                get pixels() {
+                    return (colors ??= Object.freeze(Array.from(buffer, (index) => palette[index] ?? palette[0]!)));
+                },
+            });
+        }),
+    );
 };

@@ -25,7 +25,7 @@ export interface LoadedScrResource {
     width: number;
     height: number;
     numImages: number;
-    images: SpriteImage[];
+    readonly images: readonly SpriteImage[];
 }
 
 export const loadSCRResourceEntry = (entry: ResourceEntry): LoadedScrResource => {

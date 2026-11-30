@@ -2,6 +2,7 @@ import { browserPlayback } from '../../dgds/hosts/browser-playback.ts';
 import { buildSpriteCanvas, type SpriteImageLike } from '../../dgds/hosts/canvas-graphics.ts';
 import type { ResourceProvider } from '../../dgds/resource-provider.ts';
 import type { LoadedBmpResource } from '../../dgds/resources/bmp.ts';
+import { hasOpaquePixel } from '../../dgds/resources/pixel-unpack.ts';
 import type { FaithfulRng } from '../../dgds/scripting/faithful-rng.ts';
 import { DGDS_TICK_MS } from '../../dgds/scripting/timing.ts';
 import { verboseLog } from '../../dgds/scripting/log.ts';
@@ -902,8 +903,7 @@ const resolveWalkAssets = (resourceProvider: ResourceProvider, titleState?: { x?
 
 const prepareJohnnySprite = (frame: JohnnyWalkFrame | undefined, sprites: LoadedBmpResource | undefined) => {
     const image = frame && frame.frame >= 0 ? sprites?.images?.[frame.frame] : null;
-    const hasVisiblePixels = Boolean(image?.pixels?.some((pixel) => pixel.a > 0));
-    const sprite = hasVisiblePixels && image ? buildSpriteCanvas(image) : null;
+    const sprite = image && hasOpaquePixel(image) ? buildSpriteCanvas(image) : null;
     return { image, sprite, visible: Boolean(sprite && image && frame) };
 };
 

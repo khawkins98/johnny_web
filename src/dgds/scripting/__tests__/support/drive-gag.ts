@@ -5,7 +5,7 @@ import { johnnyCastaway } from '../../../../games/johnny/manifest.ts';
 import { loadResources } from '../../../resource.ts';
 import type { LoadedAdsResource, LoadedResource, ResourceArchive } from '../../../resource.ts';
 import { createEntryResourceProvider } from '../../../resource-provider.ts';
-import type { EntryResourceProvider } from '../../../resource-provider.ts';
+import type { EntryResourceProvider, ResourceProvider } from '../../../resource-provider.ts';
 import { DgdsRuntime } from '../../runtime.ts';
 import type { DgdsTickResult, DgdsTitleState } from '../../runtime.ts';
 import { DGDS_TICK_MS } from '../../timing.ts';
@@ -44,9 +44,11 @@ const archive = (): ResourceArchive => {
 
 export const loadAds = (adsName: string): LoadedAdsResource => archive().loadEntry(adsName) as LoadedAdsResource;
 
+export const createGagResourceProvider = (): EntryResourceProvider => createEntryResourceProvider(archive().entries);
+
 let cachedProvider: EntryResourceProvider | null = null;
 export const resolveEntry = (name: string): LoadedResource | undefined => {
-    cachedProvider ??= createEntryResourceProvider(archive().entries);
+    cachedProvider ??= createGagResourceProvider();
     return cachedProvider.resolve(name);
 };
 
@@ -60,6 +62,7 @@ export interface DriveGagOptions {
     faithfulPick?: ((total: number) => number) | null;
     hostManagedTransitions?: boolean;
     titleState?: DgdsTitleState | null;
+    resourceProvider?: ResourceProvider;
 }
 
 export interface DriveGagResult {
@@ -79,13 +82,14 @@ export const driveGag = ({
     faithfulPick = null,
     hostManagedTransitions = true,
     titleState = null,
+    resourceProvider,
 }: DriveGagOptions): DriveGagResult => {
-    const data = loadAds(adsName);
+    const data = resourceProvider ? (resourceProvider.resolve(adsName) as LoadedAdsResource) : loadAds(adsName);
     const runtime = new DgdsRuntime({
         type: 'ADS',
         data,
         game: johnnyCastaway,
-        resourceProvider: createEntryResourceProvider(archive().entries),
+        resourceProvider: resourceProvider ?? createGagResourceProvider(),
         surfaceFactory: createSoftwareSurface,
         timingCompatibility: createTimingCompatibility(),
         random: seededRandom(seed),

@@ -100,14 +100,23 @@ describe('canvas-graphics', () => {
             [{ width: 2, height: 1 }],
             [makePaletteColor(255, 128, 64, 255), makePaletteColor(1, 2, 3, 200)],
         );
-        const legacyPixels = vi.spyOn(first!, 'pixels', 'get');
+        const legacyPixels = vi.fn(() => first!.pixels);
+        const indexedImage = {
+            width: first!.width,
+            height: first!.height,
+            buffer: first!.buffer,
+            palette: first!.palette,
+            get pixels() {
+                return legacyPixels();
+            },
+        };
         const second: SpriteImageLike = {
             width: 1,
             height: 1,
             pixels: [makePaletteColor(99, 99, 99, 255)],
         };
         const imageCtx = makeMock2dContext({ width: 10, height: 10 });
-        drawScreen({ images: [first!, second] }, imageCtx as unknown as CanvasRenderingContext2D);
+        drawScreen({ images: [indexedImage, second] }, imageCtx as unknown as CanvasRenderingContext2D);
 
         expect(imageCtx.canvas.width).toBe(640);
         expect(imageCtx.canvas.height).toBe(480);

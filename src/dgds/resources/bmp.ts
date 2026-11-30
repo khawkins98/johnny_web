@@ -30,7 +30,7 @@ export interface LoadedBmpResource {
     width: number;
     height: number;
     numImages: number;
-    images: SpriteImage[];
+    readonly images: readonly SpriteImage[];
 }
 
 export const loadBMPResourceEntry = (entry: ResourceEntry): LoadedBmpResource => {

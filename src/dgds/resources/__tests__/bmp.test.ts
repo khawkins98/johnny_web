@@ -1,5 +1,5 @@
-import { spritePixelReader } from '../pixel-unpack.ts';
-import { describe, it, expect } from 'vitest';
+import { hasOpaquePixel, spritePixelReader } from '../pixel-unpack.ts';
+import { describe, it, expect, vi } from 'vitest';
 import { loadBMPResourceEntry } from '../bmp.ts';
 import { PALETTE } from '../../palette.ts';
 import type { ResourceEntry } from '../../resource.ts';
@@ -124,20 +124,20 @@ describe('loadBMPResourceEntry', () => {
         expect(() => loadBMPResourceEntry(bad)).toThrow(/Invalid Type XXX: expecting block type BIN/);
     });
 
-    it('carries low nibble across odd-pixel-count BMP images using frozen palette entries', () => {
-        const arr = new Uint8Array(42);
+    it('carries the low nibble from a three-pixel frame into the next frame', () => {
+        const arr = new Uint8Array(41);
         ws(arr, 0, 'BMP');
         ws(arr, 8, 'INF');
         u16(arr, 16, 2); // 2 images
-        u16(arr, 18, 1); // img 0 width = 1
+        u16(arr, 18, 3); // img 0 width = 3
         u16(arr, 20, 1); // img 1 width = 1
-        u16(arr, 22, 1); // img 0 height = 1 (1 pixel -> odd cursor)
-        u16(arr, 24, 1); // img 1 height = 1 (consumes low nibble of byte 0)
+        u16(arr, 22, 1); // img 0 height = 1 (3 pixels -> odd cursor)
+        u16(arr, 24, 1); // img 1 height = 1 (consumes low nibble of byte 1)
         ws(arr, 26, 'BIN');
         u32(arr, 30, 7);
         arr[34] = 0; // uncompressed
-        u32(arr, 35, 1);
-        arr[39] = 0x10; // img0 = 1, img1 = 0 (transparent)
+        u32(arr, 35, 2);
+        arr.set([0x12, 0x34], 39);
         const entry: ResourceEntry = {
             name: 'ODD.BMP',
             type: 'BMP',
@@ -148,11 +148,33 @@ describe('loadBMPResourceEntry', () => {
             buffer: arr.buffer,
         };
         const { images } = loadBMPResourceEntry(entry);
-        expect(images[0]!.buffer).toEqual(Uint8Array.of(1));
-        expect(spritePixelReader(images[0]!)(0)!.a).toBe(255);
-        expect(images[1]!.buffer).toEqual(Uint8Array.of(0));
-        expect(spritePixelReader(images[1]!)(0)!.a).toBe(0);
-        expect(Object.isFrozen(spritePixelReader(images[0]!)(0))).toBe(true);
+        expect(images[0]!.buffer).toEqual(Uint8Array.of(1, 2, 3));
+        expect(images[1]!.buffer).toEqual(Uint8Array.of(4));
+        expect(Object.isFrozen(images)).toBe(true);
+        expect(Object.isFrozen(images[0])).toBe(true);
+        expect(Object.isFrozen(images[1])).toBe(true);
+        expect(Object.isFrozen(images[0]!.pixels)).toBe(true);
+        expect(Object.isFrozen(images[0]!.pixels[0])).toBe(true);
+    });
+
+    it('checks indexed sprite visibility without reading the legacy pixel array', () => {
+        const [frame] = loadBMPResourceEntry(makeBMPEntry()).images;
+        const readLegacyPixels = vi.fn(() => frame!.pixels);
+        const image = {
+            width: 1,
+            height: 1,
+            buffer: Uint8Array.of(0),
+            palette: frame!.palette,
+            get pixels() {
+                return readLegacyPixels();
+            },
+        };
+
+        expect(hasOpaquePixel(image)).toBe(false);
+        image.buffer[0] = 1;
+        expect(hasOpaquePixel(image)).toBe(true);
+        expect(readLegacyPixels).not.toHaveBeenCalled();
+        expect(hasOpaquePixel({ width: 1, height: 1, pixels: [PALETTE[1]!] })).toBe(true);
     });
 
     it('throws on unsupported compression type', () => {

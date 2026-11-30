@@ -13,11 +13,10 @@ export const decompressRLE = (
     const endOffset = Math.min(data.byteLength, offset + length);
     let output = new Uint8Array(Math.min(maxOutputBytes, (endOffset - offset) * 2));
     let outLen = 0;
-    const ensureCapacity = (length: number) => {
-        assertDecompressedLimit(outLen + length, maxOutputBytes, 'RLE');
-        const required = outLen + Math.ceil(length);
+    const ensureCapacity = (required: number) => {
+        assertDecompressedLimit(required, maxOutputBytes, 'RLE');
         if (required <= output.length) return;
-        const next = new Uint8Array(Math.max(required, Math.min(maxOutputBytes, output.length * 2)));
+        const next = new Uint8Array(Math.min(maxOutputBytes, Math.max(required, output.length * 2)));
         next.set(output);
         output = next;
     };
@@ -31,12 +30,12 @@ export const decompressRLE = (
             }
             const value = data.getUint8(offset);
             offset += 1;
-            ensureCapacity(len);
+            ensureCapacity(outLen + len);
             output.fill(value, outLen, outLen + len);
             outLen += len;
         } else {
-            const runLen = Math.min(control, endOffset - offset);
-            ensureCapacity(runLen);
+            const runLen = Math.min(control, Math.ceil(endOffset - offset));
+            ensureCapacity(outLen + runLen);
             for (let i = 0; i < runLen; i += 1) {
                 output[outLen++] = data.getUint8(offset);
                 offset += 1;
