@@ -234,4 +234,31 @@ describe('saver mode', () => {
         expect(document.body.classList.contains('jc-saver')).toBe(false);
         expect(document.body.classList.contains('jc-saver-idle')).toBe(false);
     });
+
+    it('clears inherited jc-saver-idle immediately when a replacement saver engages', async () => {
+        visit('/?saver');
+        wakeLock();
+        const firstState = createJohnnyUIState();
+        const secondState = createJohnnyUIState();
+
+        const first = setupSaverMode({ uiState: firstState, urlSync: createUrlSyncService() });
+        firstState.setFullView(true);
+        await settle();
+        await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+
+        const second = setupSaverMode({ uiState: secondState, urlSync: createUrlSyncService() });
+        secondState.setFullView(true);
+        await settle();
+        expect(document.body.classList.contains('jc-saver')).toBe(true);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(false);
+
+        first.destroy();
+        expect(document.body.classList.contains('jc-saver')).toBe(true);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(false);
+
+        await vi.advanceTimersByTimeAsync(POINTER_IDLE_MS);
+        expect(document.body.classList.contains('jc-saver-idle')).toBe(true);
+        second.destroy();
+    });
 });

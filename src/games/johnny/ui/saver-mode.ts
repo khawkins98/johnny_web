@@ -100,6 +100,7 @@ export function setupSaverMode({
         engaged = true;
         activeSaverByDocument.set(doc, ownerToken);
         body.classList.add('jc-saver');
+        body.classList.remove('jc-saver-idle');
         win.addEventListener('pointermove', onPointer);
         win.addEventListener('pointerdown', onPointer);
         doc.addEventListener('visibilitychange', onVisibility);

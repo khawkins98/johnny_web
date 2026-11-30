@@ -4,7 +4,7 @@ import type { BrowserAudioManager } from '../dgds/hosts/browser-audio-manager.ts
 import { startProcess, stopProcess } from '../dgds/hosts/browser-process.ts';
 import { createSoftwareSurface, type DgdsSurface } from '../dgds/scripting/surface.ts';
 import type { ResourceProvider } from '../dgds/resource-provider.ts';
-import type { LoadedAdsResource } from '../dgds/resources/ads.ts';
+import { isLoadedAdsResource } from '../dgds/resources/ads.ts';
 import { createBrowserPresentationPolicy } from '../dgds/hosts/browser-presentation-policy.ts';
 import { createDebugRunCoordinator, type DebugRunAttempt } from './debug-run-coordinator.ts';
 import { withHostBackground } from './host-background.ts';
@@ -152,9 +152,6 @@ const faithfulRngEnabled = () => {
         return false;
     }
 };
-
-const isLoadedAdsResource = (value: unknown): value is LoadedAdsResource =>
-    typeof value === 'object' && value !== null && 'resources' in value && 'scenes' in value;
 
 const isDgdsTitleState = (value: unknown): value is DgdsTitleState =>
     typeof value === 'object' && value !== null && !Array.isArray(value);

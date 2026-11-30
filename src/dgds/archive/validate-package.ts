@@ -1,5 +1,6 @@
 import { validateRiffSampleArchive } from '../audio-samples.ts';
 import { isSupportedResourceType, loadResourceEntry, loadResources, type LoadedResource } from '../resource.ts';
+import { isLoadedAdsResource } from '../resources/ads.ts';
 
 export interface PackageValidationSpec {
     readonly resources: {
@@ -71,6 +72,7 @@ export const validateExtractedPackageData = (
     let introFound = false;
     let introLoaded: LoadedResource | undefined;
     let activityFound = false;
+    let activityLoaded: LoadedResource | undefined;
     for (const entry of archive.entries) {
         const isIntro = Boolean(spec.resources.intro && !introFound && entry.name === spec.resources.intro);
         const isActivity = Boolean(spec.resources.activity && !activityFound && entry.name === spec.resources.activity);
@@ -92,6 +94,7 @@ export const validateExtractedPackageData = (
             );
         }
         if (isIntro) introLoaded = loaded;
+        if (isActivity) activityLoaded = loaded;
     }
 
     if (spec.resources.intro) {
@@ -101,8 +104,13 @@ export const validateExtractedPackageData = (
         }
     }
 
-    if (spec.resources.activity && !activityFound) {
-        throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
+    if (spec.resources.activity) {
+        if (!activityFound) {
+            throw new Error(`Invalid game data: missing ${spec.resources.activity}.`);
+        }
+        if (!isLoadedAdsResource(activityLoaded)) {
+            throw new Error(`Invalid game data: ${spec.resources.activity} is not a valid ADS activity script.`);
+        }
     }
 
     if (spec.audio?.archive) {

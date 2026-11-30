@@ -96,5 +96,13 @@ describe('validateExtractedPackageData', () => {
                 resources: { ...johnnyCastaway.resources, activity: 'ACTIVITY.VIN' },
             }),
         ).toThrow(/Invalid game data: ACTIVITY\.VIN has unsupported resource type VIN/);
+
+        const nonAdsOutputs = validOutputs();
+        expect(() =>
+            validateExtractedPackageData(nonAdsOutputs, {
+                ...johnnyCastaway,
+                resources: { ...johnnyCastaway.resources, activity: 'INTRO.SCR' },
+            }),
+        ).toThrow(/Invalid game data: INTRO\.SCR is not a valid ADS activity script/);
     });
 });

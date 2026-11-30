@@ -217,8 +217,9 @@ const updateLockPhase = (
     phase: TransactionPhase,
     targets: readonly TransactionTarget[],
     ops: AtomicWriteFsOps,
+    pid: number = process.pid,
 ): void => {
-    const payload = `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\nphase=${phase}\ntargets=${JSON.stringify(targets)}\n`;
+    const payload = `pid=${pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\nphase=${phase}\ntargets=${JSON.stringify(targets)}\n`;
     const tmpLockPath = path.join(targetDir, `.lock-phase-${token}-${phase}`);
     try {
         ops.writeFileSync(tmpLockPath, Buffer.from(payload, 'utf8'));
@@ -266,7 +267,12 @@ const cleanupLockPhaseArtifacts = (targetDir: string, token: string, ops: Atomic
     }
 };
 
-const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, ops: AtomicWriteFsOps): void => {
+const recoverAbandonedTransaction = (
+    targetDir: string,
+    lockPath: string,
+    metadata: LockMetadata,
+    ops: AtomicWriteFsOps,
+): void => {
     if (metadata.kind === 'legacy') return;
 
     const { token } = metadata;
@@ -303,8 +309,27 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
             }
         }
     } else {
-        for (let index = targets.length - 1; index >= 0; index -= 1) {
-            const target = targets[index]!;
+        let promotedAny = false;
+        const effectiveTargets = targets.map((target, index) => {
+            if (target.existed) return target;
+            const backupPath = path.join(targetDir, `.bak-${token}-${index}-${target.name}`);
+            try {
+                ops.lstatSync(backupPath);
+                promotedAny = true;
+                return { name: target.name, existed: true };
+            } catch (error) {
+                if (!isMissingPathError(error)) throw error;
+                return target;
+            }
+        });
+        if (promotedAny) {
+            // Persist `existed: true` before consuming backups so a second reclaim after an
+            // interrupted restore never unlinks the restored destination.
+            updateLockPhase(targetDir, lockPath, token, 'swapping', effectiveTargets, ops, metadata.pid);
+        }
+
+        for (let index = effectiveTargets.length - 1; index >= 0; index -= 1) {
+            const target = effectiveTargets[index]!;
             const targetPath = path.join(targetDir, target.name);
             const backupPath = path.join(targetDir, `.bak-${token}-${index}-${target.name}`);
             try {
@@ -316,8 +341,8 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
                 }
             }
         }
-        for (let index = 0; index < targets.length; index += 1) {
-            const target = targets[index]!;
+        for (let index = 0; index < effectiveTargets.length; index += 1) {
+            const target = effectiveTargets[index]!;
             try {
                 ops.rmSync(path.join(targetDir, `.tmp-${token}-${index}-${target.name}`), { force: true });
             } catch {
@@ -367,7 +392,7 @@ const inspectAndClearStaleLock = (
 
     // Recover the dead transaction while `.extract.lock` still records its state so an
     // interrupted recovery or failed preflight never loses transaction identity or backups.
-    recoverAbandonedTransaction(targetDir, metadata, ops);
+    recoverAbandonedTransaction(targetDir, lockPath, metadata, ops);
 
     const stalePath = path.join(targetDir, `.stale-lock-${process.pid}-${Date.now()}-${nonceCounter++}`);
     try {
@@ -571,12 +596,21 @@ export const writeFilesAtomically = (
                 }
             }
 
+            const effectiveTargets: readonly TransactionTarget[] = staged.some(
+                (entry) => !entry.existed && entry.backedUp,
+            )
+                ? staged.map(({ name, existed, backedUp }) => ({ name, existed: existed || backedUp }))
+                : transactionTargets;
+            if (effectiveTargets !== transactionTargets) {
+                updateLockPhase(targetDir, lockPath, lock.token, 'swapping', effectiveTargets, ops);
+            }
+
             for (const entry of staged) {
                 ops.renameSync(entry.tmpPath, entry.targetPath);
                 entry.published = true;
             }
 
-            updateLockPhase(targetDir, lockPath, lock.token, 'committed', transactionTargets, ops);
+            updateLockPhase(targetDir, lockPath, lock.token, 'committed', effectiveTargets, ops);
         } catch (error) {
             const rollbackErrors: string[] = [];
             for (let i = staged.length - 1; i >= 0; i -= 1) {

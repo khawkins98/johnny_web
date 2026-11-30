@@ -2,6 +2,7 @@ import type { SpriteImageLike } from '../dgds/hosts/canvas-graphics.ts';
 import { browserLogger } from '../dgds/hosts/browser-logger.ts';
 import { loadResources } from '../dgds/resource.ts';
 import { createEntryResourceProvider, type ResourceProvider } from '../dgds/resource-provider.ts';
+import { isLoadedAdsResource } from '../dgds/resources/ads.ts';
 import type { LoadedScrResource } from '../dgds/resources/scr.ts';
 import {
     cancelResponseBody,
@@ -370,6 +371,24 @@ export async function loadBrowserPresentationResources({
                 missing: [game.resources.intro],
                 detail: `Could not parse game data: missing ${game.resources.intro}`,
             });
+        }
+
+        if (game.resources.activity && resourceProvider.has(game.resources.activity)) {
+            let loadedActivity: unknown;
+            try {
+                loadedActivity = resourceProvider.resolve(game.resources.activity);
+            } catch (err) {
+                return reportDataError({
+                    missing: [game.resources.activity],
+                    detail: `Could not parse game data: ${(err as Error).message}`,
+                });
+            }
+            if (!isLoadedAdsResource(loadedActivity)) {
+                return reportDataError({
+                    missing: [game.resources.activity],
+                    detail: `Could not parse game data: ${game.resources.activity} is not a valid ADS activity script.`,
+                });
+            }
         }
 
         // Title presentation only: remove unused black surround, preserving every

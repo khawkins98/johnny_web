@@ -51,6 +51,12 @@ export interface LoadedAdsResource {
     scenes: AdsScene[];
 }
 
+export const isLoadedAdsResource = (value: unknown): value is LoadedAdsResource =>
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray((value as { resources?: unknown }).resources) &&
+    Array.isArray((value as { scenes?: unknown }).scenes);
+
 export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource => {
     let offset = 0;
     const type = getString(entry.data, offset, 3);

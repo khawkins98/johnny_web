@@ -52,7 +52,13 @@ const persistDiagnosticTrace = (): Promise<{ path: string } | null> => {
     const trace = diagnosticTrace;
     const traceId = diagnosticTraceId;
     if (!trace || !import.meta.env?.DEV) return Promise.resolve(null);
-    const snapshot = trace.toJSONLines();
+    let snapshot: string;
+    try {
+        snapshot = trace.toJSONLines();
+    } catch (error) {
+        browserLogger.warn('[DGDS] Flight recorder could not be serialized', error);
+        return Promise.resolve(null);
+    }
     const queueKey = traceId ?? '__anonymous__';
     const traceSeq = ++diagnosticTraceRevision;
     const previous = tracePersistQueues.get(queueKey) ?? Promise.resolve();
@@ -229,15 +235,6 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
         if (finished) return false;
         finished = true;
         scheduler.stop();
-        if (diagnosticTrace && runtime.state.trace === diagnosticTrace) {
-            diagnosticTrace.record('runtime-stop', {
-                recordedAt: new Date().toISOString(),
-                reason,
-                tick: runtime.state.tick,
-                droppedEvents: diagnosticTrace.dropped,
-            });
-            void persistDiagnosticTrace();
-        }
         if (activeStop === finish) {
             activeStop = null;
         }
@@ -246,6 +243,19 @@ export const startProcess = (initialState: StartProcessOptions): DgdsRuntimeStat
             activeRuntime = null;
             activeFramePresenter = null;
             activeOwner = null;
+        }
+        if (diagnosticTrace && runtime.state.trace === diagnosticTrace) {
+            try {
+                diagnosticTrace.record('runtime-stop', {
+                    recordedAt: new Date().toISOString(),
+                    reason,
+                    tick: runtime.state.tick,
+                    droppedEvents: diagnosticTrace.dropped,
+                });
+                void persistDiagnosticTrace();
+            } catch (error) {
+                browserLogger.warn('[DGDS] Flight recorder could not finalize runtime-stop', error);
+            }
         }
         onComplete?.({ reason });
         return true;

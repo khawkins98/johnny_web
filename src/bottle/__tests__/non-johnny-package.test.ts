@@ -282,7 +282,10 @@ describe('non-Johnny Bottle game package integration', () => {
             getResource: () => ({
                 entries: [
                     { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
-                    { name: 'BRIDGE.SCN', data: { scenes: [{ tagId: { id: 1, description: 'Bridge' } }] } },
+                    {
+                        name: 'BRIDGE.SCN',
+                        data: { resources: [], scenes: [{ tagId: { id: 1, description: 'Bridge' } }] },
+                    },
                     { name: 'CARGO.CMD', data: { scenes: [{ tagId: { id: 2, description: 'Cargo' } }] } },
                     { name: 'LOGO.BMP', data: { images: [] } },
                 ],
@@ -787,5 +790,32 @@ describe('non-Johnny Bottle game package integration', () => {
         window.dispatchEvent(dropEvent);
         await Promise.resolve();
         expect(mocks.extractArchiveToIndexedDB).not.toHaveBeenCalled();
+    });
+
+    it('surfaces data-error instead of starting playback when configured activity resolves to a non-ADS resource', async () => {
+        const { mountTargets, overlays } = createMountDom();
+        const buf = new Uint8Array([1, 2, 3]).buffer;
+        mocks.loadFiles.mockResolvedValueOnce([buf, buf, buf]);
+        mocks.loadResources.mockReturnValueOnce({
+            getResource: () => ({
+                entries: [
+                    { name: 'TITLE.SCR', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                    { name: 'BRIDGE.SCN', data: { images: [{ width: 4, height: 4, pixels: [] }] } },
+                ],
+                loadEntry: () => ({ images: [{ width: 4, height: 4, pixels: [] }] }),
+            }),
+        });
+
+        await runBrowserPresentation({
+            game: spaceQuestMini,
+            mountTargets,
+            setupSettingsUI: () => ({ open: vi.fn(), refreshLayout: vi.fn() }),
+        });
+
+        expect(overlays).toEqual(['data-error']);
+        expect(mocks.startProcess).not.toHaveBeenCalled();
+        expect(document.getElementById('sq-detail')!.textContent).toContain(
+            'BRIDGE.SCN is not a valid ADS activity script.',
+        );
     });
 });

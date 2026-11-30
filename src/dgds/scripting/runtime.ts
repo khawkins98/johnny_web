@@ -507,10 +507,10 @@ export class DgdsRuntime {
                 },
             });
         }
-        const data = state.data as LoadedAdsResource;
-        const scene = data.scenes[state.currentScene];
+        const data = state.data as LoadedAdsResource | null | undefined;
+        const scene = data?.scenes?.[state.currentScene];
 
-        if (scene === undefined) {
+        if (!data || scene === undefined) {
             // currentScene walked off the end (a free-run advance past the last
             // tag, or an empty program). Complete once its final children drain.
             if (state.scenes.length === 0) {
@@ -786,8 +786,8 @@ export class DgdsRuntime {
             // plate before this tick's ADS walk and node pass draw anything.
             restoreWorldRaster(state);
             const completed = this.#runAdsController();
-            const data = state.data as LoadedAdsResource;
-            const scene = data.scenes[state.currentScene];
+            const data = state.data as LoadedAdsResource | null | undefined;
+            const scene = data?.scenes?.[state.currentScene];
             const compose = !state.continue || scene === undefined;
             if (compose && scene === undefined) {
                 this.#runTtmController();

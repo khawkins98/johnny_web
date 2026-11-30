@@ -59,4 +59,55 @@ describe('browser-process diagnostic trace initialization', () => {
         expect(diagnostics.trace).toBe(false);
         expect(() => __DEBUG__.saveTrace()).toThrow(/Diagnostics are disabled/i);
     });
+
+    it('completes runtime teardown cleanly even if diagnostic trace serialization throws in DEV mode', async () => {
+        window.history.replaceState(null, '', '/?debug');
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn(() => 29),
+        );
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        const { diagnostics } = await import('../browser-diagnostics.ts');
+        const { __DEBUG__, startProcess, stopProcess } = await import('../browser-process.ts');
+
+        const makeCtx = () =>
+            ({
+                clearRect: vi.fn(),
+                createImageData: vi.fn(),
+                putImageData: vi.fn(),
+            }) as unknown as CanvasRenderingContext2D;
+        const fgCtx = makeCtx();
+        const bgCtx = makeCtx();
+        const owner = {};
+        const onComplete = vi.fn();
+
+        startProcess({
+            type: 'ADS',
+            owner,
+            context: fgCtx,
+            mainContext: bgCtx,
+            data: { name: 'test', resources: [], scenes: [] } as never,
+            entries: [],
+            game: { background: { cloud: { source: 'bkgRes', frames: [0] }, oceans: [] } },
+            random: () => 0,
+            onComplete,
+        });
+
+        diagnostics.record('host-event', { counter: 1n });
+        (fgCtx.clearRect as ReturnType<typeof vi.fn>).mockClear();
+
+        expect(stopProcess('error', owner)).toBe(true);
+        expect(stopProcess('error', owner)).toBe(false);
+        expect(__DEBUG__.getState()).toBeNull();
+        expect(fgCtx.clearRect).toHaveBeenCalled();
+        expect(onComplete).toHaveBeenCalledWith({ reason: 'error' });
+        if (import.meta.env?.DEV) {
+            expect(warnSpy).toHaveBeenCalledWith(
+                expect.stringContaining('Flight recorder could not be serialized'),
+                expect.any(TypeError),
+            );
+        }
+    });
 });

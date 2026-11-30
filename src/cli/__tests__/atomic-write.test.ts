@@ -834,4 +834,51 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen2-B');
         expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
     });
+
+    it('preserves a restored destination across a second reclaim when journal retirement is interrupted', () => {
+        const sandbox = createTempSandbox('atomic-write-double-reclaim-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+
+        const deadToken = '999999-10-1';
+        const lockPath = path.join(outDir, '.extract.lock');
+        fs.writeFileSync(
+            lockPath,
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [{ name: 'A.BIN', existed: false }],
+            )}\n`,
+        );
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'prior-A');
+        fs.writeFileSync(path.join(outDir, 'A.BIN'), 'partial-A');
+
+        // Reclaim #1 restores the backup, promotes existed=true in the journal, and is interrupted before moving `.extract.lock`.
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'UNRELATED.BIN': toBuf('unrelated') },
+                {
+                    isProcessAlive: () => false,
+                    renameSync: (oldPath, newPath) => {
+                        if (
+                            path.basename(oldPath) === '.extract.lock' &&
+                            path.basename(newPath).startsWith('.stale-lock-')
+                        ) {
+                            throw Object.assign(new Error('interrupted retiring stale lock'), { code: 'EIO' });
+                        }
+                        renameSync(oldPath, newPath);
+                    },
+                },
+            ),
+        ).toThrow('interrupted retiring stale lock');
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('prior-A');
+        expect(fs.existsSync(lockPath)).toBe(true);
+        expect(fs.readFileSync(lockPath, 'utf8')).toContain('"existed":true');
+
+        // Reclaim #2 for an unrelated file succeeds and preserves the already-restored `A.BIN`.
+        writeFilesAtomically(outDir, { 'UNRELATED.BIN': toBuf('unrelated') }, { isProcessAlive: () => false });
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('prior-A');
+        expect(fs.readFileSync(path.join(outDir, 'UNRELATED.BIN'), 'utf8')).toBe('unrelated');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'UNRELATED.BIN']);
+    });
 });
