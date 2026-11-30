@@ -2,8 +2,12 @@
 
 This changelog tracks the browser project. Its version numbers are separate from the version of the original Johnny Castaway game data. A number such as (#53) is a GitHub issue or pull request.
 
-## Unreleased
+## v1.5.0 — Island Map & Screensaver (2026-11-30)
 
+- Converted the five Island TV interface artwork sheets from PNG to alpha-preserving WebP (6.51 MB to 1.18 MB, -82%) and confirmed Island Map artwork loads lazily only when the Timeline opens (#110, #112).
+- Added provider-local caching for decoded DGDS resources alongside bounded typed-array decompression and shared Uint8Array pixel buffers with lazy RGBA views, cutting repeated multi-sweep decode CPU time and peak memory with identical pixel output (#110, #113).
+- Simplified the CLI atomic extract writer to use an atomic directory lock, required playable ADS scenes during validation, decoupled Johnny-specific background state and wave cadence from generic DGDS and Bottle contracts, and scoped Johnny UI modules to their owning document and window (#110, #111, #114–#117).
+- Fixed four issues caught during real-browser QA: mirrored island background assets and oceans onto the runtime root during LOAD_SCREEN so Night Mode toggles keep the island rendered, synced the TV Picture dial label and tooltip with Options changes, closed the title About popover on Escape and when opening Options, and stripped Vitest runner environment variables from E2E subprocess builds so production bundles keep DEV=false (#118).
 - Migrated the engine, hosts, bottle presentation layer, Johnny Castaway game UI, and CLI scripts to strict layered TypeScript (`src/dgds`, `src/dgds/hosts`, `src/bottle`, `src/games/johnny`, `src/cli`), enforced via ESLint zone rules and AST boundary tests.
 - Replaced the external `unzip` and `mtools` CLI extraction dependencies with a unified in-house pure-TypeScript archive extraction pipeline (streaming ZIP inflation plus bounded FAT12, TSComp, and PKWARE DCL buffers) shared between the browser importer and CLI (`src/extract.ts`), adding default SHA-256 verification of the ZIP and extracted game files (`--force` downgrades hash mismatches to warnings while still validating all required game resources), crash-safe atomic CLI file writes, and full resource decode validation before saving browser imports to IndexedDB.
 - Added **screensaver mode** (#45): an address ending in `?saver` skips the title screen and opens straight into Full view, keeps the display awake where the browser allows, and hides a resting pointer. **Options → Screensaver link** is the link to drag to the desktop or bookmarks bar. Esc returns to the ordinary app. Playback starts silent until the first click or key press, because browsers require one before a page plays audio. [Screensaver mode](docs/screensaver-mode.md) covers sound, leaving and launchers that open it fullscreen; the [native macOS screen saver assessment](docs/native-macos-screensaver-assessment.md) records why one was not built.
@@ -22,6 +26,8 @@ This changelog tracks the browser project. Its version numbers are separate from
 - The CRT output is placed on device pixels at exactly its drawn size, so the browser no longer resamples the finished picture a second time.
 - CRT looks now redraw only when the game picture, its size or the settings change, instead of on every display frame. A paused game no longer uploads or draws anything.
 - Added **Hide shelf / B**: the playback shelf tucks most of the way below the page edge, with the tops of its controls still in view, and the Island TV grows into the space, between the normal layout and Full view. Pointing at the tucked shelf, focusing a shelf control or tapping it raises the shelf over the page without resizing the picture; **Keep shelf · B** keeps it up. The choice is remembered. **Hide TV · H** now sits beside it in the same pair of tabs instead of a separate corner button, and a **Show TV · H** tab at the bottom of the page brings a hidden TV back. The tab's **×** removes it for a picture with nothing over it; **Options → With the TV hidden** brings it back, and `H` always works.
+
+Release preparation and validation: [v1.5.0 record](docs/releases/v1.5.0-plan.md).
 
 ## v1.4.0 — Island TV (2026-10-25)
 
