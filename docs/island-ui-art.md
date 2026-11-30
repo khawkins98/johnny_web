@@ -25,7 +25,7 @@ The earlier Google Antigravity (`agy`) pixel-art pass remains documented in [his
 | Image imports and measured lettering windows | [`island-art.ts`](../src/games/johnny/ui/island-art.ts) |
 | Live root/canvas scaling into the aperture | [`settings/viewport-scaler.ts`](../src/games/johnny/ui/settings/viewport-scaler.ts), `applyScaling()` ([`settings.ts`](../src/games/johnny/ui/settings.ts) facade) |
 | Actual picture effects, independent of the illustration | [`crt/`](../src/games/johnny/ui/crt/) and [CRT guide](optional-crt.md) |
-| Original painted PNGs and exact generator prompts | [`island-art/`](../src/games/johnny/ui/island-art/) |
+| Active WebP UI artwork and exact generator prompts | [`island-art/`](../src/games/johnny/ui/island-art/) |
 | Bundled fonts: Caveat 400/700 (handwriting) and VT323, SIL OFL, from `@fontsource` | [`src/index.ts`](../src/index.ts) |
 | Island map view, its places and provisional artwork | [`island-map.ts`](../src/games/johnny/ui/island-map.ts), [`island-places.ts`](../src/games/johnny/island-places.ts), [`island-map-art/`](../src/games/johnny/ui/island-map-art/) |
 
@@ -33,24 +33,24 @@ The preview studies and user references were saved in ignored `scratchpad/issue8
 
 ## Asset inventory and prompts
 
-All five active images are original transparent RGBA PNGs and use the project's MIT license. Keep original alpha and resolution when changing them. Exact generation wording is retained, rather than a shortened style summary:
+All five active images are original transparent RGBA WebPs (converted with lossless alpha from the generated PNG originals) and use the project's MIT license. Keep original alpha and resolution when changing them. Exact generation wording is retained, rather than a shortened style summary:
 
 - [`shelf-prompts.json`](../src/games/johnny/ui/island-art/shelf-prompts.json): objects, title, sand/wave shelf, and separate seven-word label sheet.
 - [`cabinet-prompts.json`](../src/games/johnny/ui/island-art/cabinet-prompts.json): initial cabinet generation, style-reference identity, and follow-up transparency edit. The tool did not expose a model identifier; do not invent one.
 
 | File | Role |
 | --- | --- |
-| `cabinet.png` | Final 1536×1024 driftwood/bamboo/coconut cabinet, front view, transparent exterior and viewing opening |
-| `objects.png` | Seven illustrated objects in one source strip |
-| `labels.png` | Pause, Sound, Speed, Picture, Options, Full view, Log lettering strip |
-| `title.png` | Original “Johnny Web” wordmark, not a regenerated Johnny Castaway logo |
-| `shelf.png` | Sand bank, foam edge, shell and palm ends; broad blank center |
+| `cabinet.webp` | Final 1536×1024 driftwood/bamboo/coconut cabinet, front view, transparent exterior and viewing opening |
+| `objects.webp` | Seven illustrated objects in one source strip |
+| `labels.webp` | Pause, Sound, Speed, Picture, Options, Full view, Log lettering strip |
+| `title.webp` | Original “Johnny Web” wordmark, not a regenerated Johnny Castaway logo |
+| `shelf.webp` | Sand bank, foam edge, shell and palm ends; broad blank center |
 
-The prompt JSON preserves the historical reference filenames. In a current checkout, the cabinet's `initialStyleReference` means **`objects.png` in this directory**. Its edit reference means the initial cabinet generation; `cabinet.png` is the final edited result and can itself be supplied as the next edit reference. The historical initial cabinet is not a runtime dependency.
+The prompt JSON preserves the historical reference filenames. In a current checkout, the cabinet's `initialStyleReference` means **`objects.webp` in this directory**. Its edit reference means the initial cabinet generation; `cabinet.webp` is the final edited result and can itself be supplied as the next edit reference. The historical initial cabinet is not a runtime dependency.
 
 ## Compositing contract: do not guess the screen hole
 
-The original cabinet asset is **1536×1024**. `styles/island-cabinet.css` reuses it in two horizontal background slices: source x=0..1160 compresses to 1023 layout pixels, while the remaining 376px coconut-control cheek retains its proportions. The composed cabinet is **1399×1024**. This narrows the previously wide glass without stretching Johnny or making the knobs oval; the source PNG is unchanged. Both splash and live TV share this composition.
+The original cabinet asset is **1536×1024**. `styles/island-cabinet.css` reuses it in two horizontal background slices: source x=0..1160 compresses to 1023 layout pixels, while the remaining 376px coconut-control cheek retains its proportions. The composed cabinet is **1399×1024**. This narrows the previously wide glass without stretching Johnny or making the knobs oval; the source image proportions are unchanged. Both splash and live TV share this composition.
 
 The actual picture opening in that **composed coordinate system** is **x=199, y=240, width=776, height=582**, exactly 4:3. `CABINET_ASPECT` and `CABINET_APERTURE` in `island-layout.ts` own its geometry. `styles/island-cabinet.css` uses an even-odd clip around the same rectangle to eliminate residual alpha over the image. The thin black inner matte fits the composed glass. Do not reuse the earlier prototype's 1536-wide x=264 aperture; those are historical study coordinates.
 
@@ -67,14 +67,14 @@ Log remains an overlay over the right control cheek (its left edge at 71% is bey
 ## Editing or regenerating artwork
 
 1. Read the prompts and inspect the five actual images first. Retain pale aqua/cream/green/orange, irregular ink contours, hand-painted highlights and generous silhouettes. Avoid replacing the system with tiny pixel icons, generic vector symbols, pirate brass/dark furniture or photorealistic wood.
-2. For a cabinet edit, supply the current cabinet plus `objects.png` as style references. Ask for front view, transparent exterior and **genuinely transparent screen**, no baked game scene, glass tint, reflection, scanlines or CRT blur. Keep the coconut control cheek on the right so the Log can cover it.
-3. Save the exact prompt, tool/model if known, reference identities and date beside the assets. Inspect alpha, not just an image viewer's background. Retain a rollback copy in local scratchpad until verified. Do not bake a checkerboard into the PNG.
+2. For a cabinet edit, supply the current cabinet plus `objects.webp` as style references. Ask for front view, transparent exterior and **genuinely transparent screen**, no baked game scene, glass tint, reflection, scanlines or CRT blur. Keep the coconut control cheek on the right so the Log can cover it.
+3. Save the exact prompt, tool/model if known, reference identities and date beside the assets. Inspect alpha, not just an image viewer's background. Retain a rollback copy in local scratchpad until verified. Do not bake a checkerboard into the image.
 4. If the aperture changes, measure the new rectangle in source pixels and update **both** `CABINET_APERTURE`/`CABINET_ASPECT` and the shared `styles/island-cabinet.css` slice/cutout geometry. Also re-register the three hardware buttons in `styles/playback-deck.css`. Update the inner matte if its shape changes. Verify 4:3 numerically. Never repair a mismatched asset by distorting Johnny.
 5. If the object/lettering sheets change, measure each object's x offset/width in `styles/island-objects.css` and each word's window in `island-art.ts`. The generated columns are not perfectly equal. The shared object windows serve both splash and playback at .2×; source y=180..530 preserves whole silhouettes without neighboring slivers. Words use .25× and their own top offset in CSS. Recheck all labels for clipping, especially Full view and Log.
 6. Keep accessible names in DOM text/`aria-label`; artwork is decorative. Sound and playback rate use separate live text. Timeline is deliberately live text next to a painted notebook; it opens the real story browser. The green cabinet button and screen overlay use the real browser playback controller to pause/resume; do not substitute a frozen screenshot while the story continues.
 7. Run the checks below, inspect actual desktop/mobile screenshots, then update these notes if the palette, source geometry, composition or generation method changed.
 
-The [historical pixel study](ui-early-pixel-study.md) records the earlier `agy` SVG generation method. Do not assume SVG output will match a painted raster reference automatically. Prefer direct editing of a measured existing asset or a reference-guided raster edit when continuity matters. No generator credentials or CLI setup are required to build/run the checked-in PNG skin.
+The [historical pixel study](ui-early-pixel-study.md) records the earlier `agy` SVG generation method. Do not assume SVG output will match a painted raster reference automatically. Prefer direct editing of a measured existing asset or a reference-guided raster edit when continuity matters. No generator credentials or CLI setup are required to build/run the checked-in WebP skin.
 
 ## Generating artwork from the command line (2026-11-12)
 
@@ -86,9 +86,9 @@ Recorded while making the Story timeline's island map (a fold-out map with paint
 
 ```sh
 mkdir -p /tmp/art && cd /tmp/art
-cp <repo>/src/games/johnny/ui/island-art/objects.png style-reference.png
+cp <repo>/src/games/johnny/ui/island-art/objects.webp style-reference.webp
 codex exec -s workspace-write --skip-git-repo-check -C "$PWD" \
-  "$(cat prompt.txt)" -i style-reference.png < /dev/null > run.log 2>&1
+  "$(cat prompt.txt)" -i style-reference.webp < /dev/null > run.log 2>&1
 ```
 
 Three things in that command matter, and each cost a failed run:
@@ -185,9 +185,9 @@ Validation: full serial suite **886 passed, two skipped**. Added pause/delay/rat
 
 ### Turning the painted dial faces
 
-The two knobs now render as independent circular samples from the **unchanged** cabinet PNG, over their stationary painted bases. `jc-tv-picture-paint` uses a 224×224 source window centered on (1340,405); `jc-tv-speed-paint` uses 212×212 centered on (1350,630). CSS registers them to the recomposed cabinet, masks the samples to circles and rotates only these faces. This is runtime CSS composition, not a newly generated or edited bitmap. See `.jc-tv-knob-*` in `styles/playback-deck.css`.
+The two knobs now render as independent circular samples from the **unchanged** cabinet artwork, over their stationary painted bases. `jc-tv-picture-paint` uses a 224×224 source window centered on (1340,405); `jc-tv-speed-paint` uses 212×212 centered on (1350,630). CSS registers them to the recomposed cabinet, masks the samples to circles and rotates only these faces. This is runtime CSS composition, not a newly generated or edited bitmap. See `.jc-tv-knob-*` in `styles/playback-deck.css`.
 
-A successful preset selection advances the top face by 45°. Speed positions advance by 90° and follow actual session rate updates, including shelf/keyboard changes; wraparound takes one detent rather than unwinding a whole turn. CSS transitions are short and interruptible. `prefers-reduced-motion: reduce` changes the position immediately. Keep labels, focus rings, button hit areas, cabinet art and the screen stationary when changing this animation. The source PNG still serves the unanimated splash cabinet.
+A successful preset selection advances the top face by 45°. Speed positions advance by 90° and follow actual session rate updates, including shelf/keyboard changes; wraparound takes one detent rather than unwinding a whole turn. CSS transitions are short and interruptible. `prefers-reduced-motion: reduce` changes the position immediately. Keep labels, focus rings, button hit areas, cabinet art and the screen stationary when changing this animation. The source image still serves the unanimated splash cabinet.
 
 ## Readouts and pointer feedback (2026-10-24)
 
@@ -213,10 +213,10 @@ The original title canvas sits inside the native `start-picture-btn` button. Cli
 
 ## Wordmark and retired artwork (2026-10-25)
 
-`island-art/title.png` now reads **Johnny Web**, edited from the original Island Time illustration with the built-in image generator. Its exact edit prompt, reference commit and tool provenance are in `island-art/title-prompts.json`. Preserve the transparent orange/cream/palm-green lettering and update its accessible alt text with any future wording change. This changes the web interface wordmark, not the original Johnny Castaway splash/game artwork.
+`island-art/title.webp` now reads **Johnny Web**, edited from the original Island Time illustration with the built-in image generator (converted with lossless alpha from the original `title.png` source). Its exact edit prompt, reference commit and tool provenance are in `island-art/title-prompts.json`. Preserve the transparent orange/cream/palm-green lettering and update its accessible alt text with any future wording change. This changes the web interface wordmark, not the original Johnny Castaway splash/game artwork.
 
 The unused `deck-icons/` SVG study was removed after checking for runtime references. [Historical provider and design notes](ui-early-pixel-study.md) retain credit and a recovery commit; do not restore obsolete assets into production just to preserve research history.
 
-The splash shelf reuses `title.png` in `start-project-link`, a native anchor to the project-background article on AllAboutKen.com with `target="_blank"` and `rel="noopener noreferrer"`. It sits before Play/Options/About on desktop and spans a separate row on narrow screens. Keep this project link separate from the title-picture Play button so opening project information never starts playback. The shared artwork highlight applies to its wordmark too.
+The splash shelf reuses `title.webp` in `start-project-link`, a native anchor to the project-background article on AllAboutKen.com with `target="_blank"` and `rel="noopener noreferrer"`. It sits before Play/Options/About on desktop and spans a separate row on narrow screens. Keep this project link separate from the title-picture Play button so opening project information never starts playback. The shared artwork highlight applies to its wordmark too.
 
 Default update: absent scale/CRT preferences now use Stretch and Balanced CRT. An explicitly saved CRT-off state remains off, and other saved picture/scale choices are unchanged. The README uses the user-supplied interface screenshot with Log closed so the coconut dials and pause button remain visible. That documentation screenshot is intentionally committed at the user's request; incidental research captures remain in ignored scratchpad.

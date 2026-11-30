@@ -4,8 +4,8 @@
  * index.html draws the cover (#jc-loading) with inline styles, so it is on screen before
  * any stylesheet or script arrives. Without it the first paint shows the title screen's
  * markup unstyled (in development, where styles arrive with the scripts) and then the
- * painted cabinet, shelf and controls popping in one by one as several megabytes of
- * artwork download.
+ * painted cabinet, shelf and controls popping in one by one as the painted artwork
+ * downloads.
  *
  * The cover lifts when all of these are done, or after MAX_WAIT_MS whatever happens, so a
  * stalled download can never leave the page blank:
@@ -14,11 +14,11 @@
  *   - the app has shown the title screen or the "add the game files" card, or has gone
  *     straight to playing (a screensaver link has no title screen)
  */
-import cabinet from './island-art/cabinet.png';
-import shelf from './island-art/shelf.png';
-import objects from './island-art/objects.png';
-import labels from './island-art/labels.png';
-import title from './island-art/title.png';
+import cabinet from './island-art/cabinet.webp';
+import shelf from './island-art/shelf.webp';
+import objects from './island-art/objects.webp';
+import labels from './island-art/labels.webp';
+import title from './island-art/title.webp';
 import type { JohnnyUIState } from '../state/ui-events.ts';
 
 const LOADING_ART: readonly string[] = Object.freeze([cabinet, shelf, objects, labels, title]);

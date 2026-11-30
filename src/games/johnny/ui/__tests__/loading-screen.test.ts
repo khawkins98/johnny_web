@@ -100,4 +100,37 @@ describe('loading screen', () => {
         expect(subscribe).toHaveBeenCalledOnce();
         expect(unsubscribe).toHaveBeenCalledOnce();
     });
+
+    it('preloads only the 5 WebP UI art assets by default and no secondary map art', async () => {
+        page();
+        const uiState = createJohnnyUIState();
+        const requestedUrls: string[] = [];
+        class FakeImage {
+            onload: (() => void) | null = null;
+            onerror: (() => void) | null = null;
+            decode(): Promise<void> {
+                return Promise.resolve();
+            }
+            set src(value: string) {
+                requestedUrls.push(value);
+                queueMicrotask(() => this.onload?.());
+            }
+        }
+        vi.stubGlobal('Image', FakeImage);
+        try {
+            const gone = runLoadingScreen({ uiState });
+            uiState.setOverlay('title');
+            await vi.advanceTimersByTimeAsync(400);
+            await gone;
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(requestedUrls).toHaveLength(5);
+        expect(requestedUrls.every((url) => url.endsWith('.webp'))).toBe(true);
+        expect(requestedUrls.some((url) => url.endsWith('.png') || url.includes('island-map-art'))).toBe(false);
+        for (const name of ['cabinet', 'shelf', 'objects', 'labels', 'title']) {
+            expect(requestedUrls.some((url) => url.includes(name))).toBe(true);
+        }
+        expect(document.getElementById('jc-loading')).toBeNull();
+    });
 });
