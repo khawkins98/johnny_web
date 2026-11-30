@@ -318,6 +318,9 @@ describe('writeFilesAtomically', () => {
         ['a padded pid', { 'owner-abc': ownerFile(' 999999', 'abc') }],
         ['a malformed line', { 'owner-abc': `${ownerFile(999999, 'abc')}garbage\n` }],
         ['a missing createdAt', { 'owner-abc': 'pid=999999\ntoken=abc\n' }],
+        ['an invalid createdAt', { 'owner-abc': 'pid=999999\ntoken=abc\ncreatedAt=not-a-date\n' }],
+        ['an out-of-range pid', { 'owner-abc': ownerFile('9'.repeat(309), 'abc') }],
+        ['a pid above 2^31-1', { 'owner-abc': ownerFile(2 ** 31, 'abc') }],
         ['a token mismatch', { 'owner-abc': ownerFile(999999, 'def') }],
         ['an empty owner file', { 'owner-abc': '' }],
         ['two owner entries', { 'owner-abc': ownerFile(999999, 'abc'), 'owner-def': ownerFile(999999, 'def') }],
@@ -346,5 +349,124 @@ describe('writeFilesAtomically', () => {
         ).toThrow(/Another extraction is already writing.*delete .*\.extract\.lock/i);
         expect(read(outDir, '.extract.lock')).toBe('pid=999999\n');
         expect(listing(outDir)).toEqual(['.extract.lock', 'A.BIN']);
+    });
+
+    it('keeps the contention error and warns when the lock staging directory cannot be removed', () => {
+        const outDir = makeOutDir('atomic-write-stage-cleanup-', { 'A.BIN': 'keep' });
+        writeLock(outDir, { 'owner-abc': ownerFile(process.pid, 'abc') });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'A.BIN': toBuf('x') },
+                {
+                    rmSync: (targetPath, options) => {
+                        if (path.basename(targetPath).startsWith('.lock-stage-')) {
+                            throw Object.assign(new Error('cleanup denied'), { code: 'EACCES' });
+                        }
+                        rmSync(targetPath, options);
+                    },
+                },
+            ),
+        ).toThrow(/Another extraction is already writing.*held by live pid/i);
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringMatching(/lock staging directory .*\.lock-stage-.*cleanup denied/),
+        );
+        expect(read(outDir, 'A.BIN')).toBe('keep');
+    });
+
+    it('never deletes a pre-existing lock staging directory it did not create', () => {
+        const outDir = makeOutDir('atomic-write-stage-exists-', { 'A.BIN': 'keep' });
+        let stageDir = '';
+
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'A.BIN': toBuf('x') },
+                {
+                    mkdirSync: (targetPath, options) => {
+                        if (path.basename(targetPath).startsWith('.lock-stage-')) {
+                            stageDir = targetPath; // someone else already owns this staging directory
+                            fs.mkdirSync(targetPath);
+                            fs.writeFileSync(path.join(targetPath, 'theirs'), 'not ours');
+                        }
+                        fs.mkdirSync(targetPath, options);
+                    },
+                },
+            ),
+        ).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+        expect(read(stageDir, 'theirs')).toBe('not ours');
+        expect(read(outDir, 'A.BIN')).toBe('keep');
+        expect(fs.existsSync(path.join(outDir, '.extract.lock'))).toBe(false);
+    });
+
+    it('returns the summary and keeps the next owner when rmdir reports EEXIST during the release handoff', () => {
+        const outDir = makeOutDir('atomic-write-handoff-', { 'A.BIN': 'old' });
+        const lockPath = path.join(outDir, '.extract.lock');
+        const nextOwner = ownerFile(process.pid, 'feed');
+
+        const summary = writeFilesAtomically(
+            outDir,
+            { 'A.BIN': toBuf('new') },
+            {
+                rmdirSync: (targetPath) => {
+                    // The next run publishes its lock between our owner unlink and our rmdir.
+                    fs.rmdirSync(targetPath);
+                    writeLock(outDir, { 'owner-feed': nextOwner });
+                    throw Object.assign(new Error('directory not empty'), { code: 'EEXIST' });
+                },
+            },
+        );
+
+        expect(summary.map((entry) => entry.name)).toEqual(['A.BIN']);
+        expect(read(outDir, 'A.BIN')).toBe('new');
+        expect(fs.readdirSync(lockPath)).toEqual(['owner-feed']);
+        expect(read(lockPath, 'owner-feed')).toBe(nextOwner);
+    });
+
+    it('throws a lock-path error with cause when release fails after publication', () => {
+        const outDir = makeOutDir('atomic-write-release-err-', { 'A.BIN': 'old' });
+        const releaseError = Object.assign(new Error('i/o error'), { code: 'EIO' });
+        let thrown: unknown;
+        try {
+            writeFilesAtomically(
+                outDir,
+                { 'A.BIN': toBuf('new') },
+                {
+                    rmdirSync: () => {
+                        throw releaseError;
+                    },
+                },
+            );
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect((thrown as Error).message).toMatch(/Could not release .*\.extract\.lock: i\/o error/);
+        expect((thrown as Error).cause).toBe(releaseError);
+        expect(read(outDir, 'A.BIN')).toBe('new');
+    });
+
+    it('warns about a failed release without masking the error already unwinding', () => {
+        const outDir = makeOutDir('atomic-write-release-unwind-', { 'A.BIN': 'old' });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        expect(() =>
+            writeFilesAtomically(
+                outDir,
+                { 'A.BIN': toBuf('new') },
+                {
+                    writeFileSync: () => {
+                        throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+                    },
+                    rmdirSync: () => {
+                        throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+                    },
+                },
+            ),
+        ).toThrow('No space left on device');
+        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Could not release .*\.extract\.lock: i\/o error/));
+        expect(read(outDir, 'A.BIN')).toBe('old');
     });
 });

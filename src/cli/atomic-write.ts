@@ -15,13 +15,16 @@ export interface AtomicWriteFsOps {
     readonly lstatSync: (targetPath: string) => Pick<Stats, 'isFile'>;
     readonly writeFileSync: (targetPath: string, data: Uint8Array) => void;
     readonly renameSync: (oldPath: string, newPath: string) => void;
-    readonly rmSync: (targetPath: string, options: { force: boolean }) => void;
+    readonly rmSync: (targetPath: string, options: { force: boolean; recursive?: boolean }) => void;
+    readonly rmdirSync: (targetPath: string) => void;
     readonly isProcessAlive: (pid: number) => boolean;
 }
 
 const LOCK_FILENAME = '.extract.lock';
 const RESERVED_PREFIXES = ['.tmp-', '.bak-', '.lock-stage-'];
 const OWNER_ENTRY_RE = /^owner-([0-9a-f]+)$/;
+/** `rmdir` codes meaning "already gone" or "someone else's lock is in there now" (POSIX allows either). */
+const RMDIR_BENIGN_CODES = ['ENOENT', 'ENOTEMPTY', 'EEXIST'];
 
 const errorCode = (error: unknown): string | undefined =>
     typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
@@ -60,6 +63,7 @@ const defaultFsOps: AtomicWriteFsOps = {
     writeFileSync,
     renameSync,
     rmSync,
+    rmdirSync,
     isProcessAlive: isPidAlive,
 };
 
@@ -76,7 +80,7 @@ const validateNames = (names: readonly string[]): void => {
     }
 };
 
-/** Strictly parses an owner file (`pid`, `token`, `createdAt`, one each); null if anything is off. */
+/** Strictly parses an owner file (`pid`, `token`, ISO `createdAt`, one each); null if anything is off. */
 const parseOwner = (content: string): { pid: number; token: string } | null => {
     const lines = content.split(/\r?\n/);
     while (lines.at(-1) === '') lines.pop();
@@ -88,7 +92,9 @@ const parseOwner = (content: string): { pid: number; token: string } | null => {
     }
     const pid = fields.get('pid') ?? '';
     const token = fields.get('token') ?? '';
-    if (!/^[1-9]\d*$/.test(pid) || !/^[0-9a-f]+$/.test(token) || !fields.has('createdAt')) return null;
+    const createdAt = fields.get('createdAt') ?? '';
+    if (!/^[1-9]\d*$/.test(pid) || Number(pid) > 0x7fffffff || !/^[0-9a-f]+$/.test(token)) return null;
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(createdAt)) return null;
     return { pid: Number(pid), token };
 };
 
@@ -128,8 +134,8 @@ const acquireLock = (targetDir: string, lockPath: string, token: string, ops: At
         return { entryPath, token: owner.token };
     };
 
+    ops.mkdirSync(stageDir, { recursive: false }); // exclusive: never adopt or later delete a stage we did not create
     try {
-        mkdirSync(stageDir);
         const content = `pid=${process.pid}\ntoken=${token}\ncreatedAt=${new Date().toISOString()}\n`;
         writeFileSync(path.join(stageDir, `owner-${token}`), content, { flag: 'wx' });
         if (tryPublish()) return undefined;
@@ -138,19 +144,20 @@ const acquireLock = (targetDir: string, lockPath: string, token: string, ops: At
         if (inspectError instanceof LockContentionError) throw inspectError;
         if (inspectError) throw contention(`unreadable lock: ${messageOf(inspectError)}`);
         if (dead) rmSync(dead.entryPath, { force: true });
-        ignoring(['ENOENT', 'ENOTEMPTY', 'EEXIST'], () => rmdirSync(lockPath));
+        ignoring(RMDIR_BENIGN_CODES, () => ops.rmdirSync(lockPath));
         if (!tryPublish()) throw contention('lock re-acquired by another run');
         return dead?.token;
     } catch (error) {
-        rmSync(stageDir, { recursive: true, force: true });
+        const removeStage = () => ops.rmSync(stageDir, { recursive: true, force: true });
+        warnOnFailure(`remove lock staging directory ${stageDir}`, removeStage);
         throw error;
     }
 };
 
-const releaseLock = (lockPath: string, token: string, unwinding: boolean): void => {
+const releaseLock = (lockPath: string, token: string, unwinding: boolean, ops: AtomicWriteFsOps): void => {
     const release = () => {
         rmSync(path.join(lockPath, `owner-${token}`), { force: true });
-        ignoring(['ENOENT', 'ENOTEMPTY'], () => rmdirSync(lockPath));
+        ignoring(RMDIR_BENIGN_CODES, () => ops.rmdirSync(lockPath));
     };
     if (unwinding) {
         warnOnFailure(`release ${lockPath}`, release); // never mask the error already unwinding
@@ -178,11 +185,11 @@ const sweepStaleTemps = (targetDir: string, staleToken: string): void => {
  * - Names are validated (no separators, `.`/`..`, `.extract.lock`, internal `.tmp-`/`.bak-`/
  *   `.lock-stage-` prefixes, or case-insensitive duplicates) and every existing destination must
  *   be a regular file (not a directory or symlink) before any destination is touched.
- * - `.extract.lock` refuses a live or malformed owner and reclaims a dead one (then sweeps its
- *   `.tmp-*` files). Only writers that take the lock are excluded: other readers may see missing or
+ * - `.extract.lock` refuses a live or malformed owner and reclaims a dead one (then makes a
+ *   best-effort sweep of its `.tmp-*` files, warning on failure). Only writers that take the lock are excluded: other readers may see missing or
  *   mixed-generation files during the sequential renames.
  * - Payloads are staged as `.tmp-*`, existing targets moved to `.bak-*`, then temps renamed into
- *   place. Any in-process failure restores the backups and removes files this run published. If
+ *   place. A write, backup or publish failure restores the backups and removes files this run published. If
  *   rollback itself fails, the error lists what was left (surviving `.bak-*` files are kept for
  *   inspection) and the lock is released.
  * - There is no `fsync` and no crash journal. After a crash or failed rollback, re-run
@@ -260,6 +267,6 @@ export const writeFilesAtomically = (
         failed = false;
         return entries.map(({ name, targetPath, data }) => ({ name, targetPath, byteLength: data.byteLength }));
     } finally {
-        releaseLock(lockPath, token, failed);
+        releaseLock(lockPath, token, failed, ops);
     }
 };
