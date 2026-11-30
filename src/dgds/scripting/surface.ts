@@ -7,7 +7,7 @@
  * need to inspect operation routing rather than raster output.
  */
 import type { PaletteColor } from '../palette.ts';
-import type { SpriteImage } from '../resources/bmp.ts';
+import { spritePixelReader, type SpriteImageLike } from '../resources/pixel-unpack.ts';
 
 const SURFACE_WIDTH = 640;
 const SURFACE_HEIGHT = 480;
@@ -50,7 +50,7 @@ export interface DgdsSurface {
     clear: (rect?: Rect) => void;
     getRegion: (rect?: Rect) => RegionSnapshot;
     putRegion: (region: RegionSnapshot) => void;
-    drawSprite: (image: SpriteImage, x: number, y: number, options?: DrawSpriteOptions) => void;
+    drawSprite: (image: SpriteImageLike, x: number, y: number, options?: DrawSpriteOptions) => void;
     drawLine: (x1: number, y1: number, x2: number, y2: number, color?: SurfaceColor) => void;
     fillRect: (x: number, y: number, width: number, height: number, color?: SurfaceColor) => void;
     fillCircle: (x: number, y: number, radius: number, color?: SurfaceColor) => void;
@@ -296,7 +296,8 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
         },
 
         drawSprite(image, x, y, { clip = extent, flipX = false } = {}) {
-            if (!image?.pixels || !image.width || !image.height) return;
+            if (!image?.width || !image.height) return;
+            const readPixel = spritePixelReader(image);
             const destination = intersectRect(
                 { x, y, width: image.width, height: image.height },
                 intersectRect(clip, extent),
@@ -314,7 +315,7 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
                 ) {
                     const localX = destinationX - x;
                     const sourceX = flipX ? image.width - localX - 1 : localX;
-                    const source = image.pixels[sourceY * image.width + sourceX];
+                    const source = readPixel(sourceY * image.width + sourceX);
                     if (!source || source.a === 0) continue;
                     blendChannels(
                         pixelOffset(destinationX, destinationY),
@@ -485,21 +486,19 @@ export const createSoftwareSurface = ({ width = SURFACE_WIDTH, height = SURFACE_
                 height: source.height,
             });
             const previousBounds = occupiedBounds;
-            for (let destinationY = area.y; destinationY < area.y + area.height; destinationY++) {
-                for (let destinationX = area.x; destinationX < area.x + area.width; destinationX++) {
-                    const destinationOffset = pixelOffset(destinationX, destinationY);
-                    if (
-                        destinationX < copyArea.x ||
-                        destinationX >= copyArea.x + copyArea.width ||
-                        destinationY < copyArea.y ||
-                        destinationY >= copyArea.y + copyArea.height
-                    ) {
-                        pixels.fill(0, destinationOffset, destinationOffset + 4);
-                        continue;
-                    }
-                    const sourceOffset = (destinationY * source.width + destinationX) * 4;
-                    pixels.set(source.pixels.subarray(sourceOffset, sourceOffset + 4), destinationOffset);
+            const copyBytes = copyArea.width * 4;
+            for (let y = area.y; y < area.y + area.height; y++) {
+                const start = pixelOffset(area.x, y);
+                const end = start + area.width * 4;
+                if (!copyBytes || y < copyArea.y || y >= copyArea.y + copyArea.height) {
+                    pixels.fill(0, start, end);
+                    continue;
                 }
+                const destination = pixelOffset(copyArea.x, y);
+                const from = (y * source.width + copyArea.x) * 4;
+                pixels.set(source.pixels.subarray(from, from + copyBytes), destination);
+                pixels.fill(0, start, destination);
+                pixels.fill(0, destination + copyBytes, end);
             }
             recalculateBounds(mergeBounds(previousBounds, area));
             touch(area);

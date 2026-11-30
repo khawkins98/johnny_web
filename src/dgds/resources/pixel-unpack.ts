@@ -2,6 +2,35 @@ import { DEFAULT_MAX_DECOMPRESSED_BYTES } from '../compression.ts';
 import type { PaletteColor } from '../palette.ts';
 import type { SpriteImage } from './bmp.ts';
 
+interface SpriteDimensions {
+    readonly width: number;
+    readonly height: number;
+}
+
+export type SpriteImageLike = SpriteDimensions &
+    (Pick<SpriteImage, 'buffer' | 'palette'> | { readonly pixels: readonly PaletteColor[] });
+
+/** Select the pixel representation once before traversing an image. */
+export const spritePixelReader = (image: SpriteImageLike): ((index: number) => PaletteColor | undefined) => {
+    if ('palette' in image) {
+        const { buffer, palette } = image;
+        return (index) => {
+            const color = buffer[index];
+            return color === undefined ? undefined : (palette[color] ?? palette[0]);
+        };
+    }
+    const { pixels } = image;
+    return (index) => pixels?.[index];
+};
+
+export const hasOpaquePixel = (image: SpriteImageLike): boolean => {
+    if ('palette' in image) {
+        const { buffer, palette } = image;
+        return buffer.some((index) => ((palette[index] ?? palette[0])?.a ?? 0) > 0);
+    }
+    return image.pixels?.some((pixel) => (pixel?.a ?? 0) > 0) ?? false;
+};
+
 export const MAX_TOTAL_IMAGE_PIXELS = 4 * 1024 * 1024;
 
 export const resolvePixelDecompressionLimit = (
@@ -30,14 +59,13 @@ export const resolvePixelDecompressionLimit = (
 };
 
 export const unpack4BitImages = (
-    data: readonly number[],
-    images: readonly SpriteImage[],
+    data: ArrayLike<number>,
+    dimensions: readonly SpriteDimensions[],
     palette: readonly PaletteColor[],
     resourceName?: string,
-): void => {
+): readonly SpriteImage[] => {
     let totalPixels = 0;
-    for (let i = 0; i < images.length; i += 1) {
-        const image = images[i]!;
+    for (const image of dimensions) {
         totalPixels += image.width * image.height;
     }
     if (totalPixels > MAX_TOTAL_IMAGE_PIXELS) {
@@ -51,29 +79,29 @@ export const unpack4BitImages = (
             `Truncated pixel data${resourceName ? ` for ${resourceName}` : ''}: decoded ${data.length} bytes, need ${requiredBytes} for ${totalPixels} pixels`,
         );
     }
-    const fallback = palette[0]!;
-    let dataIndex = 0;
-    let pixelIndex = 0;
-    for (let i = 0; i < images.length; i += 1) {
-        const image = images[i]!;
-        const total = image.width * image.height;
-        image.buffer.length = total;
-        image.pixels.length = total;
-        let outIndex = 0;
-        for (let h = 0; h < image.height; h += 1) {
-            for (let w = 0; w < image.width; w += 1) {
-                let c = data[dataIndex] ?? 0;
-                if (pixelIndex % 2 === 0) {
-                    c >>= 4;
-                } else {
-                    c &= 0x0f;
-                    dataIndex += 1;
-                }
-                image.buffer[outIndex] = c;
-                image.pixels[outIndex] = palette[c] ?? fallback;
-                outIndex += 1;
-                pixelIndex += 1;
-            }
-        }
+    const indices = new Uint8Array(totalPixels);
+    for (let i = 0, p = 0; p < totalPixels; i++, p += 2) {
+        const byte = data[i] ?? 0;
+        indices[p] = byte >> 4;
+        if (p + 1 < totalPixels) indices[p + 1] = byte & 0x0f;
     }
+
+    let pixelIndex = 0;
+    return Object.freeze(
+        dimensions.map(({ width, height }) => {
+            const nextIndex = pixelIndex + width * height;
+            const buffer = indices.subarray(pixelIndex, nextIndex);
+            pixelIndex = nextIndex;
+            let colors: readonly PaletteColor[] | undefined;
+            return Object.freeze({
+                width,
+                height,
+                buffer,
+                palette,
+                get pixels() {
+                    return (colors ??= Object.freeze(Array.from(buffer, (index) => palette[index] ?? palette[0]!)));
+                },
+            });
+        }),
+    );
 };

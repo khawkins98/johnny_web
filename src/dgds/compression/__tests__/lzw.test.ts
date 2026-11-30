@@ -27,7 +27,7 @@ describe('decompressLZW', () => {
     it('decompresses a single-byte literal stream to [0x41]', () => {
         const data = dv(0x41, 0x00);
         const result = decompressLZW(data, 0, 1);
-        expect(result).toEqual([0x41]);
+        expect(result).toEqual(Uint8Array.of(0x41));
     });
 
     it('does not throw on an empty / all-zero stream (returns partial data)', () => {
@@ -40,13 +40,13 @@ describe('decompressLZW', () => {
         expect(() => decompressLZW(data, 0, 100)).not.toThrow();
     });
 
-    it('returns an array for any input without throwing', () => {
+    it('returns a byte array for malformed input without throwing', () => {
         const data = dv(0xde, 0xad, 0xbe, 0xef, 0xff, 0xff);
-        let result: number[] | undefined;
+        let result: Uint8Array | undefined;
         expect(() => {
             result = decompressLZW(data, 0, 6);
         }).not.toThrow();
-        expect(Array.isArray(result)).toBe(true);
+        expect(result).toBeInstanceOf(Uint8Array);
     });
 
     it('handles the clear-code (256) reset path without throwing', () => {
@@ -56,41 +56,41 @@ describe('decompressLZW', () => {
         expect(result[0]).toBe(0x41);
     });
 
-    it('returns [] cleanly on 0-byte, zero-length, or out-of-bounds offset inputs', () => {
-        expect(decompressLZW(dv(), 0, 0)).toEqual([]);
-        expect(decompressLZW(dv(0x41, 0x00), 0, 0)).toEqual([]);
-        expect(decompressLZW(dv(0x41, 0x00), 2, 1)).toEqual([]);
-        expect(decompressLZW(dv(0x41, 0x00), -1, 2)).toEqual([]);
+    it('returns an empty byte array on 0-byte, zero-length, or out-of-bounds offset inputs', () => {
+        expect(decompressLZW(dv(), 0, 0)).toEqual(Uint8Array.of());
+        expect(decompressLZW(dv(0x41, 0x00), 0, 0)).toEqual(Uint8Array.of());
+        expect(decompressLZW(dv(0x41, 0x00), 2, 1)).toEqual(Uint8Array.of());
+        expect(decompressLZW(dv(0x41, 0x00), -1, 2)).toEqual(Uint8Array.of());
     });
 
     it('terminates immediately on crafted 13-byte double-clear-code cycle stream and never emits >= 256', () => {
         const bytes = pack9BitCodes([256, 66, 257, 256, 257, 257], { index: 3, bits: 45 });
         expect(bytes.byteLength).toBe(13);
         const result = decompressLZW(new DataView(bytes.buffer), 0, bytes.byteLength);
-        expect(result).toEqual([66, 66, 66]);
+        expect(result).toEqual(Uint8Array.of(66, 66, 66));
     });
 
     it('does not emit non-byte codes (>= 256) when stream starts with 256 or > 256', () => {
         // Initial 9-bit code 256 (0x00, 0x01 in LSB-first bit order)
-        expect(decompressLZW(dv(0x00, 0x01), 0, 2)).toEqual([]);
+        expect(decompressLZW(dv(0x00, 0x01), 0, 2)).toEqual(Uint8Array.of());
         // Initial 9-bit code 257
-        expect(decompressLZW(dv(0x01, 0x01), 0, 2)).toEqual([]);
+        expect(decompressLZW(dv(0x01, 0x01), 0, 2)).toEqual(Uint8Array.of());
     });
 
     it('decodes valid mid-stream clear-code (256) reset and respects offset > 0 with byte length', () => {
         // [0x41, 0x42, 256, <align to 72-bit boundary: 54 bits>, 0x43, 0x44, 257]
         // At code 2 (index 2, third code): bitPos before clear = 18 -> numSkip = 72 - ((18-1)%72) - 1 = 54
         const payload = pack9BitCodes([0x41, 0x42, 256, 0x43, 0x44, 257], { index: 2, bits: 54 });
-        expect(decompressLZW(new DataView(payload.buffer), 0, payload.byteLength)).toEqual([
-            0x41, 0x42, 0x43, 0x44, 0x43, 0x44,
-        ]);
+        expect(decompressLZW(new DataView(payload.buffer), 0, payload.byteLength)).toEqual(
+            Uint8Array.of(0x41, 0x42, 0x43, 0x44, 0x43, 0x44),
+        );
 
         const prefixed = new Uint8Array(3 + payload.byteLength);
         prefixed.set([0xff, 0xff, 0xff], 0);
         prefixed.set(payload, 3);
-        expect(decompressLZW(new DataView(prefixed.buffer), 3, payload.byteLength)).toEqual([
-            0x41, 0x42, 0x43, 0x44, 0x43, 0x44,
-        ]);
+        expect(decompressLZW(new DataView(prefixed.buffer), 3, payload.byteLength)).toEqual(
+            Uint8Array.of(0x41, 0x42, 0x43, 0x44, 0x43, 0x44),
+        );
     });
 
     it('stops before reading a trailing 11-bit code when only 10 bits remain across byte boundary', () => {

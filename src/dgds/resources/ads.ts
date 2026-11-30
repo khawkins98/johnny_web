@@ -124,7 +124,7 @@ export const loadADSResourceEntry = (entry: ResourceEntry): LoadedAdsResource =>
         data = new DataView(entry.data.buffer, entry.data.byteOffset + offset, available);
     } else {
         const decompressed = decompress(compressionType, entry.data, offset, blockSize, uncompressedSize);
-        data = new DataView(new Uint8Array(decompressed).buffer);
+        data = new DataView(decompressed.buffer, decompressed.byteOffset, decompressed.byteLength);
     }
     if (data.byteLength < uncompressedSize) {
         throw new RangeError(

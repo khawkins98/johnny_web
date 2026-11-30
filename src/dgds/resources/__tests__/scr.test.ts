@@ -1,3 +1,4 @@
+import { spritePixelReader } from '../pixel-unpack.ts';
 import { describe, it, expect } from 'vitest';
 import { loadSCRResourceEntry } from '../scr.ts';
 import { PALETTE } from '../../palette.ts';
@@ -84,12 +85,12 @@ describe('loadSCRResourceEntry', () => {
 
     it('all pixel indices are correctly decoded from 4-bit packed bytes', () => {
         const { images } = loadSCRResourceEntry(makeSCREntry());
-        expect(images[0]!.buffer).toEqual([0xa, 0xb, 0xc, 0xd]);
+        expect(images[0]!.buffer).toEqual(Uint8Array.of(0xa, 0xb, 0xc, 0xd));
     });
 
-    it('pixel objects at images[0].pixels have index, a, r, g, b from PALETTE', () => {
+    it('palette lookup for image pixels returns index, a, r, g, b from PALETTE', () => {
         const { images } = loadSCRResourceEntry(makeSCREntry());
-        const p = images[0]!.pixels[0]!;
+        const p = spritePixelReader(images[0]!)(0)!;
         expect(p.index).toBe(0xa);
         expect(p.a).toBe(PALETTE[0xa]!.a);
         expect(p.r).toBe(PALETTE[0xa]!.r);
@@ -136,7 +137,7 @@ describe('loadSCRResourceEntry', () => {
             buffer: padded.buffer,
         };
         const { images } = loadSCRResourceEntry(subEntry);
-        expect(images[0]!.buffer).toEqual([0xa, 0xb, 0xc, 0xd]);
+        expect(images[0]!.buffer).toEqual(Uint8Array.of(0xa, 0xb, 0xc, 0xd));
     });
 
     it('throws on unsupported compression type', () => {

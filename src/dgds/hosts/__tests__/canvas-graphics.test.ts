@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildSpriteCanvas, cacheSpriteCanvas, drawScreen, type SpriteImageLike } from '../canvas-graphics.ts';
+import { unpack4BitImages } from '../../resources/pixel-unpack.ts';
 
 function makePaletteColor(r: number, g: number, b: number, a = 255, index = 1) {
     return { index, r, g, b, a };
@@ -94,10 +95,20 @@ describe('canvas-graphics', () => {
         expect(emptyCtx.fillRect).toHaveBeenCalledWith(0, 0, 640, 480);
         expect(emptyCtx.putImageData).not.toHaveBeenCalled();
 
-        const first: SpriteImageLike = {
-            width: 2,
-            height: 1,
-            pixels: [makePaletteColor(255, 128, 64, 255), makePaletteColor(1, 2, 3, 200)],
+        const [first] = unpack4BitImages(
+            Uint8Array.of(0x01),
+            [{ width: 2, height: 1 }],
+            [makePaletteColor(255, 128, 64, 255), makePaletteColor(1, 2, 3, 200)],
+        );
+        const legacyPixels = vi.fn(() => first!.pixels);
+        const indexedImage = {
+            width: first!.width,
+            height: first!.height,
+            buffer: first!.buffer,
+            palette: first!.palette,
+            get pixels() {
+                return legacyPixels();
+            },
         };
         const second: SpriteImageLike = {
             width: 1,
@@ -105,7 +116,7 @@ describe('canvas-graphics', () => {
             pixels: [makePaletteColor(99, 99, 99, 255)],
         };
         const imageCtx = makeMock2dContext({ width: 10, height: 10 });
-        drawScreen({ images: [first, second] }, imageCtx as unknown as CanvasRenderingContext2D);
+        drawScreen({ images: [indexedImage, second] }, imageCtx as unknown as CanvasRenderingContext2D);
 
         expect(imageCtx.canvas.width).toBe(640);
         expect(imageCtx.canvas.height).toBe(480);
@@ -117,6 +128,7 @@ describe('canvas-graphics', () => {
         expect(imageCtx.createImageData).toHaveBeenCalledTimes(1);
         expect(imageCtx.createImageData).toHaveBeenCalledWith(2, 1);
         expect(imageCtx.putImageData).toHaveBeenCalledTimes(1);
+        expect(legacyPixels).not.toHaveBeenCalled();
 
         const [imgData, posX, posY] = imageCtx.putImageData.mock.calls[0] as [ImageData, number, number];
         expect(posX).toBe(0);

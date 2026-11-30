@@ -196,7 +196,10 @@ const ASCII_TABLES: AsciiTables = (() => {
 /**
  * Decompress a PKWARE DCL ("implode") stream with an explicit output byte cap.
  */
-export const explodePkware = (input: Uint8Array, maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES): ArrayBuffer => {
+export const explodePkware = (
+    input: Uint8Array,
+    maxOutputBytes = DEFAULT_MAX_DECOMPRESSED_BYTES,
+): Uint8Array<ArrayBuffer> => {
     assertValidDecompressionLimit(maxOutputBytes, 'PKWARE');
     if (input.byteLength < 4) {
         throw new Error('Truncated PKWARE stream header');
@@ -332,5 +335,5 @@ export const explodePkware = (input: Uint8Array, maxOutputBytes = DEFAULT_MAX_DE
         outLen += repeatLength;
     }
 
-    return output.slice(0, outLen).buffer;
+    return outLen === output.length ? output : output.slice(0, outLen);
 };

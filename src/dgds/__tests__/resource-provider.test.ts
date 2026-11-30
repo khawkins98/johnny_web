@@ -22,7 +22,33 @@ describe('entry resource provider', () => {
         expect(provider.has('SPRITES.BMP')).toBe(true);
         expect(provider.names()).toEqual(['SPRITES.BMP']);
         expect(provider.resolve('SPRITES.BMP')).toBe(decoded);
+        expect(provider.resolve('SPRITES.BMP')).toBe(decoded);
+        expect(decode).toHaveBeenCalledTimes(1);
         expect(decode).toHaveBeenCalledWith(entry);
+    });
+
+    it('propagates a decoder error and retries the entry on the next resolve', () => {
+        const entry = stubEntry('SPRITES.BMP');
+        const error = new Error('decode failed');
+        const decoded: LoadedResource = {
+            name: entry.name,
+            type: 'BMP',
+            width: 0,
+            height: 0,
+            numImages: 0,
+            images: [],
+        };
+        const decode = vi
+            .fn(() => decoded)
+            .mockImplementationOnce(() => {
+                throw error;
+            });
+        const provider = createEntryResourceProvider([entry], { decode });
+
+        expect(() => provider.resolve(entry.name)).toThrow(error);
+        expect(provider.resolve(entry.name)).toBe(decoded);
+        expect(provider.resolve(entry.name)).toBe(decoded);
+        expect(decode).toHaveBeenCalledTimes(2);
     });
 
     it('returns undefined without invoking the decoder for a missing name', () => {
