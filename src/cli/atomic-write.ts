@@ -82,23 +82,40 @@ interface TransactionTarget {
     readonly existed: boolean;
 }
 
-interface LockMetadata {
-    readonly pid: number;
-    readonly token: string | null;
-    readonly phase: TransactionPhase | null;
-    readonly targets: readonly TransactionTarget[] | null;
-}
+type LockMetadata =
+    | {
+          readonly kind: 'legacy';
+          readonly pid: number;
+      }
+    | {
+          readonly kind: 'staging';
+          readonly pid: number;
+          readonly token: string;
+      }
+    | {
+          readonly kind: 'transaction';
+          readonly pid: number;
+          readonly token: string;
+          readonly phase: TransactionPhase;
+          readonly targets: readonly TransactionTarget[];
+      };
 
 interface AcquiredLock {
     readonly token: string;
     readonly metadataWritten: boolean;
 }
 
+const SAFE_LOCK_TOKEN_RE = /^[A-Za-z0-9._-]+$/;
+const ALLOWED_LOCK_FIELDS = new Set(['pid', 'token', 'createdAt', 'phase', 'targets']);
+
 const isMissingPathError = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'ENOENT';
 
 const isAlreadyExistsError = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && (error as NodeJS.ErrnoException).code === 'EEXIST';
+
+const isSafeLockToken = (token: string): boolean =>
+    token.length > 0 && token !== '.' && token !== '..' && SAFE_LOCK_TOKEN_RE.test(token);
 
 const sanitizeTargetName = (name: string): string => {
     const safeName = path.basename(name.replace(/\\/g, '/'));
@@ -118,12 +135,22 @@ const parseTransactionTargets = (rawTargets: string | undefined): readonly Trans
         const parsed: unknown = JSON.parse(rawTargets);
         if (!Array.isArray(parsed)) return null;
         const targets: TransactionTarget[] = [];
+        const seenTargets = new Set<string>();
         for (const item of parsed) {
             if (typeof item !== 'object' || item === null) return null;
             const candidate = item as { name?: unknown; existed?: unknown };
             if (typeof candidate.name !== 'string' || typeof candidate.existed !== 'boolean') return null;
-            if (sanitizeTargetName(candidate.name) !== candidate.name) return null;
-            targets.push({ name: candidate.name, existed: candidate.existed });
+            let safeName: string;
+            try {
+                safeName = sanitizeTargetName(candidate.name);
+            } catch {
+                return null;
+            }
+            if (safeName !== candidate.name) return null;
+            const targetKey = safeName.toLowerCase();
+            if (seenTargets.has(targetKey)) return null;
+            seenTargets.add(targetKey);
+            targets.push({ name: safeName, existed: candidate.existed });
         }
         return targets;
     } catch {
@@ -132,20 +159,38 @@ const parseTransactionTargets = (rawTargets: string | undefined): readonly Trans
 };
 
 const parseLockMetadata = (content: string): LockMetadata | null => {
-    const pidMatch = /^pid=(\d+)\r?\n/m.exec(content);
-    const createdAtMatch = /^createdAt=[^\r\n]+\r?\n/m.exec(content);
-    if (!pidMatch || !createdAtMatch) return null;
-    const pid = Number.parseInt(pidMatch[1]!, 10);
+    if (!content.endsWith('\n')) return null;
+    const trimmed = content.replace(/\r?\n$/, '');
+    if (trimmed.length === 0) return null;
+
+    const fields = new Map<string, string>();
+    for (const line of trimmed.split(/\r?\n/)) {
+        const separatorIndex = line.indexOf('=');
+        if (separatorIndex <= 0) return null;
+        const key = line.slice(0, separatorIndex);
+        if (!ALLOWED_LOCK_FIELDS.has(key) || fields.has(key)) return null;
+        fields.set(key, line.slice(separatorIndex + 1));
+    }
+
+    const rawPid = fields.get('pid');
+    const rawCreatedAt = fields.get('createdAt');
+    if (!rawPid || !/^\d+$/.test(rawPid) || !rawCreatedAt) return null;
+    const pid = Number.parseInt(rawPid, 10);
     if (!Number.isSafeInteger(pid) || pid <= 0) return null;
-    const tokenMatch = /^token=([^\r\n]+)\r?\n/m.exec(content);
-    const phaseMatch = /^phase=(swapping|committed)\r?\n/m.exec(content);
-    const targetsMatch = /^targets=([^\r\n]+)\r?\n/m.exec(content);
-    return {
-        pid,
-        token: tokenMatch ? tokenMatch[1]! : null,
-        phase: phaseMatch ? (phaseMatch[1] as TransactionPhase) : null,
-        targets: parseTransactionTargets(targetsMatch?.[1]),
-    };
+
+    const rawToken = fields.get('token');
+    if (rawToken !== undefined && !isSafeLockToken(rawToken)) return null;
+
+    const rawPhase = fields.get('phase');
+    const rawTargets = fields.get('targets');
+    if (rawPhase === undefined && rawTargets === undefined) {
+        return rawToken === undefined ? { kind: 'legacy', pid } : { kind: 'staging', pid, token: rawToken };
+    }
+
+    if (rawToken === undefined || (rawPhase !== 'swapping' && rawPhase !== 'committed')) return null;
+    const targets = parseTransactionTargets(rawTargets);
+    if (!targets) return null;
+    return { kind: 'transaction', pid, token: rawToken, phase: rawPhase, targets };
 };
 
 const writeLockMetadata = (fd: number, token: string, ops: AtomicWriteFsOps): boolean => {
@@ -188,9 +233,26 @@ const updateLockPhase = (
     }
 };
 
-const lockContentionError = (targetDir: string, lockDetail: string, cause?: unknown): Error =>
+const lockContentionError = (targetDir: string, lockPath: string, cause?: unknown): Error =>
     new Error(
-        `Another extraction is already writing to ${targetDir} (${lockDetail} exists). Retry after it finishes, or delete the stale lockfile(s) if no extraction is running.`,
+        `Another extraction is already writing to ${targetDir} (${lockPath} exists). Retry after it finishes; do not delete ${lockPath} while writes or recovery may be pending.`,
+        cause !== undefined ? { cause } : undefined,
+    );
+
+const reclaimMutexContentionError = (
+    targetDir: string,
+    reclaimPath: string,
+    lockPath: string,
+    cause?: unknown,
+): Error =>
+    new Error(
+        `Another extraction is already writing or recovering in ${targetDir} (${reclaimPath} exists). Confirm the reclaiming process has exited, delete only ${reclaimPath}, and retry with ${lockPath} intact so any pending journal recovery can run.`,
+        cause !== undefined ? { cause } : undefined,
+    );
+
+const invalidLockJournalError = (targetDir: string, lockPath: string, cause?: unknown): Error =>
+    new Error(
+        `Another extraction is already writing to ${targetDir} or left a malformed lock/recovery journal (${lockPath}). Leaving ${lockPath} and any .bak-* files intact; verify no extraction is running and inspect or restore backups manually before removing ${lockPath}.`,
         cause !== undefined ? { cause } : undefined,
     );
 
@@ -205,10 +267,29 @@ const cleanupLockPhaseArtifacts = (targetDir: string, token: string, ops: Atomic
 };
 
 const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, ops: AtomicWriteFsOps): void => {
-    const { token, phase, targets } = metadata;
-    if (!token) return;
+    if (metadata.kind === 'legacy') return;
 
-    if (phase === 'committed' && targets) {
+    const { token } = metadata;
+    if (metadata.kind === 'staging') {
+        try {
+            const tmpPrefix = `.tmp-${token}-`;
+            for (const entry of ops.readdirSync(targetDir)) {
+                if (!entry.startsWith(tmpPrefix)) continue;
+                try {
+                    ops.rmSync(path.join(targetDir, entry), { force: true });
+                } catch {
+                    // Best-effort cleanup of abandoned preflight staging files.
+                }
+            }
+        } catch {
+            // Best-effort directory scan; no target files were touched before `swapping`.
+        }
+        cleanupLockPhaseArtifacts(targetDir, token, ops);
+        return;
+    }
+
+    const { phase, targets } = metadata;
+    if (phase === 'committed') {
         for (let index = 0; index < targets.length; index += 1) {
             const target = targets[index]!;
             for (const artifactPrefix of ['.bak-', '.tmp-'] as const) {
@@ -221,7 +302,7 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
                 }
             }
         }
-    } else if (phase === 'swapping' && targets) {
+    } else {
         for (let index = targets.length - 1; index >= 0; index -= 1) {
             const target = targets[index]!;
             const targetPath = path.join(targetDir, target.name);
@@ -244,20 +325,6 @@ const recoverAbandonedTransaction = (targetDir: string, metadata: LockMetadata, 
                 // Best-effort cleanup of abandoned staging files.
             }
         }
-    } else if (!phase) {
-        try {
-            const tmpPrefix = `.tmp-${token}-`;
-            for (const entry of ops.readdirSync(targetDir)) {
-                if (!entry.startsWith(tmpPrefix)) continue;
-                try {
-                    ops.rmSync(path.join(targetDir, entry), { force: true });
-                } catch {
-                    // Best-effort cleanup of abandoned preflight staging files.
-                }
-            }
-        } catch {
-            // Best-effort directory scan; no target files were touched before `swapping`.
-        }
     }
 
     cleanupLockPhaseArtifacts(targetDir, token, ops);
@@ -278,7 +345,7 @@ const inspectAndClearStaleLock = (
         lockExists = false;
     }
     if (lockExists && stat && !stat.isFile()) {
-        throw lockContentionError(targetDir, lockPath, originalError);
+        throw invalidLockJournalError(targetDir, lockPath, originalError);
     }
     if (!lockExists) return;
 
@@ -292,7 +359,10 @@ const inspectAndClearStaleLock = (
     if (!lockExists) return;
 
     const metadata = parseLockMetadata(content);
-    if (!metadata || ops.isProcessAlive(metadata.pid)) {
+    if (!metadata) {
+        throw invalidLockJournalError(targetDir, lockPath, originalError);
+    }
+    if (ops.isProcessAlive(metadata.pid)) {
         throw lockContentionError(targetDir, lockPath, originalError);
     }
 
@@ -327,7 +397,7 @@ const reclaimAndAcquireLock = (
         reclaimFd = ops.openSync(reclaimPath, 'wx');
     } catch (error) {
         if (isAlreadyExistsError(error)) {
-            throw lockContentionError(targetDir, `${lockPath} / ${reclaimPath}`, originalError);
+            throw reclaimMutexContentionError(targetDir, reclaimPath, lockPath, originalError);
         }
         throw error;
     }
@@ -385,11 +455,11 @@ const releaseDirectoryLock = (
     if (metadataWritten) {
         try {
             const parsed = parseLockMetadata(ops.readFileSync(lockPath, 'utf8'));
-            if (parsed?.token && parsed.token !== token) {
+            if (!parsed || parsed.kind === 'legacy' || parsed.token !== token) {
                 return;
             }
-        } catch (error) {
-            if (isMissingPathError(error)) return;
+        } catch {
+            return;
         }
     }
     try {
@@ -407,20 +477,24 @@ const releaseDirectoryLock = (
  * backs up replaced targets, and rolls back on any in-process error.
  *
  * Crash & fail-closed guarantees:
- * - Hard termination (`SIGKILL` / power loss) mid-swap cannot run the in-process
- *   rollback handler and leaves `.extract.lock` with `phase` + `targets` + exact
- *   token; when a later run reclaims the dead lock under `.extract.lock.reclaim`,
+ * - Hard process termination (`SIGKILL` / process crash) mid-swap cannot run the
+ *   in-process rollback handler and leaves `.extract.lock` with `phase` + `targets` +
+ *   exact token; when a later run reclaims the dead lock under `.extract.lock.reclaim`,
  *   it restores backups (for `swapping`) or removes leftover backup/temp artifacts
  *   (for `committed`) before removing `.extract.lock`.
+ * - Payloads, journal files, and the containing directory are written and renamed
+ *   without `fsync`; recovery targets process termination on an intact filesystem
+ *   rather than abrupt power loss or storage-reordered crashes.
  * - If an in-process rollback itself fails to restore every target, `.extract.lock`
  *   is intentionally kept in `phase=swapping` so the next run after process exit
  *   recovers surviving backups instead of admitting a writer onto mixed generations.
  * - Once `phase=committed` is published, post-commit `.bak-*` removal is best-effort
  *   (outside target filenames) and individual `.bak-*` unlink failures leave backups
  *   harmlessly outside the target filenames once `.extract.lock` is released.
- * - Leftover `.extract.lock.reclaim` files, empty/incomplete lockfiles, and live or
- *   reused owner PIDs intentionally fail closed (requiring operator removal) so
- *   mutual exclusion is never weakened without OS `flock`.
+ * - Leftover `.extract.lock.reclaim` files, empty/malformed/incomplete lock journals,
+ *   and live or reused owner PIDs intentionally fail closed (preserving backups and
+ *   `.extract.lock` until the operator intervenes) so mutual exclusion is never
+ *   weakened without OS `flock`.
  * - Individual POSIX renames still occur sequentially while `.extract.lock` is held;
  *   concurrent uncoordinated readers do not observe a single atomic directory snapshot.
  */

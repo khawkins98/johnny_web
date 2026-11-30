@@ -49,9 +49,17 @@ const resolveMountTargets = ({
     preferences: PreferencesStore;
     isSaverArmed: () => boolean;
 }): BottleMountTargets => {
+    const win = (doc.defaultView ?? window) as Window & typeof globalThis;
+    const isCanvasElement = (el: Element | null): el is HTMLCanvasElement =>
+        (typeof win.HTMLCanvasElement === 'function' && el instanceof win.HTMLCanvasElement) ||
+        el instanceof HTMLCanvasElement;
+    const isInputElement = (el: Element | null): el is HTMLInputElement =>
+        (typeof win.HTMLInputElement === 'function' && el instanceof win.HTMLInputElement) ||
+        el instanceof HTMLInputElement;
+
     const mainCanvas = doc.getElementById('mainCanvas');
     const canvas = doc.getElementById('canvas');
-    if (!(mainCanvas instanceof HTMLCanvasElement) || !(canvas instanceof HTMLCanvasElement)) {
+    if (!isCanvasElement(mainCanvas) || !isCanvasElement(canvas)) {
         throw new TypeError('Johnny Castaway requires #mainCanvas and #canvas elements');
     }
     const titlePicture = doc.getElementById('start-title-picture');
@@ -62,7 +70,7 @@ const resolveMountTargets = ({
         mainCanvas,
         canvas,
         startOverlay: doc.getElementById('start-overlay'),
-        titlePicture: titlePicture instanceof HTMLCanvasElement ? titlePicture : null,
+        titlePicture: isCanvasElement(titlePicture) ? titlePicture : null,
         startPlayButton: doc.getElementById('start-play-btn'),
         startPictureButton: doc.getElementById('start-picture-btn'),
         startHelpButton: doc.getElementById('start-help-btn'),
@@ -73,7 +81,7 @@ const resolveMountTargets = ({
         dataErrorDetail: dataErrorOverlay?.querySelector<HTMLElement>('.detail') ?? null,
         dataErrorInstruction: dataErrorOverlay?.querySelector<HTMLElement>('.instruction') ?? null,
         uploadInstruction: doc.getElementById('upload-instruction'),
-        filePicker: filePicker instanceof HTMLInputElement ? filePicker : null,
+        filePicker: isInputElement(filePicker) ? filePicker : null,
         onOverlayChange: (overlay) => {
             if (overlay === 'title') uiState.setPlaying(false);
             uiState.setOverlay(overlay);

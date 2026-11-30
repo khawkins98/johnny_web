@@ -74,7 +74,15 @@ export function createPlaybackShelf({
     onSoundChange,
 }: PlaybackShelfOptions): PlaybackShelfHandle {
     const doc = hud.ownerDocument ?? document;
-    const win = doc.defaultView ?? window;
+    const win = (doc.defaultView ?? window) as Window & typeof globalThis;
+    const isNode = (value: EventTarget | null): value is Node =>
+        (typeof win.Node === 'function' && value instanceof win.Node) || value instanceof Node;
+    const isElement = (value: EventTarget | null): value is Element =>
+        (typeof win.Element === 'function' && value instanceof win.Element) || value instanceof Element;
+    const scheduleFrame = (cb: FrameRequestCallback): number =>
+        typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame(cb) : requestAnimationFrame(cb);
+    const cancelFrame = (id: number): void =>
+        typeof win.cancelAnimationFrame === 'function' ? win.cancelAnimationFrame(id) : cancelAnimationFrame(id);
     const shelfOwner = Symbol('playback-shelf');
     const isShelfOwner = (): boolean => activeShelfByDocument.get(doc) === shelfOwner;
     activeShelfByDocument.set(doc, shelfOwner);
@@ -152,10 +160,10 @@ export function createPlaybackShelf({
     if (shelfReceded) {
         if (isShelfOwner()) doc.body.classList.add('jc-shelf-receded');
         hud.classList.add('is-shelf-instant');
-        instantFrame1 = requestAnimationFrame(() => {
+        instantFrame1 = scheduleFrame(() => {
             instantFrame1 = null;
             if (destroyed) return;
-            instantFrame2 = requestAnimationFrame(() => {
+            instantFrame2 = scheduleFrame(() => {
                 instantFrame2 = null;
                 if (!destroyed) hud.classList.remove('is-shelf-instant');
             });
@@ -244,7 +252,7 @@ export function createPlaybackShelf({
     // Receding shelf. The mode itself resizes the cabinet; a peek is only an overlay.
     const shelfZone: readonly HTMLElement[] = [deck, shelfHandle, shelfEdge];
     const onShelf = (node: EventTarget | null): boolean =>
-        node instanceof Node && shelfZone.some((part) => part.contains(node));
+        isNode(node) && shelfZone.some((part) => part.contains(node));
 
     // Where focus goes when a shelf control would otherwise take it: a tucked control would
     // pull the shelf back out, so a hidden shelf hands focus to its handle instead.
@@ -396,7 +404,7 @@ export function createPlaybackShelf({
         if (uiState.getState().activeDialog !== 'none') return;
         if (!shelfReceded || !hudVisible || event.ctrlKey || Math.abs(event.deltaY) < 4) return;
         if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-        if (event.target instanceof Element && event.target.closest?.('#jc-log, [role="dialog"]')) {
+        if (isElement(event.target) && event.target.closest?.('#jc-log, [role="dialog"]')) {
             return;
         }
         if (event.deltaY > 0) {
@@ -447,12 +455,17 @@ export function createPlaybackShelf({
         focusShelf(logButton);
     };
 
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => onRefreshLayout?.()) : null;
+    const ResizeObserverCtor =
+        typeof win.ResizeObserver === 'function'
+            ? win.ResizeObserver
+            : typeof ResizeObserver === 'function'
+              ? ResizeObserver
+              : null;
+    const observer = ResizeObserverCtor ? new ResizeObserverCtor(() => onRefreshLayout?.()) : null;
     observer?.observe(deck);
 
     setShelfReceded(shelfReceded, { persist: false });
-    if (uiState.getState().fullView) applyFullView(true);
-    else setHudVisible(true);
+    applyFullView(uiState.getState().fullView);
 
     const renderStatus = ({
         day,
@@ -480,11 +493,11 @@ export function createPlaybackShelf({
         if (destroyed) return;
         destroyed = true;
         if (instantFrame1 !== null) {
-            cancelAnimationFrame(instantFrame1);
+            cancelFrame(instantFrame1);
             instantFrame1 = null;
         }
         if (instantFrame2 !== null) {
-            cancelAnimationFrame(instantFrame2);
+            cancelFrame(instantFrame2);
             instantFrame2 = null;
         }
         observer?.disconnect();

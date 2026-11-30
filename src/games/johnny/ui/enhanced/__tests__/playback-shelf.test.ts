@@ -366,4 +366,67 @@ describe('playback-shelf', () => {
         expect(document.body.classList.contains('jc-shelf-receded')).toBe(false);
         expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
     });
+
+    it('clears jc-full-view immediately when a replacement shelf mounts with fullView=false and works across iframe realms', () => {
+        const { shelf: fullViewShelf } = mountShelf({
+            uiState: createJohnnyUIState({ fullView: true }),
+            isCurrentMount: () => false,
+        });
+        expect(document.body.classList.contains('jc-full-view')).toBe(true);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(false);
+
+        const { shelf: normalShelf } = mountShelf({
+            uiState: createJohnnyUIState({ fullView: false }),
+            isCurrentMount: () => true,
+        });
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+
+        fullViewShelf.destroy();
+        expect(document.body.classList.contains('jc-full-view')).toBe(false);
+        expect(document.body.classList.contains('jc-deck-visible')).toBe(true);
+        normalShelf.destroy();
+
+        // Cross-realm iframe document: focus and scrollable-log wheel guards must use the owning window's Node/Element ctors.
+        const iframe = document.createElement('iframe');
+        document.body.appendChild(iframe);
+        const frameDoc = iframe.contentDocument!;
+        const frameWin = iframe.contentWindow! as Window & typeof globalThis;
+        const frameHud = frameDoc.createElement('section');
+        frameHud.id = 'enhanced-hud';
+        frameDoc.body.appendChild(frameHud);
+        const frameLog = frameDoc.createElement('div');
+        frameLog.id = 'jc-log';
+        frameDoc.body.appendChild(frameLog);
+
+        const frameUiState = createJohnnyUIState();
+        const frameShelf = createPlaybackShelf({
+            hud: frameHud,
+            preferences: createPreferencesStore({ storage: createMemoryStorage({ [SHELF_SETTING_KEY]: 'receded' }) }),
+            uiState: frameUiState,
+            isTvTabVisible: () => frameUiState.getState().tvTab !== 'hidden',
+            onDismissTvTab: () => frameUiState.setTvTab('hidden'),
+            onToggleLog: vi.fn(),
+        });
+
+        const frameSound = frameDoc.getElementById('jc-deck-sound') as HTMLButtonElement;
+        frameSound.focus();
+        expect(frameShelf.isFocusOnShelf()).toBe(true);
+
+        // Focusing inside the receded shelf peeks it; collapse and blur before verifying wheel guards.
+        frameSound.blur();
+        frameShelf.setShelfPeek(false, { moveFocus: false });
+        expect(frameHud.classList.contains('is-shelf-peeking')).toBe(false);
+
+        // Wheel inside `#jc-log` in the iframe realm must be recognized by `isElement` and suppressed.
+        frameLog.dispatchEvent(new frameWin.WheelEvent('wheel', { deltaY: 60, bubbles: true }));
+        expect(frameHud.classList.contains('is-shelf-peeking')).toBe(false);
+
+        // Wheel on iframe body outside `#jc-log` raises the peek as expected.
+        frameDoc.body.dispatchEvent(new frameWin.WheelEvent('wheel', { deltaY: 60, bubbles: true }));
+        expect(frameHud.classList.contains('is-shelf-peeking')).toBe(true);
+
+        frameShelf.destroy();
+        iframe.remove();
+    });
 });

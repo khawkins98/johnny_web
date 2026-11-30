@@ -711,4 +711,105 @@ describe('writeFilesAtomically', () => {
         expect(fs.readFileSync(path.join(swappingDir, 'B.BIN'), 'utf8')).toBe('fresh-B');
         expect(fs.readdirSync(swappingDir).sort()).toEqual(['A.BIN', 'B.BIN']);
     });
+
+    it('fails closed and preserves .extract.lock and backups when a dead journal has invalid, truncated, or unsafe transaction metadata', () => {
+        const sandbox = createTempSandbox('atomic-write-invalid-journal-');
+        const token = '999999-7-1';
+        const cases: ReadonlyArray<{ label: string; content: string }> = [
+            {
+                label: 'truncated target list without trailing newline',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN"`,
+            },
+            {
+                label: 'phase=swapping missing targets field',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\n`,
+            },
+            {
+                label: 'malformed JSON targets',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=not-json\n`,
+            },
+            {
+                label: 'unknown phase value',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swap\ntargets=[{"name":"A.BIN","existed":true}]\n`,
+            },
+            {
+                label: 'targets without phase',
+                content: `pid=999999\ntoken=${token}\ncreatedAt=2026-01-01T00:00:00.000Z\ntargets=[{"name":"A.BIN","existed":true}]\n`,
+            },
+            {
+                label: 'phase without token',
+                content: `pid=999999\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN","existed":true}]\n`,
+            },
+            {
+                label: 'unsafe traversal token',
+                content: `pid=999999\ntoken=../escape\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=[{"name":"A.BIN","existed":true}]\n`,
+            },
+            {
+                label: 'slash token',
+                content: `pid=999999\ntoken=a/b\ncreatedAt=2026-01-01T00:00:00.000Z\n`,
+            },
+        ];
+
+        for (const [index, testCase] of cases.entries()) {
+            const outDir = sandbox.path(`case-${index}`);
+            fs.mkdirSync(outDir, { recursive: true });
+            const lockPath = path.join(outDir, '.extract.lock');
+            const backupName = `.bak-${token}-0-A.BIN`;
+            fs.writeFileSync(lockPath, testCase.content);
+            fs.writeFileSync(path.join(outDir, backupName), 'orig-A');
+            fs.writeFileSync(path.join(outDir, 'B.BIN'), 'partial-B');
+
+            let thrown: unknown;
+            try {
+                writeFilesAtomically(outDir, { 'C.BIN': toBuf('gen2-C') }, { isProcessAlive: () => false });
+            } catch (error) {
+                thrown = error;
+            }
+            expect(thrown, testCase.label).toBeInstanceOf(Error);
+            expect((thrown as Error).message, testCase.label).toMatch(/malformed lock\/recovery journal/i);
+            expect(fs.readFileSync(lockPath, 'utf8'), testCase.label).toBe(testCase.content);
+            expect(fs.readFileSync(path.join(outDir, backupName), 'utf8'), testCase.label).toBe('orig-A');
+            expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8'), testCase.label).toBe('partial-B');
+            expect(fs.existsSync(path.join(outDir, 'C.BIN')), testCase.label).toBe(false);
+        }
+    });
+
+    it('guides operator to delete only stranded .extract.lock.reclaim and keep .extract.lock intact for recovery', () => {
+        const sandbox = createTempSandbox('atomic-write-reclaim-guidance-');
+        const outDir = sandbox.path('out');
+        fs.mkdirSync(outDir, { recursive: true });
+        const deadToken = '999999-8-1';
+        const lockPath = path.join(outDir, '.extract.lock');
+        const reclaimPath = path.join(outDir, '.extract.lock.reclaim');
+
+        fs.writeFileSync(
+            lockPath,
+            `pid=999999\ntoken=${deadToken}\ncreatedAt=2026-01-01T00:00:00.000Z\nphase=swapping\ntargets=${JSON.stringify(
+                [{ name: 'A.BIN', existed: true }],
+            )}\n`,
+        );
+        fs.writeFileSync(reclaimPath, 'pid=999999\ntoken=reclaim\ncreatedAt=2026-01-01T00:00:00.000Z\n');
+        fs.writeFileSync(path.join(outDir, `.bak-${deadToken}-0-A.BIN`), 'orig-A');
+
+        let thrown: unknown;
+        try {
+            writeFilesAtomically(outDir, { 'B.BIN': toBuf('gen2-B') }, { isProcessAlive: () => false });
+        } catch (error) {
+            thrown = error;
+        }
+
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).message).toMatch(/delete only .*\.extract\.lock\.reclaim/i);
+        expect((thrown as Error).message).toMatch(/keep.* intact|with .*\.extract\.lock intact/i);
+        expect(fs.existsSync(lockPath)).toBe(true);
+        expect(fs.existsSync(reclaimPath)).toBe(true);
+
+        // Following the instruction: remove only `.extract.lock.reclaim` while keeping `.extract.lock` intact.
+        fs.rmSync(reclaimPath, { force: true });
+        writeFilesAtomically(outDir, { 'B.BIN': toBuf('gen2-B') }, { isProcessAlive: () => false });
+
+        expect(fs.readFileSync(path.join(outDir, 'A.BIN'), 'utf8')).toBe('orig-A');
+        expect(fs.readFileSync(path.join(outDir, 'B.BIN'), 'utf8')).toBe('gen2-B');
+        expect(fs.readdirSync(outDir).sort()).toEqual(['A.BIN', 'B.BIN']);
+    });
 });
