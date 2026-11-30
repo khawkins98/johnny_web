@@ -176,7 +176,7 @@ export async function loadBrowserPresentationResources({
     onResetStorageComplete,
     signal,
     mountSession,
-    overlaySignal,
+    overlayLifetime = 'mount',
 }: {
     game: ValidatedBrowserPackage;
     mountTargets: BottleMountTargets;
@@ -186,15 +186,17 @@ export async function loadBrowserPresentationResources({
     onResetStorageComplete?: () => void;
     signal?: AbortSignal;
     mountSession?: MountSession;
-    overlaySignal?: AbortSignal | null;
+    /**
+     * How long data-error overlay listeners (drop-to-import, picker) live:
+     * - `'mount'` (default): torn down when this load's mount session aborts.
+     * - `'host'`: survive this failed load attempt and are removed only when the
+     *   host `signal` aborts or a replacement mount calls `clearActiveDataErrorListeners()`.
+     */
+    overlayLifetime?: 'mount' | 'host';
 }): Promise<LoadedBrowserPresentationResources | null> {
     const ownedSession = mountSession ? null : acquireMountSession(signal);
     const session = mountSession ?? ownedSession!;
-    // Callers owning `mountSession` (`runBrowserPresentation`) pass `signal ?? null` so
-    // an early data-error return keeps drop-to-import listeners alive until the host
-    // aborts or a replacement mount calls `clearActiveDataErrorListeners()`.
-    const dataErrorSignal =
-        overlaySignal !== undefined ? (overlaySignal ?? undefined) : (mountSession?.signal ?? signal);
+    const dataErrorSignal = overlayLifetime === 'host' ? signal : (mountSession?.signal ?? signal);
     const isActive = (): boolean => session.isOwner();
     const reportDataError = ({
         missing,

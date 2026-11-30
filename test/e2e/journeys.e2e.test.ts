@@ -310,8 +310,7 @@ describe('Tier 4 — Real-World Application Journeys', () => {
         })`);
         expect(initial).toEqual({ startVisible: false, fullView: true, saver: true });
 
-        // Wait >= 3100ms for jc-saver-idle
-        await browser.waitMs(3200);
+        // The idle class lands ~3000ms after the last input; waitForFn polls for it.
         await browser.waitForFn("document.body.classList.contains('jc-saver-idle')");
         const idleState = await browser.eval<{
             cursor: string;
@@ -364,7 +363,6 @@ describe('Tier 4 — Real-World Application Journeys', () => {
             serverUrl: server.url,
             targetUrl: `${server.url}/?debug`,
         });
-        await browser.waitForFn("!document.querySelector('#jc-loading')");
         await browser.click('#start-play-btn');
         await browser.waitForSelector('#enhanced-hud');
         await browser.press('Space');

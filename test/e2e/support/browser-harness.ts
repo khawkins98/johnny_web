@@ -30,7 +30,11 @@ export interface SeedSyntheticArchiveOptions {
     readonly targetUrl?: string;
     /** Optional localStorage key/value pairs to seed before navigating to `targetUrl`. */
     readonly localStorage?: Readonly<Record<string, string>>;
-    /** Selector to wait for after navigating to `targetUrl` (defaults to `#start-overlay.visible`). */
+    /**
+     * Selector to wait for after navigating to `targetUrl` (defaults to `#start-overlay.visible`).
+     * The harness then also waits for the `#jc-loading` cover to be removed, unless this is
+     * `null` or the selector itself targets `#jc-loading`.
+     */
     readonly waitForSelector?: string | null;
 }
 
@@ -228,6 +232,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
     '.png': 'image/png',
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
     '.woff': 'font/woff',
     '.woff2': 'font/woff2',
 };
@@ -526,7 +531,14 @@ export const openBrowserSession = async (options: { prefix?: string } = {}): Pro
             }
             await execBrowser(['open', destination]);
             if (opts.waitForSelector !== null) {
-                await waitForSelector(opts.waitForSelector ?? '#start-overlay.visible');
+                const targetSelector = opts.waitForSelector ?? '#start-overlay.visible';
+                await waitForSelector(targetSelector);
+                // The start overlay (or data-error card) can turn visible while the
+                // #jc-loading cover is still fading out on top of it and swallowing
+                // clicks. Wait for the cover to be removed before handing control back.
+                if (!targetSelector.includes('#jc-loading')) {
+                    await waitForFn(`!document.querySelector('#jc-loading')`);
+                }
             }
         },
         close: async () => {

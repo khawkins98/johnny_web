@@ -118,12 +118,14 @@ export function waitForStart({
 
     return new Promise((resolve, reject) => {
         let settled = false;
+        const rejectOnce = (reason: unknown): void => {
+            if (settled) return;
+            settled = true;
+            reject(reason);
+        };
         const rejectIfAborted = (): boolean => {
             if (!signal?.aborted) return false;
-            if (!settled) {
-                settled = true;
-                reject(abortReason(signal));
-            }
+            rejectOnce(abortReason(signal));
             return true;
         };
 
@@ -203,10 +205,7 @@ export function waitForStart({
                 resolve({ audioManager, stopGestureResume });
             } catch (err) {
                 rollbackStart(audioManager, playbackPublished, stopGestureResume);
-                if (!settled) {
-                    settled = true;
-                    reject(err);
-                }
+                rejectOnce(err);
             }
             return;
         }
@@ -220,8 +219,7 @@ export function waitForStart({
         const startReady = onStartReady ?? mountTargets?.onStartReady ?? null;
 
         if (!playBtn && !pictureBtn && !startReady) {
-            settled = true;
-            reject(
+            rejectOnce(
                 new TypeError(
                     'Bottle interactive start requires mountTargets.startPlayButton, mountTargets.startPictureButton, or onStartReady',
                 ),
@@ -237,10 +235,13 @@ export function waitForStart({
         };
         const onAbort = () => {
             abortStartOverlay();
-            if (!settled) {
-                settled = true;
-                reject(abortReason(signal));
-            }
+            rejectOnce(abortReason(signal));
+        };
+        // Tear the title overlay down if the host cancelled while it was being published.
+        const abortOverlayIfCancelled = (): boolean => {
+            if (!rejectIfAborted()) return false;
+            abortStartOverlay();
+            return true;
         };
         signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -249,15 +250,9 @@ export function waitForStart({
             overlay?.classList.add('visible');
             titleOverlayPublished = true;
             notifyOverlay?.('title');
-            if (rejectIfAborted()) {
-                abortStartOverlay();
-                return;
-            }
+            if (abortOverlayIfCancelled()) return;
             settings.refreshLayout?.();
-            if (rejectIfAborted()) {
-                abortStartOverlay();
-                return;
-            }
+            if (abortOverlayIfCancelled()) return;
             help?.classList.remove('visible');
             helpBtn?.setAttribute('aria-expanded', 'false');
 
@@ -292,9 +287,8 @@ export function waitForStart({
                 } catch (err) {
                     rollbackStart(audioManager, playbackPublished);
                     if (!settled) {
-                        settled = true;
                         signal?.removeEventListener('abort', onAbort);
-                        reject(err);
+                        rejectOnce(err);
                     }
                 }
             };
@@ -302,10 +296,7 @@ export function waitForStart({
             pictureBtn?.addEventListener('click', start, { signal: startAbort.signal });
             if (startReady) {
                 startReady(start);
-                if (rejectIfAborted()) {
-                    abortStartOverlay();
-                    return;
-                }
+                if (abortOverlayIfCancelled()) return;
             }
         } catch (err) {
             abortStartOverlay();
@@ -316,10 +307,7 @@ export function waitForStart({
                     browserLogger.warn('[DGDS] Failed to roll back title overlay notification:', rollbackErr);
                 }
             }
-            if (!settled) {
-                settled = true;
-                reject(err);
-            }
+            rejectOnce(err);
             return;
         }
     });

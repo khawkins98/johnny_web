@@ -95,7 +95,6 @@ describe('F3: Synthetic Archive Import, Boot & IDB Persistence', () => {
             const browser = await trackSession('f3-t1-03');
 
             await browser.seedSyntheticArchive(dgds, { serverUrl: server.url });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
             // Reload and confirm warm boot without #data-error
             await browser.open(server.url);
@@ -140,7 +139,6 @@ describe('F3: Synthetic Archive Import, Boot & IDB Persistence', () => {
             const browser = await trackSession('f3-t1-04');
 
             await browser.seedSyntheticArchive(dgds, { serverUrl: server.url });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
             await browser.click('#start-help-btn');
             const helpOpen = await browser.eval<{ visible: boolean; expanded: string | null }>(`({
@@ -348,7 +346,6 @@ describe('F3: Synthetic Archive Import, Boot & IDB Persistence', () => {
                 serverUrl: server.url,
                 waitForSelector: '#data-error.visible',
             });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
             const state = await browser.eval<{ visible: boolean; detail: string }>(`({
                 visible: Boolean(document.querySelector('#data-error.visible')),

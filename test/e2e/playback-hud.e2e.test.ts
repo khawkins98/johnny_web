@@ -31,7 +31,6 @@ const bootToLivePlayback = async (
         targetUrl: options.targetUrl,
         localStorage: options.localStorage,
     });
-    await browser.waitForFn("!document.querySelector('#jc-loading')");
     await browser.click('#start-play-btn');
     await browser.waitForSelector('#enhanced-hud');
     await browser.waitForFn("!document.querySelector('#start-overlay.visible')");
@@ -132,7 +131,6 @@ describe('F4: Playback, Speed, Sound & Story Progression', () => {
                 serverUrl: server.url,
                 targetUrl: `${server.url}/?trace#stage=ACTIVITY.ADS:4&day=1&mode=sequence`,
             });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
 
             // Start playback, capture ACTIVITY.ADS:4, and pause atomically in one eval
             // so multiple CLI round-trips cannot outlast the 9-tick synthetic MIN.TTM.
@@ -334,7 +332,6 @@ describe('F4: Playback, Speed, Sound & Story Progression', () => {
             const dgds = buildSyntheticDgds({ truncateWalkTable: true });
             const browser = await trackSession('f4-t2-03');
             await browser.seedSyntheticArchive(dgds, { serverUrl: server.url });
-            await browser.waitForFn("!document.querySelector('#jc-loading')");
             await browser.click('#start-play-btn');
 
             // Initial Day 1 selection may immediately trigger walk/pose decode (tearing down #enhanced-hud
@@ -363,9 +360,13 @@ describe('F4: Playback, Speed, Sound & Story Progression', () => {
                 dgds,
                 targetUrl: `${server.url}/?faithfulRng=on`,
             });
-            await browser.waitMs(400);
-
-            const logs = await browser.console();
+            // The warning is logged while resources load; poll the console instead of sleeping.
+            let logs = await browser.console();
+            const deadline = Date.now() + 5_000;
+            while (!logs.some((msg) => msg.includes('Faithful RNG unavailable')) && Date.now() < deadline) {
+                await browser.waitMs(100);
+                logs = await browser.console();
+            }
             expect(logs.some((msg) => msg.includes('Faithful RNG unavailable'))).toBe(true);
             expect(await browser.errors()).toEqual([]);
         });

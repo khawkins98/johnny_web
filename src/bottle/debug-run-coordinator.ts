@@ -203,24 +203,12 @@ export const createDebugRunCoordinator = ({
             publishStatus();
         },
         beginAttempt(): DebugRunAttempt {
+            const controller = new AbortController();
+            const attempt: DebugRunAttempt = Object.freeze({ generation, controller, signal: controller.signal });
             if (destroyed) {
-                const controller = new AbortController();
                 controller.abort('destroy');
-                return Object.freeze({
-                    generation,
-                    controller,
-                    get signal() {
-                        return this.controller.signal;
-                    },
-                });
+                return attempt;
             }
-            const attempt: DebugRunAttempt = Object.freeze({
-                generation,
-                controller: new AbortController(),
-                get signal() {
-                    return this.controller.signal;
-                },
-            });
             activeAttempt = attempt;
             return attempt;
         },

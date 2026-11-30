@@ -31,7 +31,6 @@ const bootToLivePlayback = async (
         targetUrl: options.targetUrl,
         localStorage: options.localStorage,
     });
-    await browser.waitForFn("!document.querySelector('#jc-loading')");
     await browser.click('#start-play-btn');
     await browser.waitForSelector('#enhanced-hud');
     await browser.waitForFn("!document.querySelector('#start-overlay.visible')");
