@@ -1,4 +1,4 @@
-/* Shared raster sampling for splash + live controls. Source: objects.png, 2172×724.
+/* Shared raster sampling for splash + live controls. Source: objects.webp, 2172×724.
    Each x/width window stays inside one silhouette; uniform source y=180..530
    preserves the full lower edge. Values below are source pixels × 0.2. */
 .island-object {
@@ -7,7 +7,7 @@
     flex: none;
     pointer-events: none;
     height: 70px;
-    background-image: url('../island-art/objects.png');
+    background-image: url('../island-art/objects.webp');
     background-size: 434.4px 144.8px;
     background-repeat: no-repeat;
     background-position: var(--object-x) -36px;

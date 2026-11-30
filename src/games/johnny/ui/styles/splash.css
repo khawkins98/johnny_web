@@ -61,7 +61,7 @@ body:has(#start-overlay.visible) #start-matte {
     position: absolute;
     z-index: -1;
     inset: -35px -18px -15px;
-    background: url('../island-art/shelf.png') center/100% 100% no-repeat;
+    background: url('../island-art/shelf.webp') center/100% 100% no-repeat;
     pointer-events: none;
 }
 .start-action {

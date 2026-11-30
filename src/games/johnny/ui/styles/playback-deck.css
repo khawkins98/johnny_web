@@ -69,7 +69,7 @@ body.jc-deck-visible #root {
     position: absolute;
     z-index: -1;
     inset: -24px -12px -12px;
-    background: url('../island-art/shelf.png') center/100% 100% no-repeat;
+    background: url('../island-art/shelf.webp') center/100% 100% no-repeat;
     pointer-events: none;
 }
 .jc-deck-brand {
@@ -845,7 +845,7 @@ body:has(#enhanced-hud.is-hidden) #timeline-clock-notice {
     position: absolute;
     pointer-events: none;
     border-radius: 50%;
-    background-image: url('../island-art/cabinet.png');
+    background-image: url('../island-art/cabinet.webp');
     background-repeat: no-repeat;
     transform: translate(-50%, -50%) rotate(var(--dial-angle, 0deg));
     transform-origin: center;

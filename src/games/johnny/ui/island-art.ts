@@ -1,5 +1,5 @@
-import labels from './island-art/labels.png';
-export { default as islandTitle } from './island-art/title.png';
+import labels from './island-art/labels.webp';
+export { default as islandTitle } from './island-art/title.webp';
 
 export type PaintedControlName = 'sound' | 'speed' | 'picture' | 'options' | 'full' | 'rail' | 'book';
 
