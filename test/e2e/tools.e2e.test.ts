@@ -246,13 +246,13 @@ describe('F10: Tools & Oracle contract integration', () => {
             const emptyDataDir = sandbox.path('empty-data');
             fs.mkdirSync(emptyDataDir, { recursive: true });
 
-            const res = await runPnpm(['exec', 'vitest', 'run', 'test/faithfulness-diff.ts', '--reporter=json'], {
-                env: { JOHNNY_DATA_DIR: emptyDataDir },
-            });
+            const reportPath = sandbox.path('faithful-report.json');
+            const res = await runPnpm(
+                ['exec', 'vitest', 'run', 'test/faithfulness-diff.ts', '--reporter=json', `--outputFile=${reportPath}`],
+                { env: { JOHNNY_DATA_DIR: emptyDataDir } },
+            );
             expect(res.exitCode).toBe(0);
-            const jsonStart = res.stdout.indexOf('{');
-            expect(jsonStart).toBeGreaterThanOrEqual(0);
-            const report = JSON.parse(res.stdout.slice(jsonStart)) as {
+            const report = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as {
                 numFailedTests: number;
                 numPassedTests: number;
                 numPendingTests: number;

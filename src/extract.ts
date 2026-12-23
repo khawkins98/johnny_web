@@ -38,7 +38,7 @@ function printUsage(exitCode: number): never {
 }
 
 const rawArgs = process.argv.slice(2);
-// pnpm 10 forwards a single leading '--' when invoked as `pnpm run extract -- ...`.
+// pnpm forwards a single leading '--' when invoked as `pnpm run extract -- ...`.
 const args = rawArgs[0] === '--' && process.env.npm_lifecycle_event === 'extract' ? rawArgs.slice(1) : rawArgs;
 let allowUnverified = false;
 let endOfOptions = false;

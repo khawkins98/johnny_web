@@ -8,7 +8,7 @@ Research for [Johnny Castaway issue 81](https://github.com/khawkins98/johnny_web
 
 ## Run the lab
 
-Use Node 24+, pnpm 10, then:
+Use Node 24.15+ or 26+, pnpm 12, then:
 
 ```sh
 pnpm install
