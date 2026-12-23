@@ -315,6 +315,8 @@ export default defineConfig(({ command, isPreview }) => ({
     },
     test: {
         environment: 'node',
+        // Archive and lint-rule tests take several seconds under coverage or on a busy machine.
+        testTimeout: 20_000,
         setupFiles: ['test/vitest-jsdom-setup.ts'],
         include: ['src/**/*.test.{mjs,ts}', 'test/faithfulness-diff.{mjs,ts}'],
         coverage: {
