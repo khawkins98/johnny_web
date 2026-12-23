@@ -10,7 +10,7 @@ For the story behind the project and its reconstruction, read [Rehabilitating Jo
 
 ## Run locally
 
-You need **Node.js 24+** and **pnpm 10**.
+You need **Node.js 24.15+ or 26+** and **pnpm 12**.
 
 ```bash
 pnpm install

@@ -284,7 +284,7 @@ it('fits the live picture into the cabinet and keeps its rectangle stable when L
         const settings = setupTestSettingsUI();
         const root = document.getElementById('root')!;
         const rectStyles = [root.style.left, root.style.top, root.style.width, root.style.height];
-        expect(parseFloat(root.style.width) / parseFloat(root.style.height)).toBeCloseTo(4 / 3, 8);
+        expect(parseFloat(root.style.width) / parseFloat(root.style.height)).toBeCloseTo(4 / 3, 5);
         document.getElementById('jc-log')!.hidden = false;
         settings.refreshLayout();
         expect([root.style.left, root.style.top, root.style.width, root.style.height]).toEqual(rectStyles);
@@ -435,22 +435,31 @@ describe('device-pixel-aware picture sizing', () => {
         vi.stubGlobal('devicePixelRatio', dpr);
         setupTestSettingsUI();
         const root = document.getElementById('root')!;
-        return { transform: root.style.transform, filter: root.querySelector('canvas')!.style.imageRendering, root };
+        // CSS serialization may round the number, so compare the scale numerically.
+        const scale = Number(/^scale\((.+)\)$/.exec(root.style.transform)?.[1]);
+        return {
+            transform: root.style.transform,
+            scale,
+            filter: root.querySelector('canvas')!.style.imageRendering,
+            root,
+        };
     };
     afterEach(() => vi.unstubAllGlobals());
 
     it.each([
-        [1, 'scale(1)'], // 1 device pixel per source pixel
-        [2, 'scale(1.5)'], // 3 device pixels: a clean stop CSS-pixel stepping skipped
-        [1.25, 'scale(0.8)'], // 1 device pixel, rather than an uneven 1.25
-        [1.5, 'scale(' + 2 / 1.5 + ')'],
-    ])('steps Whole-pixel sizing in device pixels at DPR %s', (dpr, transform) => {
-        expect(scaled('integer', { dpr })).toMatchObject({ transform, filter: 'pixelated' });
+        [1, 1], // 1 device pixel per source pixel
+        [2, 1.5], // 3 device pixels: a clean stop CSS-pixel stepping skipped
+        [1.25, 0.8], // 1 device pixel, rather than an uneven 1.25
+        [1.5, 2 / 1.5],
+    ])('steps Whole-pixel sizing in device pixels at DPR %s', (dpr, expected) => {
+        const { scale, filter } = scaled('integer', { dpr });
+        expect(scale).toBeCloseTo(expected, 5);
+        expect(filter).toBe('pixelated');
     });
 
     it('fits smoothly, without cropping, below one device pixel per source pixel', () => {
-        const { transform, filter } = scaled('integer', { width: 375, height: 667 });
-        expect(transform).toBe(`scale(${375 / 640})`);
+        const { scale, filter } = scaled('integer', { width: 375, height: 667 });
+        expect(scale).toBeCloseTo(375 / 640, 5);
         expect(filter).toBe('auto');
     });
 
@@ -537,7 +546,7 @@ it('sizes the cabinet from the receded mode, not from where a sliding or peeking
         settings.refreshLayout();
         const receded = frame();
         expect(parseFloat(root.style.width)).toBeGreaterThan(parseFloat(normal[2]!) * 1.1);
-        expect(parseFloat(root.style.width) / parseFloat(root.style.height)).toBeCloseTo(4 / 3, 8);
+        expect(parseFloat(root.style.width) / parseFloat(root.style.height)).toBeCloseTo(4 / 3, 5);
         expect(document.body.style.getPropertyValue('--jc-deck-top')).toBe('952px');
 
         rect.mockReturnValue({ top: 807 } as DOMRect); // Peeking over the page.

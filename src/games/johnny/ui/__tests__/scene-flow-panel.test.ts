@@ -888,6 +888,7 @@ describe('scene-flow panel', () => {
             expect([about.open, hidden()]).toEqual([false, 'false']);
             window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
             expect(hidden()).toBe('true');
+            panel.open(); // A closed panel is not displayed, so it cannot take focus.
             shiftClick(document.querySelector('[data-place="sandcastle"]')!);
             (document.querySelector('.story-steps-backrow button') as HTMLElement).click();
             expect((document.activeElement as HTMLElement).dataset.focus).toBe('place:sandcastle');
