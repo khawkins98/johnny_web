@@ -157,7 +157,10 @@ const spawnViteServer = async (
     const port = await findFreePort();
     const url = `http://127.0.0.1:${port}`;
     const viteBin = path.join(repoRoot, 'node_modules', '.bin', 'vite');
-    const child = spawn(viteBin, [...args, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+    // Each server has its own port, so skip Vite's one-server-per-project lock: a developer's
+    // own `pnpm run dev` or `preview` must not make the tests fail.
+    const serverArgs = [...args, '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'];
+    const child = spawn(viteBin, serverArgs, {
         cwd: repoRoot,
         env: options.env ? { ...process.env, ...options.env } : process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
