@@ -213,6 +213,11 @@ export function setupEnhancedUI({
             shelf.setFullView(false);
             return;
         }
+        if (event.key === 'Escape' && !shelf.isHudVisible()) {
+            event.preventDefault();
+            shelf.setHudVisible(true);
+            return;
+        }
         if (event.key === 'Escape' && shelf.isShelfPeeking() && (shelf.isPeekPinned() || shelf.isFocusOnShelf())) {
             event.preventDefault();
             shelf.setShelfPeek(false, { moveFocus: false });

@@ -154,15 +154,18 @@ export function setupCrtSettings(
             ...prefs.get('jc-crt-presets-v1').map((p, i) => ({ id: `saved-${i}`, name: p.name, settings: p.settings })),
         ];
     }
+    let pickedId = '';
     function currentChoice(options: readonly PictureChoice[]): PictureChoice | undefined {
         if (!enabled.checked) return options[0];
         if (model.value !== 'creative') return options.find((p) => p.model === model.value);
         const current = creative.getSettings();
-        return options.find((p) => {
+        const matching = options.filter((p) => {
             if (!p.settings) return false;
             const normalized = sanitizeSettings(p.settings);
             return (Object.keys(normalized) as Array<keyof CrtSettings>).every((k) => current[k] === normalized[k]);
         });
+        // Two choices can hold the same settings; stay on the one that was picked.
+        return matching.find((p) => p.id === pickedId) ?? matching[0];
     }
     const presetListeners = new Set<(name: string) => void>();
     let lastPresetName = '';
@@ -181,6 +184,7 @@ export function setupCrtSettings(
         }
     }
     function applyChoice(next: PictureChoice): string {
+        pickedId = next.id;
         enabled.checked = !next.off;
         if (!next.off) {
             model.value = next.model || 'creative';

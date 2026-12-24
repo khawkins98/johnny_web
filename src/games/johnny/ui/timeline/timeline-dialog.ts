@@ -364,8 +364,10 @@ export function createTimelineDialog({
                     if (!win.matchMedia?.('(min-width: 1180px)')?.matches) {
                         modal.querySelector('.island-map-panel')?.scrollIntoView?.({ block: 'nearest' });
                     }
-                } else if ('mapDay' in patch) focusKey(`day:${lastDay ?? ''}`);
-                else if ('place' in patch) focusKey(`place:${lastPlace ?? ''}`);
+                } else if ('mapDay' in patch || 'place' in patch) {
+                    // "Today's page" clears both: go back to whichever one was open.
+                    focusKey('mapDay' in patch && lastDay ? `day:${lastDay}` : `place:${lastPlace ?? ''}`);
+                }
                 if (step.level !== before) {
                     // A new screen: the scene starts at its top; the map returns to where it was,
                     // with focus on the card that was open.

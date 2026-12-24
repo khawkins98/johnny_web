@@ -895,6 +895,19 @@ describe('scene-flow panel', () => {
             panel.destroy();
         });
 
+        it("returns focus to the open place or day when going back to today's page", () => {
+            const { panel } = start();
+            const focusable = (key: string) => document.querySelector<HTMLElement>(`[data-focus="${key}"]`)!;
+            // Pressable places hold several gags, so they open a list instead of playing one.
+            const place = document.querySelector<HTMLElement>('[data-focus^="place:"][aria-pressed]')!.dataset.focus!;
+            for (const key of [place, 'day:5']) {
+                focusable(key).click();
+                focusable('diary-today').click();
+                expect((document.activeElement as HTMLElement).dataset.focus).toBe(key);
+            }
+            panel.destroy();
+        });
+
         it('picks a day from its flag: the map shows that day, asks to start it, and plays picks as that day', () => {
             const { panel, sequenceTools } = start();
             expect(document.querySelector('.island-map-story')).toBeNull();

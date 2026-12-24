@@ -532,6 +532,18 @@ describe('receding shelf', () => {
         expect(state()).toEqual(before);
     });
 
+    it('Escape brings back a hidden TV with its Log still open', () => {
+        start();
+        el('jc-deck-log').click();
+        key('h');
+        expect(ui!.hud.inert).toBe(true);
+        key('Escape');
+        expect(ui!.hud.inert).toBe(false);
+        expect(el('jc-log').hidden).toBe(false);
+        key('Escape');
+        expect(el('jc-log').hidden).toBe(true);
+    });
+
     it('keeps the Log state and reachability across receding', () => {
         start();
         el('jc-deck-log').click();
