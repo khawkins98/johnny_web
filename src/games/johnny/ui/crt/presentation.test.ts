@@ -82,6 +82,19 @@ it('draws again after the normal picture was shown in between', () => {
     expect(document.getElementById('root')?.classList.contains('jc-crt-active')).toBe(true);
 });
 
+it('comes back after the GPU context is lost and restored while bypassed', () => {
+    const active = () => document.getElementById('root')?.classList.contains('jc-crt-active');
+    controller.update(true, settings);
+    frames();
+    controller.update(true, { ...settings, bypass: true });
+    lostCallbacks.at(-1)!('Graphics context lost');
+    document.getElementById('johnny-crt-output')!.dispatchEvent(new Event('webglcontextrestored'));
+    expect(active()).toBe(false);
+    controller.update(true, settings);
+    frames();
+    expect(active()).toBe(true);
+});
+
 it('reports whether a CRT look is wanted and usable', () => {
     const active = vi.fn();
     const other = createCrtPresentation({ root: document.getElementById('root'), onActiveChange: active });

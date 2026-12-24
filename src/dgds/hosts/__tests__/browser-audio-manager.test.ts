@@ -12,6 +12,23 @@ const buildTwoSampleArchive = (): ArrayBuffer => {
 };
 
 describe('createAudioManager concurrent load safety', () => {
+    it('sets the effects volume at once rather than a second into playback', () => {
+        const setValueAtTime = vi.fn();
+        const context = {
+            currentTime: 10,
+            state: 'running',
+            destination: {},
+            createGain: () => ({ gain: { setValueAtTime }, connect: vi.fn() }),
+            createBiquadFilter: () => ({ type: 'allpass', connect: vi.fn() }),
+        } as unknown as AudioContextLike;
+        const sfx = createAudioManager({
+            sampleCatalog: { archive: 'SCRANTIC.SCR', sampleOffsets: [] },
+            context,
+        }).getSoundFxSource();
+        sfx.connect(null);
+        expect(setValueAtTime).toHaveBeenLastCalledWith(sfx.volume, 10);
+    });
+
     it('ignores stale async decodeAudioData completion when a newer load() replaced source.bufferSource', () => {
         type MockedSource = AudioBufferSourceLike & {
             connect: ReturnType<typeof vi.fn<(destination: unknown) => void>>;

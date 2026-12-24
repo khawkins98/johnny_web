@@ -207,7 +207,7 @@ const getSoundFxSource = (
         },
         connect: (targetBufferSource: AudioBufferSourceLike | null = source.bufferSource) => {
             targetBufferSource?.connect(source.gainNode);
-            source.gainNode.gain.setValueAtTime(source.volume, context.currentTime + 1);
+            source.gainNode.gain.setValueAtTime(source.volume, context.currentTime);
             source.gainNode.connect(source.lowPassFilter);
             source.lowPassFilter.connect(output);
         },

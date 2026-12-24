@@ -42,6 +42,15 @@ describe('canvas-graphics', () => {
         expect(createSpy).toHaveBeenCalledTimes(1);
     });
 
+    it('repaints a cached sprite after the browser restores its lost canvas', () => {
+        const mockCtx = makeMock2dContext({ width: 0, height: 0 });
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx as never);
+        const canvas = buildSpriteCanvas({ width: 1, height: 1, pixels: [makePaletteColor(10, 20, 30)] })!;
+        expect(mockCtx.putImageData).toHaveBeenCalledTimes(1);
+        canvas.dispatchEvent(new Event('contextrestored'));
+        expect(mockCtx.putImageData).toHaveBeenCalledTimes(2);
+    });
+
     it('builds RGBA pixels (skipping sparse entries) and caches the resulting canvas', () => {
         const mockCtx = makeMock2dContext({ width: 0, height: 0 });
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx as never);
