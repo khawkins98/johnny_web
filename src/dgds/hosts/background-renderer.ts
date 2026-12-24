@@ -139,7 +139,8 @@ export const drawBackground = (
             if (now > animation.cloudElapsed) {
                 animation.cloudElapsed = 0;
                 animation.cloudX--;
-                if (animation.cloudX < -200) {
+                // A laid-out sky wraps each cloud on its own below; only a lone cloud wraps here.
+                if (!view.driftingSprites && animation.cloudX < -200) {
                     animation.cloudX = 640;
                 }
             }
@@ -164,13 +165,19 @@ export const drawBackground = (
 
         const driftingSprite = profile?.driftingSprite;
         if (view.driftingSprites && driftingSprite) {
-            const drift = cloudsOn ? animation.cloudX - animation.cloudOriginX : 0;
+            // Mirrored clouds have the wind blowing right (see the game's cloud layout).
+            const leftward = cloudsOn ? animation.cloudX - animation.cloudOriginX : 0;
+            const drift = view.driftingSprites[0]?.flipX ? 0 - leftward : leftward;
             presentation.cloudCount = view.driftingSprites.length;
             presentation.cloudDrift = drift;
             presentation.cloudX = animation.cloudX;
             for (const cloud of view.driftingSprites) {
                 const mirrorShift = cloud.flipX ? 1 : 0;
-                blit(driftingSprite.source, cloud.frame, cloud.x + mirrorShift + drift, cloud.y, cloud.flipX);
+                const width = stateRecord[driftingSprite.source]?.images?.[cloud.frame]?.width ?? 0;
+                // Leave by one edge of the screen, come back in from the other.
+                const span = 640 + width;
+                const x = ((((cloud.x + drift + width) % span) + span) % span) - width;
+                blit(driftingSprite.source, cloud.frame, x + mirrorShift, cloud.y, cloud.flipX);
             }
         } else if (driftingSprite) {
             presentation.cloudCount = state.cloudIdx == null ? 0 : 1;

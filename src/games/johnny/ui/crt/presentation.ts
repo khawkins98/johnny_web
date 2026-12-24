@@ -121,7 +121,12 @@ export function createCrtPresentation({
         resolvedDoc.body?.append(output);
         const canvas = output;
         output.addEventListener('webglcontextrestored', () => {
-            if (disposed || !running() || output !== canvas || !output) return;
+            if (disposed || output !== canvas || !output) return;
+            if (!running()) {
+                // Bypassed meanwhile: start clean, so the next update builds a new renderer.
+                release();
+                return;
+            }
             try {
                 renderer?.dispose(false);
                 renderer = factory()(output, contextLost);

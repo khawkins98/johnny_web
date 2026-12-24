@@ -225,6 +225,63 @@ describe('deterministic background compatibility', () => {
         expect(policy.backgroundState(presentationKey)).toMatchObject({ cloudOriginX: 0, cloudX: -1 });
     });
 
+    it.each([false, true])('drifts clouds with the wind and wraps each one alone (blowing right: %s)', (flipX) => {
+        let now = 1000;
+        const policy = createBrowserPresentationPolicy({
+            storage: { getItem: (key) => (key === 'jc-clouds' ? 'on' : null) },
+            now: () => now,
+            random: () => 0,
+        });
+        const width = 128;
+        const image = { width, height: 36, pixels: [] };
+        cacheSpriteCanvas(image, {} as HTMLCanvasElement);
+        const images: unknown[] = [];
+        images[15] = image;
+        const starts = [0, 200, 500];
+        const state = {
+            game: johnnyCastaway,
+            backgroundId: 1,
+            bkgScreen: null,
+            bkgOcean: [],
+            bkgRes: { images },
+            titleState: {
+                presentationKey: {},
+                island: true,
+                islandLayoutId: 1,
+                clouds: starts.map((x) => ({ frame: 15, x, y: 5, flipX })),
+            },
+        } as unknown as DgdsRuntimeState;
+        let xs: number[] = [];
+        // Mirrored sprites are placed by translate(), plain ones by drawImage(); clouds are drawn first.
+        const context = {
+            save() {},
+            restore() {},
+            scale() {},
+            translate: (x: number) => xs.push(x - width - 1),
+            drawImage: (_canvas: unknown, ...args: number[]) => {
+                if (args.length === 8) xs.push(args[4]!);
+            },
+        } as unknown as CanvasRenderingContext2D;
+        let previous: number[] | null = null;
+        let everEmpty = false;
+        for (let step = 0; step < 4000; step++) {
+            xs = [];
+            drawBackground(state, context, policy);
+            const clouds = xs.slice(0, starts.length);
+            clouds.forEach((x, i) => {
+                const moved = previous ? x - previous[i]! : 0;
+                // One pixel with the wind, or a hop between the two off-screen edges.
+                if (Math.abs(moved) > 1)
+                    expect([previous![i]!, x].map((v) => v <= 1 - width || v >= 639)).toEqual([true, true]);
+                else expect(moved * (flipX ? 1 : -1)).toBeGreaterThanOrEqual(0);
+            });
+            if (clouds.every((x) => x <= -width || x >= 640)) everEmpty = true;
+            previous = clouds;
+            now += 1;
+        }
+        expect(everEmpty).toBe(false);
+    });
+
     it('draws static clouds, a mirrored one a pixel right of its slot x', () => {
         const policy = createBrowserPresentationPolicy({
             storage: { getItem: () => null },

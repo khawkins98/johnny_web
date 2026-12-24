@@ -40,6 +40,8 @@ export const buildSpriteCanvas = (image: SpriteImageLike): HTMLCanvasElement | n
         return null;
     }
     putImagePixels(image, ctx);
+    // A GPU reset clears canvases; this one is painted only once, so paint it again.
+    c.addEventListener?.('contextrestored', () => putImagePixels(image, ctx));
     spriteCanvasCache.set(image, c);
     return c;
 };
