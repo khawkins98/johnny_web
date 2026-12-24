@@ -1451,4 +1451,28 @@ describe('runBrowserPresentation lifecycle cleanup', () => {
         expect(owner1).toBeDefined();
         expect(mocks.stopProcess).toHaveBeenCalledWith('error', owner1);
     });
+
+    it('refetches the whole set when the saved game data is incomplete', async () => {
+        vi.mocked(loadFiles).mockResolvedValueOnce([new ArrayBuffer(16), undefined, new ArrayBuffer(16)]);
+        const fetchMock = vi.fn(async (_url: string) => new Response(new ArrayBuffer(16)));
+        vi.stubGlobal('fetch', fetchMock);
+        try {
+            await loadBrowserPresentationResources({
+                game: testGame as never,
+                mountTargets: {
+                    mainCanvas: document.getElementById('bg') as HTMLCanvasElement,
+                    canvas: document.getElementById('fg') as HTMLCanvasElement,
+                },
+                resetStorage: false,
+                baseUrl: '/',
+            });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+            '/data/AUDIO.SND',
+            '/data/GAME.PAK',
+            '/data/WORLD.MAP',
+        ]);
+    });
 });
