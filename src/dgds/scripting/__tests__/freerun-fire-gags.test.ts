@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { dataDir } from './support/data-dir.ts';
 import { hasData } from './support/drive-gag.ts';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
 import { loadResources } from '../../resource.ts';
@@ -39,7 +39,6 @@ const seededRandom = (seed: number) => {
     return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0), s / 0x100000000);
 };
 
-const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../public/data');
 const asArrayBuffer = (b: Buffer): ArrayBuffer =>
     b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { johnnyCastaway } from '../../../games/johnny/manifest.ts';
+import { dataDir } from './support/data-dir.ts';
 import { driveGag, hasData, loadAds } from './support/drive-gag.ts';
 import { faithfulRandomFromArchive } from '../faithful-rng.ts';
 
@@ -19,7 +19,6 @@ import { faithfulRandomFromArchive } from '../faithful-rng.ts';
 // guard checks the invariants hold from MANY stream offsets, not just position 0.
 //
 // SCRANTIC.SCR is proprietary + gitignored (absent in CI), so this skips in CI.
-const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../public/data');
 const scrPath = path.join(dataDir, johnnyCastaway.audio.archive);
 const hasScrantic = hasData && existsSync(scrPath);
 const scrBytes = hasScrantic ? new Uint8Array(readFileSync(scrPath)) : null;

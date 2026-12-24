@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { JOHNNY_SCENES, SceneFlags, type JohnnySceneRecord } from '../story-controller.ts';
+import { dataDir } from '../../../dgds/scripting/__tests__/support/data-dir.ts';
 import { decodeJohnnyCatalogue, type DecodedJohnnyRecord } from './catalogue-decoder.ts';
 
 // The shipped catalogue is a hand-maintained port of the binary's 79-record scene
@@ -15,11 +15,7 @@ import { decodeJohnnyCatalogue, type DecodedJohnnyRecord } from './catalogue-dec
 // in CI. This oracle therefore validates during local development and SKIPS in CI,
 // exactly like the golden render harness. Keep JOHNNY_SCENES correct by running the
 // full suite locally (with the data extracted) before pushing catalogue changes.
-const archivePath = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../public/data',
-    'SCRANTIC.SCR',
-);
+const archivePath = path.join(dataDir, 'SCRANTIC.SCR');
 const hasData = existsSync(archivePath);
 const decoded: DecodedJohnnyRecord[] = hasData
     ? decodeJohnnyCatalogue(

@@ -24,6 +24,8 @@ interface GameArchiveCompressedEntry {
 
 interface GameArchiveInstallSpec {
     readonly expectedZipSha256?: string;
+    /** Other known-good packagings of the same floppy image, accepted like `expectedZipSha256`. */
+    readonly alternateZipSha256?: readonly string[];
     readonly expectedOutputSha256?: Readonly<Record<string, string>>;
     readonly rawEntries?: readonly string[];
     readonly compressedEntries?: readonly GameArchiveCompressedEntry[];

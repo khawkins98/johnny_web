@@ -18,6 +18,7 @@ export const buildArchiveSpec = (game: GamePackageDefinition): TscompArchiveSpec
     if (install) {
         return {
             ...(install.expectedZipSha256 ? { expectedZipSha256: install.expectedZipSha256 } : {}),
+            ...(install.alternateZipSha256 ? { alternateZipSha256: [...install.alternateZipSha256] } : {}),
             ...(install.expectedOutputSha256 ? { expectedOutputSha256: install.expectedOutputSha256 } : {}),
             strictHash: false,
             rawEntries: install.rawEntries ? [...install.rawEntries] : [],

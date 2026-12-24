@@ -24,7 +24,7 @@ import { createJohnnyStoryController } from '../../../src/games/johnny/story-con
 import { batchesFromHost, parseHostLog } from './normal-play.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SCR = path.resolve(here, '../../../public/data/SCRANTIC.SCR');
+const SCR = path.resolve(process.env.JOHNNY_DATA_DIR || path.join(here, '../../../public/data'), 'SCRANTIC.SCR');
 
 /** Draw counts around the first planner call, from the RNG trace. */
 export const firstPlannerDraws = (traceText) => {
