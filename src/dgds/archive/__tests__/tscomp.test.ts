@@ -230,6 +230,28 @@ describe('tscomp archive unpacker', () => {
             strictHash: true,
         });
         expect(new Uint8Array(strictOut['RESOURCE.001']!)).toEqual(resPlain);
+
+        // A listed alternate hash is accepted under both policies, without a warning
+        for (const strictHash of [true, false]) {
+            const alternateWarnings: string[] = [];
+            const alternateOut = await extractTscompArchive(
+                zipBytes,
+                'floppy.zip',
+                { ...baseSpec, alternateZipSha256: ['1'.repeat(64), actualSha], strictHash },
+                { onHashWarning: (_expected, actual) => alternateWarnings.push(actual) },
+            );
+            expect(alternateWarnings).toEqual([]);
+            expect(new Uint8Array(alternateOut['RESOURCE.001']!)).toEqual(resPlain);
+        }
+
+        // An unlisted repack is still rejected when alternates exist
+        await expect(
+            extractTscompArchive(zipBytes, 'floppy.zip', {
+                ...baseSpec,
+                alternateZipSha256: ['1'.repeat(64)],
+                strictHash: true,
+            }),
+        ).rejects.toBeInstanceOf(ZipHashMismatchError);
     });
 
     it('rejects oversized FAT12 fileSize before allocating, trims NUL-padded 8.3 names, skips ZIP metadata, and rejects malformed TSComp trailers', async () => {

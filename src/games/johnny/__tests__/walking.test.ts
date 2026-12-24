@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
 import {
     decodeJohnnyWalkData,
     johnnyPoseFrame,
@@ -15,16 +14,13 @@ import {
     type JohnnyWalkFrame,
 } from '../walking.ts';
 import { cacheSpriteCanvas } from '../../../dgds/hosts/canvas-graphics.ts';
+import { dataDir } from '../../../dgds/scripting/__tests__/support/data-dir.ts';
 
 // The real walk-frame table lives in the proprietary, gitignored SCRANTIC.SCR
 // (absent in CI). Tests that need it are guarded and skip when it is unavailable,
 // like the golden harness; the walk ROUTE/SEGMENT tables are hardcoded so most
 // tests use synthetic frame data and need no archive.
-const archivePath = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../public/data',
-    'SCRANTIC.SCR',
-);
+const archivePath = path.join(dataDir, 'SCRANTIC.SCR');
 const hasArchive = existsSync(archivePath);
 // jsdom provides its own ArrayBuffer realm, so copy the file bytes into a test-realm
 // ArrayBuffer (decodeJohnnyWalkData guards on `instanceof ArrayBuffer`, which fails

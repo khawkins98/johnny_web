@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { johnnyCastaway } from '../../../../games/johnny/manifest.ts';
 import { loadResources } from '../../../resource.ts';
 import type { LoadedAdsResource, LoadedResource, ResourceArchive } from '../../../resource.ts';
@@ -11,10 +10,7 @@ import type { DgdsTickResult, DgdsTitleState } from '../../runtime.ts';
 import { DGDS_TICK_MS } from '../../timing.ts';
 import { createSoftwareSurface } from '../../surface.ts';
 import { createTimingCompatibility } from '../../timing-compatibility.ts';
-
-const dataDir = process.env.JOHNNY_DATA_DIR
-    ? path.resolve(process.env.JOHNNY_DATA_DIR)
-    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../../public/data');
+import { dataDir } from './data-dir.ts';
 
 export const hasData =
     existsSync(path.join(dataDir, johnnyCastaway.resources.map)) &&

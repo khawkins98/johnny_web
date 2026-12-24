@@ -222,7 +222,8 @@ describe.skipIf(!hasData)('faithfulness oracle: our engine vs. original-binary r
                 `${ref.name}:${ref.tag} maxConc regressed: ours=${ours.maxConc} vs ref=${ref.maxConc} ` +
                     `(threshold ref+2=${ref.maxConc + 2})`,
             ).toBeLessThan(ref.maxConc + 2);
-        }, 30000);
+            // The longest gags (BUILDING:2) take over 40 s on slower machines.
+        }, 120_000);
     }
 
     it('prints the per-gag triage summary', () => {

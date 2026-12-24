@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { loadResources } from '../../resource.ts';
 import { DgdsRuntime } from '../runtime.ts';
 import { addSceneNode } from '../ads-scene-changes.ts';
 import { createRecordingSurface } from '../surface.ts';
 import { createTimingCompatibility } from '../timing-compatibility.ts';
+import { dataDir } from './support/data-dir.ts';
 import { hasData } from './support/drive-gag.ts';
 
 import type { LoadedTtmResource } from '../../resources/ttm.ts';
@@ -43,7 +43,6 @@ const runtimeWith = (ttm: unknown, resolveResource: (name: string) => unknown) =
 
 describe('TTM frame-zero prologue edge cases', () => {
     it.skipIf(!hasData)('the shipped archive has one frame-zero SET_SCENE and 40 separate prologues', () => {
-        const dataDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../public/data');
         const bytes = (name: string) => {
             const buffer = readFileSync(path.join(dataDir, name));
             return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);

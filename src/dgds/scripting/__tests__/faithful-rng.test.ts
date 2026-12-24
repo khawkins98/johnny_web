@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
     createFaithfulRng,
@@ -12,6 +11,7 @@ import {
 import type { FaithfulRngDraw } from '../faithful-rng.ts';
 import { TTMDispatch } from '../script-dispatch.ts';
 import type { TtmOpcodeState } from '../ttm-opcodes.ts';
+import { dataDir } from './support/data-dir.ts';
 import { hasData } from './support/drive-gag.ts';
 
 const BINARY_FIRST_64 = [
@@ -22,8 +22,7 @@ const BINARY_FIRST_64 = [
     0x07de, 0x6abd, 0x509d, 0x33c6, 0x2cdd, 0x2212, 0xe12e, 0x336d,
 ];
 
-const here = dirname(fileURLToPath(import.meta.url));
-const scrPath = resolve(here, '../../../../public/data/SCRANTIC.SCR');
+const scrPath = path.join(dataDir, 'SCRANTIC.SCR');
 const scr = hasData ? readFileSync(scrPath) : null;
 
 it('maps the traced BUILDING:8 draw 0xCF7C to bucket 2 (boot)', () => {

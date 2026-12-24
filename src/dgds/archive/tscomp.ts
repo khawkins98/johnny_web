@@ -9,6 +9,8 @@ interface TscompCompressedEntry {
 
 export interface TscompArchiveSpec {
     readonly expectedZipSha256?: string;
+    /** Other known-good packagings of the same floppy image, accepted like `expectedZipSha256`. */
+    readonly alternateZipSha256?: readonly string[];
     readonly expectedOutputSha256?: Readonly<Record<string, string>>;
     readonly strictHash: boolean;
     readonly rawEntries: readonly string[];
@@ -497,7 +499,7 @@ export const extractTscompArchive = async (
         if (spec.expectedZipSha256) {
             onProgress?.('Verifying ZIP hash...');
             const actualHash = await sha256Hex(inputBuffer);
-            if (actualHash !== spec.expectedZipSha256) {
+            if (actualHash !== spec.expectedZipSha256 && !spec.alternateZipSha256?.includes(actualHash)) {
                 if (spec.strictHash) {
                     throw new ZipHashMismatchError(spec.expectedZipSha256, actualHash);
                 }
