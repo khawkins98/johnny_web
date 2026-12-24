@@ -14,12 +14,16 @@ function makeContext(
     const addSceneNode = overrides.addSceneNode ?? vi.fn(() => true);
     const runTtmController = overrides.runTtmController ?? vi.fn();
     const isSceneFinished = overrides.isSceneFinished ?? vi.fn(() => false);
+    const hasSceneLooped = overrides.hasSceneLooped ?? vi.fn(() => false);
+    const stopScene = overrides.stopScene ?? vi.fn();
     const clearStepper = overrides.clearStepper ?? vi.fn();
     return {
         state,
         addSceneNode,
         runTtmController,
         isSceneFinished,
+        hasSceneLooped,
+        stopScene,
         clearStepper,
     };
 }
@@ -136,6 +140,33 @@ describe('createPreviewRouteStepper', () => {
         expect(stepper.step(ctx)).toBe(false);
         expect(ctx.addSceneNode).toHaveBeenNthCalledWith(2, 3, 40, 2, 5);
         expect(ctx.clearStepper).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops an earlier child that only loops, and moves on', () => {
+        const stepper = createPreviewRouteStepper({
+            slot: 1,
+            tag: 20,
+            route: [
+                { slot: 1, tag: 10 },
+                { slot: 1, tag: 20 },
+            ],
+        });
+        const ctx = makeContext({ hasSceneLooped: vi.fn().mockReturnValueOnce(false).mockReturnValue(true) });
+        expect(stepper.step(ctx)).toBe(false);
+        expect(stepper.index()).toBe(0);
+        expect(stepper.step(ctx)).toBe(false);
+        expect(ctx.stopScene).toHaveBeenCalledExactlyOnceWith(1, 10);
+        expect(stepper.index()).toBe(1);
+        // The silent preview shows the chosen child for as long as it is open, looping or not.
+        for (let tick = 0; tick < 1000; tick++) expect(stepper.step(ctx)).toBe(false);
+    });
+
+    it('ends a chosen child that only loops after a while, so the visit can carry on', () => {
+        const stepper = createPreviewRouteStepper({ slot: 1, tag: 20, continueAds: true });
+        const ctx = makeContext({ hasSceneLooped: vi.fn(() => true) });
+        let ticks = 1;
+        while (!stepper.step(ctx) && ticks < 1000) ticks++;
+        expect(ticks).toBe(400);
     });
 
     it('falls back to (0, 1) when continueAds is true but no matching 0x2005 opcode exists', () => {
