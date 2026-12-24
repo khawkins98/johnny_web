@@ -9,11 +9,11 @@ import { createTimelineDialog } from './ui/timeline/timeline-dialog.ts';
 import { deleteCardFaceCache } from './ui/story-card-faces.ts';
 import { setupShareLink } from './ui/share-link.ts';
 import { createHolidayOverlay, HOLIDAY_SETTING_KEY, HOLIDAY_THEME_OPTIONS } from './ui/holidays.ts';
-import { createJohnnyStoryController } from './story-controller.ts';
+import { createJohnnyStoryController, tidePhaseFor } from './story-controller.ts';
 import { runJohnnySequenceTransition } from './ui/transitions.ts';
 import { runJohnnyWalk, runJohnnyPose } from './walking.ts';
 import { createJohnnySelectionPresenter } from './island-presenter.ts';
-import { bandForGag, gagFacts } from './story-steps.ts';
+import { bandForGag, bandForPhase, gagFacts } from './story-steps.ts';
 import { setupSaverMode } from './ui/saver-mode.ts';
 import { getSharedPreferencesStore, type PreferencesStore } from './state/preferences-store.ts';
 import { createJohnnyUIState, type JohnnyUIState } from './state/ui-events.ts';
@@ -26,15 +26,6 @@ interface JohnnyAppOptions {
     doc?: Document;
     onDebugAdapterReady?: ((adapter: unknown) => void) | null;
 }
-
-// A time of day asked for from outside (a shared link, a pasted hash) may be one this gag cannot
-// play at, or not a time at all. Whatever the route, the story only ever gets one it can show.
-const withPlayableBand = (
-    script: string,
-    tagId: number,
-    options?: { storyDay?: number; band?: string | null },
-): { storyDay?: number; band?: string | null } | undefined =>
-    options?.band == null ? options : { ...options, band: bandForGag(gagFacts({ script, tagId }), options.band) };
 
 const resolveMountTargets = ({
     doc,
@@ -106,6 +97,14 @@ export const runJohnnyCastaway = async ({
 }: JohnnyAppOptions = {}): Promise<void> => {
     const resetStorage = urlSync.isResetRequested();
     const story = createJohnnyStoryController({ preferences });
+    // A band marks a temporary visit for Go back and Stay here. Older links omit
+    // the time, so use the story clock when the gag can play at that time.
+    const withPlayableBand = (script: string, tagId: number, options?: { storyDay?: number; band?: string | null }) => {
+        const wanted =
+            options?.band ?? bandForPhase(tidePhaseFor(new Date(), preferences.get('jc-start-time-hhmm')))?.id;
+        return { ...options, band: bandForGag(gagFacts({ script, tagId }), wanted) };
+    };
+
     // A `?saver` link: no title screen, straight to Full view (docs/screensaver-mode.md).
     const saver = setupSaverMode({
         doc,

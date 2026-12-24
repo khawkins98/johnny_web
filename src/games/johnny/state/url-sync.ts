@@ -16,8 +16,8 @@ interface UrlSyncHistoryLike {
 export interface UrlSyncWindowLike {
     readonly location: UrlSyncLocationLike;
     readonly history: UrlSyncHistoryLike;
-    addEventListener(type: 'hashchange', listener: () => void): void;
-    removeEventListener(type: 'hashchange', listener: () => void): void;
+    addEventListener(type: 'hashchange', listener: (event?: HashChangeEvent) => void): void;
+    removeEventListener(type: 'hashchange', listener: (event?: HashChangeEvent) => void): void;
 }
 
 export interface UrlSyncService {
@@ -54,9 +54,10 @@ export function createUrlSyncService({
     let listening = false;
     const hashListeners = new Set<(hash: string) => void>();
 
-    const onHashChange = (): void => {
+    const onHashChange = (event?: HashChangeEvent): void => {
         if (!win) return;
-        const currentHash = win.location.hash;
+        // Playback may have replaced the address since the browser queued this navigation.
+        const currentHash = event?.newURL ? new URL(event.newURL, win.location.href).hash : win.location.hash;
         if (currentHash === lastWrittenHash) return;
         lastWrittenHash = null;
         for (const listener of [...hashListeners]) {
