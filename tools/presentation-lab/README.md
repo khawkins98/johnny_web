@@ -53,7 +53,7 @@ Exported metrics include every card's requested mode, geometry, failure and outp
 
 Fit is smooth, matching direct entry to the current production Freeform mode. **Leaked pixelated filter** reproduces the scaling/filter combination reached by the existing Integer → Freeform bug; it is a visual reference rather than a production patch. Native and explicit 1.2×/1.5×/2× requests are capped to fit. Explicit stops use smooth filtering unless their effective device multiplier is integer. These compare combined sizing/filter policies, not size alone. The lab has no persistent preference and no migration of production storage.
 
-At 1000×750 available CSS pixels, Auto gives 640×480 at DPR 1 and 960×720 at DPR 2. At DPR 1.25 it gives 512×384: the large unused area is a real cost of prioritizing equal device-pixel blocks. At 375×667/DPR 2 it gives 320×240, about 15% narrower than continuous fit. This was a tradeoff in the original Auto proposal. The released game defaults to Stretch; Auto remains a lab option.
+At 1000×750 available CSS pixels, Auto gives 640×480 at DPR 1 and 960×720 at DPR 2. At DPR 1.25 it gives 512×384: the large unused area is a real cost of prioritizing equal device-pixel blocks. At 375×667/DPR 2 it gives 320×240, about 15% narrower than continuous fit. This was a tradeoff in the original Auto proposal. The game now defaults to Automatic.
 
 ## Canvas2D device raster comparison
 

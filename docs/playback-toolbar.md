@@ -34,7 +34,7 @@ The lower section browses story day, time-of-day band and eligible gags. **Visit
 
 ## Picture size and small screens
 
-The cabinet fits the viewport above the shelf. Log overlays its right-hand coconut control cheek on roomy windows; opening/closing it does not resize the game. On small/short windows it becomes a floating notebook with one continuous scroll and sticky title; roomy desktop sections scroll internally. The shelf wraps on mobile. Native caps at 1× and fits down when necessary; Integer uses whole multiples when they fit and fits down below 1×; Freeform and Stretch fill the cabinet's 4:3 opening. Turning off Island TV fits Johnny to the page in 0.5× steps; restoring it restores the saved cabinet scaling preference. The independent CRT compositor follows the real game rectangle; interface art stays outside the effect.
+The cabinet fits the viewport above the shelf. Log overlays its right-hand coconut control cheek on roomy windows; opening/closing it does not resize the game. On small/short windows it becomes a floating notebook with one continuous scroll and sticky title; roomy desktop sections scroll internally. The shelf wraps on mobile. **Options → Picture size** starts at Automatic, which fills the opening while a CRT look is on. Native size (1×) caps at 1× and fits down when necessary; Whole-pixel steps uses whole device-pixel multiples when they fit and fits down below that; Fit to TV and Stretch to fill fill the cabinet's 4:3 opening. Turning off Island TV fits Johnny to the page in 0.5× steps; restoring it restores the saved cabinet scaling preference. The independent CRT compositor follows the real game rectangle; interface art stays outside the effect.
 
 ## Implementation and maintenance
 
