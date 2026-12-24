@@ -124,7 +124,7 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
 
             // Trigger hashchange and capture { marker, logDay } in a single in-page poll
             // so multiple CLI round-trips do not outlast the short single-gag preview.
-            const state = await browser.eval<{ marker: string; logDay: string }>(`(async () => {
+            const state = await browser.eval<{ marker: string; logDay: string; notice: boolean }>(`(async () => {
                 window.__e2eNoReloadMarker = 'alive';
                 window.location.hash = '#stage=FISHING.ADS:1&day=6&mode=preview';
                 const deadline = Date.now() + 5000;
@@ -132,11 +132,12 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
                     const marker = window.__e2eNoReloadMarker ?? '';
                     const logDay = document.querySelector('#jc-log-day')?.textContent ?? '';
                     if (marker === 'alive' && logDay === 'Day 6 of 11') {
-                        return { marker, logDay };
+                        return { marker, logDay, notice: !!document.querySelector('#timeline-clock-notice:not([hidden])') };
                     }
                     await new Promise((r) => setTimeout(r, 15));
                 }
                 return {
+                    notice: false,
                     marker: window.__e2eNoReloadMarker ?? '',
                     logDay: document.querySelector('#jc-log-day')?.textContent ?? '',
                 };
@@ -144,6 +145,7 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
 
             expect(state.marker).toBe('alive');
             expect(state.logDay).toBe('Day 6 of 11');
+            expect(state.notice).toBe(true);
             expect(await browser.errors()).toEqual([]);
         });
 
