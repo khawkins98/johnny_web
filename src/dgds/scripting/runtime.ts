@@ -12,9 +12,16 @@ import { runScript } from './script-runner.ts';
 import { debugLog, sceneLabel, sceneLog } from './scripting-log.ts';
 import { createAdsProgram, isAdsTagEnded, resetAdsProgram, stepAdsProgram } from './ads-walker.ts';
 import type { AdsProgram } from './ads-walker.ts';
+import { DGDS_TICK_MS } from './timing.ts';
 import { presentSurfaceFrameOperation } from './surface-frame-presenter.ts';
 import type { SavedBackgroundSlot } from './surface-frame-presenter.ts';
-import { addSceneNode, clearAdsSceneBatch, findSceneNode, resetAdsDisplayList } from './ads-scene-changes.ts';
+import {
+    addSceneNode,
+    clearAdsSceneBatch,
+    findSceneNode,
+    stopSceneNode,
+    resetAdsDisplayList,
+} from './ads-scene-changes.ts';
 import { selectOceanIndex } from './background-resources.ts';
 import type { BackgroundProfile } from './background-resources.ts';
 import { restoreWorldRaster } from './composition.ts';
@@ -183,6 +190,9 @@ export interface PreviewRouteStepContext {
     addSceneNode: (slot: number, tag: number, runCount: number, proportion: number) => boolean;
     runTtmController: () => void;
     isSceneFinished: (slot: number, tag: number) => boolean;
+    /** The scene has played through at least once and started over; it never finishes by itself. */
+    hasSceneLooped: (slot: number, tag: number) => boolean;
+    stopScene: (slot: number, tag: number) => void;
     clearStepper: () => void;
 }
 
@@ -313,7 +323,23 @@ const createStoredSurface = (surfaceFactory: SurfaceFactory): SavedBackgroundSlo
     revision: 0,
 });
 
+/**
+ * A gag joined at a chosen child can miss the branch that ends its tag or stops its ambient
+ * loops (often the one that would have added that child). It counts as over once nothing
+ * new has happened for this long:
+ */
+const JOINED_GAG_LIMITS = Object.freeze({
+    /** nothing is playing; */
+    idle: Math.ceil(1000 / DGDS_TICK_MS),
+    /** only endless loops are playing; */
+    loops: Math.ceil(8000 / DGDS_TICK_MS),
+    /** the script only replays children that already finished. Some gags do that on purpose, so wait longer. */
+    repeats: Math.ceil(60000 / DGDS_TICK_MS),
+});
+
 export class DgdsRuntime {
+    // Null until a preview route hands over to the ADS walker.
+    #joinedGag: { idle: number; loops: number; repeats: number; finished: Set<string> } | null = null;
     // The ADS tag table (ads-walker.ts): one record per tag with the binary's
     // flag word and WHILE resume point. `#adsProgramScene` is the currentScene
     // index the table was last (re)armed for; a change (a jump, or a free-run
@@ -531,6 +557,23 @@ export class DgdsRuntime {
         });
     }
 
+    #joinedGagRanDry(live: readonly DgdsSceneNode[]): boolean {
+        const gag = this.#joinedGag;
+        if (!gag) return false;
+        const keyOf = (s: DgdsSceneNode): string => `${s.sceneIdx}:${s.tagId}`;
+        for (const s of this.state.scenes) if (isTtmFinished(s)) gag.finished.add(keyOf(s));
+        const loops = (s: DgdsSceneNode): boolean =>
+            s.state.runs > 0 && (s.runMode === TtmRunMode.ONCE || s.runMode === TtmRunMode.KEEP_GOING);
+        gag.idle = live.length === 0 ? gag.idle + 1 : 0;
+        gag.loops = live.length > 0 && live.every(loops) ? gag.loops + 1 : 0;
+        gag.repeats = live.every((s) => loops(s) || gag.finished.has(keyOf(s))) ? gag.repeats + 1 : 0;
+        return (
+            gag.idle >= JOINED_GAG_LIMITS.idle ||
+            gag.loops >= JOINED_GAG_LIMITS.loops ||
+            gag.repeats >= JOINED_GAG_LIMITS.repeats
+        );
+    }
+
     #runAdsController(): boolean {
         const state = this.state;
         // Explorer preview: replay the chosen route's earlier TTM children to
@@ -545,11 +588,14 @@ export class DgdsRuntime {
                     Boolean(addSceneNode(state, slot, tag, runCount, proportion)),
                 runTtmController: () => this.#runTtmController(),
                 isSceneFinished: (slot, tag) => isTtmFinished(findSceneNode(state, slot, tag)),
+                hasSceneLooped: (slot, tag) => (findSceneNode(state, slot, tag)?.state.runs ?? 0) > 0,
+                stopScene: (slot, tag) => stopSceneNode(state, slot, tag),
                 // The selected child has just emitted its one-tick completion
                 // pulse. Let the normal ADS walker consume that pulse on the
                 // next tick, so its authored successor branch runs from here.
                 clearStepper: () => {
                     state.previewRouteStepper = null;
+                    this.#joinedGag = { idle: 0, loops: 0, repeats: 0, finished: new Set() };
                 },
             });
         }
@@ -601,9 +647,9 @@ export class DgdsRuntime {
         const tagEnded = isAdsTagEnded(this.#adsProgram?.tags[state.currentScene]);
         state.adsTagEnded = tagEnded;
         const blockers = state.scenes.filter((s) => !isTtmFinished(s));
+        const ranDry = this.#joinedGagRanDry(blockers);
         const willComplete =
-            tagEnded &&
-            blockers.length === 0 &&
+            (ranDry || (tagEnded && blockers.length === 0)) &&
             Boolean(state.singleAdsScene || state.hostManagedTransitions || state.fadeOpacity >= 1);
 
         // INERT observability hook (no behavior change): emit the completion
