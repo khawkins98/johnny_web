@@ -18,6 +18,7 @@ export interface SurfacePresenterStateLike {
     saveBkg: SavedBackgroundSlot[];
     res: (LoadedBmpResource | undefined)[];
     frameOps?: FrameOperation[];
+    previousDrawCount?: number;
     getSlots?: (RegionSnapshot | null | undefined)[];
     titleState?: { sceneOffset?: { x: number; y: number } } | null;
 }
@@ -63,8 +64,9 @@ export const presentSurfaceFrameOperation = (
     const rect = (value: Rect): Rect => ({ ...value, x: x(value.x), y: y(value.y) });
 
     if (!replay && operation.type === FrameOperationType.BEGIN_SCENE_FRAME) {
-        // Start a new logical frame: its draws replace the previous frame's.
-        state.frameOps = [];
+        // Preserve draws already issued this pass, including before a second GETPUT.
+        state.frameOps = state.frameOps?.slice(state.previousDrawCount ?? state.frameOps.length) ?? [];
+        state.previousDrawCount = 0;
     } else if (!replay && RECORDED_DRAWS.has(operation.type)) {
         (state.frameOps ||= []).push(operation);
     } else if (!replay && operation.type === FrameOperationType.PUT_REGION) {

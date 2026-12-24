@@ -178,8 +178,9 @@ recording a paint-order hint.
 **Script save-under has no pixel effect, except GET/PUT.** In immediate mode the per-tick
 clear and redraw *is* the erase. `SAVE_IMAGE_REGION` and `DRAW_GETPUT` are still emitted for
 conformance and traces, but do nothing to the raster; the binary ignores them too
-([findings C.3](scrantic-re-findings.md#c3-op-table)). `BEGIN_SCENE_FRAME` only resets the
-scene's recorded frame. The exception is the real GET/PUT pair (`0xa054`/`0xa064`, only in
+([findings C.3](scrantic-re-findings.md#c3-op-table)). `BEGIN_SCENE_FRAME` discards draws from the previous
+interpreter pass. It preserves current draws that precede `DRAW_GETPUT`, as in MJFISH sequence 34.
+The exception is the real GET/PUT pair (`0xa054`/`0xa064`, only in
 `GJGULIVR.TTM` for BUILDING #4/#6), which saves a rect of the world raster and writes it back
 so the anchored ship can sail away.
 

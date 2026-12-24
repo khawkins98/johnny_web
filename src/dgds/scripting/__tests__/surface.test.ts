@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { runScript } from '../script-runner.ts';
 import { TTMDispatch } from '../script-dispatch.ts';
 import type { TtmOpcodeState } from '../ttm-opcodes.ts';
 import { createRecordingSurface, createSoftwareSurface } from '../surface.ts';
@@ -134,6 +135,23 @@ describe('TTM drawing opcode surface contract', () => {
             'fill-rect',
             'fill-circle',
         ]);
+    });
+
+    it('keeps draws before DRAW_GETPUT in the same frame (MJFISH sequence 34)', () => {
+        const state = withPresenter({ surface: createRecordingSurface(), continue: true });
+        const script = [
+            { opcode: 0xa100, params: [1, 2, 3, 4] },
+            { opcode: 0x0ff0 },
+            { opcode: 0xa100, params: [5, 6, 7, 8] },
+            { opcode: 0xa600, params: [0] },
+            { opcode: 0xa100, params: [9, 6, 7, 8] },
+            { opcode: 0x0ff0 },
+        ];
+        runScript(state, script);
+        expect(state.frameOps?.map((op) => op.x)).toEqual([1]);
+        state.frameReady = true;
+        runScript(state, script);
+        expect(state.frameOps?.map((op) => op.x)).toEqual([5, 9]);
     });
 
     it('SAVE_IMAGE_REGION is a no-op on the raster; BEGIN starts a fresh frame', () => {

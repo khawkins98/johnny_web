@@ -82,6 +82,9 @@ export const runScript = (
         state.reentry = 0;
         state.continue = true;
     }
+    // DRAW_GETPUT can follow draws in the same interpreter pass (MJFISH 34).
+    // Only draws carried over from the previous pass may be discarded there.
+    state.previousDrawCount = state.frameOps?.length ?? 0;
     const startIdx = state.reentry ?? 0;
     for (let i = startIdx; i < script.length; i++) {
         const c = script[i];

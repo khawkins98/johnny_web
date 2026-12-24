@@ -71,6 +71,8 @@ export interface TtmOpcodeState extends FrameOperationStateLike {
     ttmEnvironments?: Map<number, CompositionEnvironmentLike>;
     audioOperations?: AudioOperation[];
     frameOperations?: FrameOperation[];
+    frameOps?: FrameOperation[];
+    previousDrawCount?: number;
     trace?: TraceSink | null;
     getTraceTick?: () => number;
     tick?: number;
