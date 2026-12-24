@@ -72,7 +72,13 @@ export const createRunCoordinator = ({
             final: Object.freeze({ script, tagId }),
             preview: true,
             resume: resumedSequence,
-            ...(keptSelection === activeSelection ? { ...(hasBand ? { band: null } : {}), preview: false } : {}),
+            ...(keptSelection === activeSelection
+                ? {
+                      // Keeping a time of day moves the story clock, so the gag's own start time is out of date.
+                      ...(hasBand ? { band: null, startTime: sequenceTools.getStartTime?.() ?? undefined } : {}),
+                      preview: false,
+                  }
+                : {}),
         });
     };
 

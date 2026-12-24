@@ -86,6 +86,48 @@ describe('visit-controller', () => {
         expect(() => controller.planFrom('STAND.ADS', 1, { band: 'bogus' })).toThrow(RangeError);
     });
 
+    it('keeps an unlocked next day when Stay here keeps the current day', () => {
+        const { controller, storage } = setup({
+            'jc-story-day': '2',
+            'jc-story-target': '3',
+            'jc-story-date': '2026-6-21',
+        });
+        controller.keepVisit({ storyDay: 2, band: 'night', preview: true });
+        expect(storage.getItem('jc-story-target')).toBe('3');
+        controller.keepVisit({ storyDay: 5, preview: true });
+        expect(storage.getItem('jc-story-target')).toBe('5');
+    });
+
+    it('reports the new Start Time after keeping a visit at another time of day', () => {
+        const { controller } = setup();
+        controller.planFrom('MISCGAG.ADS', 1, { storyDay: 7, band: 'night' });
+        controller.next();
+        controller.keepVisit({ storyDay: 7, band: 'night' });
+        expect(controller.getStartTime()).toBe(600);
+        expect(controller.status()?.startTime).toBe(600);
+    });
+
+    it('does not end a visit like the temporary visit just before it', () => {
+        let seed = 1;
+        const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 0x100000000;
+        const controller = createJohnnyStoryController({
+            random,
+            storage: createMemoryStorage(),
+            now: () => new Date(2026, 6, 21, 12),
+        });
+        const ending = (): string => {
+            for (;;) {
+                const selection = controller.next();
+                if (selection.sequenceEnd) return keyOf(selection);
+            }
+        };
+        for (let i = 0; i < 300; i++) {
+            controller.planFrom('ACTIVITY.ADS', 1, { storyDay: 1 });
+            const visit = ending();
+            expect(ending()).not.toBe(visit);
+        }
+    });
+
     it('handles holdPlace promotion, multi-hop preservation, returnToLive, keepVisit, clearRun, and setRandomSource', () => {
         const { controller, storage } = setup();
         // holdPlace is a no-op before anything is playing.

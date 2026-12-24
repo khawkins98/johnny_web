@@ -213,6 +213,8 @@ export const createJohnnyStoryController = ({
             if (queue.length === 0) buildSequence();
             const selection = queue.shift()!;
             playing = selection;
+            // However the visit was planned, the next one must not end the same way.
+            if (selection.sequenceEnd) lastEnding = findScene(selection.script, selection.tagId) ?? lastEnding;
             if (sequenceStatus) {
                 const nextSelection = queue[0];
                 sequenceStatus = Object.freeze({
@@ -298,15 +300,16 @@ export const createJohnnyStoryController = ({
          */
         keepVisit({ storyDay, band, preview = false }: KeepVisitOptions = {}) {
             heldPlace = null;
-            if (storyDay != null) progress.setStoryDay(storyDay);
-            if (band != null) progress.setStartTimeForPhase(timelinePhase(band));
+            // Setting the day drops an unlocked next day, so leave it alone when the day is unchanged.
+            if (storyDay != null && storyDay !== progress.getStoryDay()) progress.setStoryDay(storyDay);
+            const keptTime = band != null ? { startTime: progress.setStartTimeForPhase(timelinePhase(band)) } : {};
             // A single gag has no visit of its own to carry on: plan one from the new position.
             // The gag it interrupted belongs to the old position, so it is no longer "the gag
             // playing" either: a later preview must not hold it as the place to go back to.
             if (preview) {
                 queue = [];
                 playing = null;
-            } else if (sequenceStatus) sequenceStatus = Object.freeze({ ...sequenceStatus, band: null });
+            } else if (sequenceStatus) sequenceStatus = Object.freeze({ ...sequenceStatus, ...keptTime, band: null });
             publishStatus();
         },
         clearRun() {

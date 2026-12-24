@@ -59,6 +59,7 @@ describe('run coordinator', () => {
                 returnToLive,
                 holdPlace,
                 keepVisit,
+                getStartTime: () => 600,
                 status: () => live,
                 subscribeStatus: () => {},
             },
@@ -89,6 +90,7 @@ describe('run coordinator', () => {
         expect(statuses.at(-1)).toMatchObject({
             storyDay: 3,
             band: null,
+            startTime: 600,
             preview: false,
             active: { script: 'B.ADS', tagId: 2 },
         });
