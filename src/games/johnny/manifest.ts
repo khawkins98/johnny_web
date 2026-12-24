@@ -41,7 +41,7 @@ export const johnnyCastaway = defineGamePackage({
         }),
         archiveSpec: Object.freeze({
             expectedZipSha256: 'e084d527921708642a79724e9f0210da659bbc0905c6ce9a3a1f416e4628091c',
-            // The Internet Archive now serves a TorrentZipped repack; its extracted files match the hashes below.
+            // The Internet Archive's copy, TorrentZipped; its extracted files match the hashes below.
             alternateZipSha256: Object.freeze(['bd608243e310d34dd51a522d8aaf8306416406135bc2b460f27908d15cf2be9a']),
             expectedOutputSha256: Object.freeze({
                 'RESOURCE.MAP': '3d9ec330aab96bbe5a44ce34f5945703862e82b195088590b7adfef5d7345da7',
