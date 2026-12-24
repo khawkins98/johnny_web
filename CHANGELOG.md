@@ -2,6 +2,15 @@
 
 This changelog tracks the browser project. Its version numbers are separate from the version of the original Johnny Castaway game data. A number such as (#53) is a GitHub issue or pull request.
 
+## v1.5.1 — Scene playback and story fixes (2026-12-24)
+
+- Fixed hangs when starting in the middle of a gag with **Play this scene now**. Only these mid-scene starts use time limits to end looping or inactive playback (#127).
+- Preserved unlocked story progress and updated clock ranges after **Stay here**. A temporary visit’s ending now counts when avoiding repeated endings (#124). Scene links survive simultaneous playback updates, and links without a time of day show **Go back** and **Stay here** (#131).
+- Fixed cloud drift and wrapping, the initial effects volume, and recovery of CRT and sprite rendering after graphics context loss (#125). Restored a missing sprite during a fishing catch (#130).
+- Made the file picker accessible by keyboard, fixed Escape and Space handling and Timeline focus, kept the picture dial moving past duplicate presets, and made the Log readable in short windows (#126).
+- Accepted the Internet Archive’s repacked ZIP while keeping the extracted file checks. Local game-data tests now honor `JOHNNY_DATA_DIR` (#123).
+- Updated dependencies and test tooling, added regression coverage, and made Pages deployments wait for CI (#120–#122, #128, #129).
+
 ## v1.5.0 — Island Map & Screensaver (2026-11-30)
 
 - Converted the five Island TV interface artwork sheets from PNG to alpha-preserving WebP (6.51 MB to 1.18 MB, -82%) and confirmed Island Map artwork loads lazily only when the Timeline opens (#110, #112).
