@@ -127,6 +127,8 @@ describe('F8: Share Link (#stage=...) & Saver Mode (?saver)', () => {
             const state = await browser.eval<{ marker: string; logDay: string; notice: boolean }>(`(async () => {
                 window.__e2eNoReloadMarker = 'alive';
                 window.location.hash = '#stage=FISHING.ADS:1&day=6&mode=preview';
+                // Playback can update the address before the queued hashchange is delivered.
+                history.replaceState(history.state, '', '#stage=ACTIVITY.ADS:1&day=1&mode=preview');
                 const deadline = Date.now() + 5000;
                 while (Date.now() < deadline) {
                     const marker = window.__e2eNoReloadMarker ?? '';
