@@ -97,6 +97,21 @@
                 text-align: center;
                 margin-top: 24px;
             }
+            /* The picker stays focusable, so the files can be added without a mouse. */
+            #file-picker {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+            }
+            #upload-instruction {
+                position: relative;
+            }
+            #upload-instruction:focus-within {
+                outline: 3px solid #2b5a8b;
+                outline-offset: 3px;
+            }
             #data-error a {
                 color: #2b5a8b;
                 text-decoration: underline;
@@ -176,7 +191,7 @@
                     <div class="instruction" id="upload-instruction" style="cursor: pointer; transition: background 0.2s, border-color 0.2s;" onmouseover="this.style.background='rgba(244, 228, 200, 0.8)';" onmouseout="this.style.background='rgba(244, 228, 200, 0.46)';">
                         <strong>Got the original files?</strong><br/>
                         Add the floppy image ZIP or IMA file. Drag and drop it anywhere!
-                        <input type="file" id="file-picker" accept=".zip,.ima,.img" style="display: none;" />
+                        <input type="file" id="file-picker" accept=".zip,.ima,.img" aria-label="Choose the floppy image ZIP or IMA file" />
                     </div>
                 </div>
             </div>

@@ -69,6 +69,32 @@ it('offers presets before advanced controls and keeps the dial and custom tuning
     controls.dispose();
 });
 
+it('keeps the dial moving past a saved preset that matches a built-in look', () => {
+    document.body.innerHTML = '<div id="root"></div><section id="settings"></section>';
+    const controls = setupCrtSettings(document.querySelector<HTMLElement>('#settings')!);
+    document.querySelector('#jc-crt-look')!.dispatchEvent(new Event('change'));
+    const settings = JSON.parse(localStorage.getItem('jc-crt-v1') ?? '{}').settings;
+    localStorage.setItem(
+        'jc-crt-presets-v1',
+        JSON.stringify([
+            { name: 'My look', settings },
+            { name: 'Blurry', settings: { ...settings, blur: 1.35 } },
+        ]),
+    );
+    resetSharedPreferencesStore();
+    controls.dispose();
+    document.body.innerHTML = '<div id="root"></div><section id="settings"></section>';
+    const reopened = setupCrtSettings(document.querySelector<HTMLElement>('#settings')!);
+    const look = document.querySelector<HTMLSelectElement>('#jc-crt-look')!;
+    look.value = 'lottes';
+    look.dispatchEvent(new Event('change'));
+    expect(reopened.cyclePreset?.()).toBe('My look');
+    expect(look.value).toBe('saved-0');
+    expect(reopened.cyclePreset?.()).toBe('Blurry');
+    expect(reopened.cyclePreset?.()).toBe('Original picture');
+    reopened.dispose();
+});
+
 it('clears VGA and Lottes bypass via control handles without synthetic change events', () => {
     document.body.innerHTML = '<div id="root"></div><section id="settings"></section>';
     localStorage.setItem(

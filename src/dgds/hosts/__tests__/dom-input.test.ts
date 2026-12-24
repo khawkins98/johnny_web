@@ -10,10 +10,9 @@ describe('dom-input', () => {
     it('returns false for non-Element and non-editable container targets', () => {
         const div = document.createElement('div');
         const span = document.createElement('span');
-        const summary = document.createElement('summary');
         const textNode = document.createTextNode('hello');
 
-        for (const target of [null, undefined, window, document, textNode, new EventTarget(), div, span, summary]) {
+        for (const target of [null, undefined, window, document, textNode, new EventTarget(), div, span]) {
             expect(isTextInput(target)).toBe(false);
             expect(isTyping(target)).toBe(false);
         }
@@ -26,13 +25,14 @@ describe('dom-input', () => {
         const button = document.createElement('button');
         const anchor = document.createElement('a');
         anchor.href = '#';
+        const summary = document.createElement('summary');
 
         for (const el of [input, select, textarea]) {
             expect(isTextInput(el)).toBe(true);
             expect(isTyping(el)).toBe(true);
         }
 
-        for (const el of [button, anchor]) {
+        for (const el of [button, anchor, summary]) {
             expect(isTextInput(el)).toBe(false);
             expect(isTyping(el)).toBe(true);
         }

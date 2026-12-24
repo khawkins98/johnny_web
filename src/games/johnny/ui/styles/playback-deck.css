@@ -1055,3 +1055,13 @@ body.jc-shelf-receded #enhanced-hud.is-shelf-peeking #jc-deck {
         transition: none;
     }
 }
+/* Too short for the notebook to float above the shelf (a phone on its side, a zoomed-in page):
+   it lies over the shelf instead. Its × and Esc still close it. */
+@media (max-height: 560px) {
+    body #jc-log,
+    body.jc-shelf-receded #jc-log,
+    body:not(.jc-shelf-receded) #jc-log {
+        top: 8px;
+        bottom: 8px;
+    }
+}
