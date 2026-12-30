@@ -2,6 +2,11 @@
 
 This changelog tracks the browser project. Its version numbers are separate from the version of the original Johnny Castaway game data. A number such as (#53) is a GitHub issue or pull request.
 
+## Unreleased
+
+- Sped up decoding of the original game files, with identical output: parsing them all took about half as long in Node (#135).
+- Updated Vite, Rolldown and pnpm (#133, #134).
+
 ## v1.5.1 — Scene playback and story fixes (2026-12-24)
 
 - Fixed hangs when starting in the middle of a gag with **Play this scene now**. Only these mid-scene starts use time limits to end looping or inactive playback (#127).
