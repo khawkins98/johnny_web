@@ -8,7 +8,8 @@
  *    (equivalent for valid DGDS streams without exposing a stale oldCode).
  *  - All reads and dictionary/stack indices are bounds-checked so truncated or
  *    corrupt streams terminate cleanly without throwing.
- *  - readBits reads across byte boundaries using a running current byte + nextBit cursor.
+ *  - Codes are 9-12 bits, LSB first, so any code fits in the three bytes from the one it starts in.
+ *    Bits past the end of the stream read as zero.
  */
 import { assertDecompressedLimit, assertValidDecompressionLimit, DEFAULT_MAX_DECOMPRESSED_BYTES } from './limits.ts';
 
@@ -37,36 +38,21 @@ export const decompressLZW = (
     };
     let numBits = 9;
     let freeEntry = 257;
-    let nextBit = 0,
-        stackIndex = 0,
-        bitPos = 0;
+    let stackIndex = 0,
+        blockBits = 0;
 
-    let current = data.getUint8(offset++);
+    const input = new Uint8Array(data.buffer, data.byteOffset + offset, endOffset - offset);
+    let bitCursor = 0;
 
-    const readBits = (count: number): number => {
-        if (count === 0) {
-            return 0;
-        }
-        let value = 0;
-        for (let b = 0; b < count; b++) {
-            if ((current & (1 << nextBit)) !== 0) {
-                value += 1 << b;
-            }
-            nextBit++;
-            if (nextBit > 7) {
-                if (offset >= endOffset) {
-                    current = 0;
-                } else {
-                    current = data.getUint8(offset);
-                    offset++;
-                }
-                nextBit = 0;
-            }
-        }
-        return value;
+    const readCode = (): number => {
+        const at = bitCursor >> 3;
+        const word = (input[at] ?? 0) | ((input[at + 1] ?? 0) << 8) | ((input[at + 2] ?? 0) << 16);
+        const code = (word >> (bitCursor & 7)) & ((1 << numBits) - 1);
+        bitCursor += numBits;
+        return code;
     };
 
-    let oldCode = readBits(numBits);
+    let oldCode = readCode();
     let lastByte = 0;
 
     if (oldCode === 256) {
@@ -79,18 +65,18 @@ export const decompressLZW = (
         output[outLen++] = oldCode;
     }
 
-    while (offset < endOffset && (endOffset - offset) * 8 + (8 - nextBit) >= numBits) {
-        const newCode = readBits(numBits);
-        bitPos += numBits;
+    while (input.length * 8 - bitCursor >= numBits) {
+        const newCode = readCode();
+        blockBits += numBits;
         if (newCode === 256) {
             const numBits3 = numBits << 3;
-            const numSkip = numBits3 - ((bitPos - 1) % numBits3) - 1;
-            readBits(numSkip);
+            const numSkip = numBits3 - ((blockBits - 1) % numBits3) - 1;
+            bitCursor += numSkip;
             numBits = 9;
             freeEntry = 257;
             oldCode = -1;
             lastByte = 0;
-            bitPos = 0;
+            blockBits = 0;
         } else {
             let code = newCode;
             if (code >= freeEntry) {
@@ -128,7 +114,7 @@ export const decompressLZW = (
                 freeEntry++;
                 if (freeEntry >= 1 << numBits && numBits < 12) {
                     numBits++;
-                    bitPos = 0;
+                    blockBits = 0;
                 }
             }
             oldCode = newCode;
